@@ -12,6 +12,7 @@ mod art;
 mod camera;
 mod eruptions;
 mod fx;
+mod haunting;
 mod haunts;
 mod hud;
 mod icons;
@@ -109,6 +110,7 @@ fn main() -> AppExit {
         menus::plugin,
         settings::plugin,
         sound::plugin,
+        haunting::plugin,
         telemetry::plugin,
         options::plugin,
     ));

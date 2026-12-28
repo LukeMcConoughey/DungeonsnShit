@@ -2486,7 +2486,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "das_art"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bitcode",
  "glam 0.33.12",
@@ -2495,7 +2495,7 @@ dependencies = [
 
 [[package]]
 name = "das_client"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bevy",
  "das_art",
@@ -2510,7 +2510,7 @@ dependencies = [
 
 [[package]]
 name = "das_forge"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bitcode",
  "das_art",
@@ -2519,7 +2519,7 @@ dependencies = [
 
 [[package]]
 name = "das_net"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bitcode",
  "das_rules",
@@ -2534,7 +2534,7 @@ dependencies = [
 
 [[package]]
 name = "das_rules"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "proptest",
  "ron",
@@ -2544,7 +2544,7 @@ dependencies = [
 
 [[package]]
 name = "das_server"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "das_net",
  "das_rules",
@@ -2553,7 +2553,7 @@ dependencies = [
 
 [[package]]
 name = "das_sim"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bevy_ecs",
  "das_rules",
@@ -2565,7 +2565,7 @@ dependencies = [
 
 [[package]]
 name = "das_tools"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "das_forge",
  "das_rules",
@@ -2577,7 +2577,7 @@ dependencies = [
 
 [[package]]
 name = "das_worldgen"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "das_rules",
  "glam 0.33.12",

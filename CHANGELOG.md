@@ -3,6 +3,15 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version may break
 content files and network compatibility. Clients and servers must match exactly.
 
+## 0.3.1 (28 December 2026)
+
+Not compatible with 0.3.0 online.
+
+- Heroes face the way they walk, and turn to the cursor only to attack
+- The background no longer sounds like the sea. It is a sour drone with a dead choir in it, and now and then a
+  noise from another room: chains, whispers, a moan, dripping, stone, three knocks, a wail, a music box
+- Changing the volume now changes the background at once
+
 ## 0.3.0 (28 December 2026)
 
 The dungeon stops being friendly. Not compatible with 0.2.

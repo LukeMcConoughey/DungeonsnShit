@@ -20,7 +20,7 @@ use das_rules::{
 use das_sim::{SimEvent, events::HitGrade, motor::MotorEvent};
 use std::f32::consts::TAU;
 
-const RATE: u32 = 32_000;
+pub const RATE: u32 = 32_000;
 /// New sounds started per frame. More than this is mud, not music.
 const VOICES: usize = 7;
 
@@ -45,11 +45,7 @@ struct Sounds {
     heal: Handle<AudioSource>,
     death: Handle<AudioSource>,
     click: Handle<AudioSource>,
-    drone: Handle<AudioSource>,
 }
-
-#[derive(Component)]
-struct Drone;
 
 /// Sample `t` seconds into the sound. The generator supplies noise.
 type Voice<'a> = &'a mut dyn FnMut(f32, &mut Pcg32) -> f32;
@@ -57,44 +53,55 @@ type Voice<'a> = &'a mut dyn FnMut(f32, &mut Pcg32) -> f32;
 fn wav(seconds: f32, voice: Voice) -> AudioSource {
     let count = (seconds * RATE as f32) as u32;
     let mut rng = Pcg32::new(u64::from(count), 3);
-    let mut bytes = Vec::with_capacity(44 + count as usize * 2);
+    encode(1, count, (0..count).map(|i| voice(i as f32 / RATE as f32, &mut rng)))
+}
+
+/// One sound for each ear.
+pub fn stereo(left: &[f32], right: &[f32]) -> AudioSource {
+    let frames = left.len().min(right.len()) as u32;
+    encode(2, frames, left.iter().zip(right).flat_map(|(l, r)| [*l, *r]))
+}
+
+fn encode(channels: u16, frames: u32, samples: impl Iterator<Item = f32>) -> AudioSource {
+    let frame = u32::from(channels) * 2;
+    let size = frames * frame;
+    let mut bytes = Vec::with_capacity(44 + size as usize);
     bytes.extend(b"RIFF");
-    bytes.extend((36 + count * 2).to_le_bytes());
+    bytes.extend((36 + size).to_le_bytes());
     bytes.extend(b"WAVEfmt ");
     bytes.extend(16u32.to_le_bytes());
     bytes.extend(1u16.to_le_bytes());
-    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(channels.to_le_bytes());
     bytes.extend(RATE.to_le_bytes());
-    bytes.extend((RATE * 2).to_le_bytes());
-    bytes.extend(2u16.to_le_bytes());
+    bytes.extend((RATE * frame).to_le_bytes());
+    bytes.extend((frame as u16).to_le_bytes());
     bytes.extend(16u16.to_le_bytes());
     bytes.extend(b"data");
-    bytes.extend((count * 2).to_le_bytes());
-    for i in 0..count {
-        let v = voice(i as f32 / RATE as f32, &mut rng);
+    bytes.extend(size.to_le_bytes());
+    for v in samples {
         // Soft clipping keeps loud mixes warm instead of harsh.
         bytes.extend(((v.tanh() * 30_000.0) as i16).to_le_bytes());
     }
     AudioSource { bytes: bytes.into() }
 }
 
-fn hiss(rng: &mut Pcg32) -> f32 {
+pub fn hiss(rng: &mut Pcg32) -> f32 {
     rng.range_f32(-1.0, 1.0)
 }
 
-fn decay(t: f32, rate: f32) -> f32 {
+pub fn decay(t: f32, rate: f32) -> f32 {
     (-t * rate).exp()
 }
 
-fn tone(t: f32, hz: f32) -> f32 {
+pub fn tone(t: f32, hz: f32) -> f32 {
     (t * hz * TAU).sin()
 }
 
 /// One-pole low-pass state.
 #[derive(Default)]
-struct Low(f32);
+pub struct Low(f32);
 impl Low {
-    fn pass(&mut self, v: f32, hz: f32) -> f32 {
+    pub fn pass(&mut self, v: f32, hz: f32) -> f32 {
         let k = 1.0 - (-TAU * hz / RATE as f32).exp();
         self.0 += (v - self.0) * k;
         self.0
@@ -118,7 +125,7 @@ fn chime(t: f32, notes: &[f32], step: f32, rate: f32) -> f32 {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PreStartup, compose).add_systems(Startup, hum).add_systems(
+    app.add_systems(PreStartup, compose).add_systems(
         Update,
         (clicks, play.run_if(in_state(Screen::Game).and_then(resource_exists::<Session>))),
     );
@@ -233,29 +240,8 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
                 * 0.8
         }),
         click: make(0.05, &mut |t, _| tone(t, 1100.0) * decay(t, 110.0) * 0.5),
-        drone: {
-            let (mut wind, mut deep) = (Low::default(), Low::default());
-            // Every partial completes whole cycles in 16 s, so it loops cleanly.
-            make(16.0, &mut |t, r| {
-                let cycle = |n: f32| (t / 16.0 * TAU * n).sin();
-                let pad = tone(t, 55.0) * (0.6 + 0.4 * cycle(1.0))
-                    + tone(t, 82.5) * (0.35 + 0.3 * cycle(2.0))
-                    + tone(t, 65.5) * (0.25 + 0.25 * cycle(3.0));
-                let fade = (t * 0.7).min(1.0) * ((16.0 - t) * 0.7).min(1.0);
-                let air = wind.pass(hiss(r), 260.0 + 160.0 * cycle(3.0));
-                pad * 0.22 + (air + deep.pass(air, 90.0)) * (0.5 + 0.3 * cycle(2.0)) * fade
-            })
-        },
     };
     commands.insert_resource(sounds);
-}
-
-fn hum(mut commands: Commands, sounds: Res<Sounds>) {
-    commands.spawn((
-        Drone,
-        AudioPlayer(sounds.drone.clone()),
-        PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.32), ..default() },
-    ));
 }
 
 fn once(commands: &mut Commands, sound: &Handle<AudioSource>, volume: f32, speed: f32) {

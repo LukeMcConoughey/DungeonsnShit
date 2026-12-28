@@ -11,7 +11,7 @@ short memory, and a d20 behind every blow.
 
 ![The bag, in a staged test](docs/images/bag.jpg)
 
-This is version 0.3: one biome of three generated floors, three heroes with combos, executions and a rite each,
+This is version 0.3.1: one biome of three generated floors, three heroes with combos, executions and a rite each,
 seven kinds of monster with seven elite powers, a three-stage boss, loot with affixes, sets and
 legendaries, 35 boons, and online co-op for up to four.
 

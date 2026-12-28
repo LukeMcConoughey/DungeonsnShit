@@ -220,11 +220,13 @@ impl HeroMotor {
         };
         self.pos = map.slide(self.pos, motion + self.push * dt, HERO_RADIUS);
 
-        if self.action.is_none() && self.dodge_left <= 0.0 && self.dash.is_none() {
-            let aim = input.aim();
-            if aim.length_squared() > 0.04 {
-                self.facing = aim.normalize();
-            }
+        // Look where you walk. Attacks turn to the aim by themselves.
+        if self.action.is_none()
+            && self.dodge_left <= 0.0
+            && self.dash.is_none()
+            && let Some(dir) = wish.try_normalize()
+        {
+            self.facing = dir;
         }
     }
 
@@ -400,6 +402,23 @@ mod tests {
         let first = p.abilities[0];
         assert_eq!(fired[..4], [first, DB.combo(first, 1), DB.combo(first, 2), first]);
         assert!(DB.ability(fired[2]).finisher);
+    }
+
+    #[test]
+    fn walking_faces_the_way_you_go_and_attacks_face_the_aim() {
+        let (map, p) = (arena(), params());
+        let mut m = HeroMotor::at(Vec2::splat(20.0));
+        let step = |m: &mut HeroMotor, movement: Vec2, buttons| {
+            m.step(&InputFrame::new(0, movement, Vec2::X * 5.0, buttons), &p, &DB, &map, &mut Vec::new());
+        };
+        for way in [Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y, Vec2::ONE.normalize()] {
+            step(&mut m, way, 0);
+            assert!(m.facing.dot(way) > 0.99, "walking {way}, facing {}", m.facing);
+            step(&mut m, Vec2::ZERO, 0);
+            assert!(m.facing.dot(way) > 0.99, "stopping does not turn you");
+        }
+        step(&mut m, Vec2::NEG_X, Buttons::PRIMARY);
+        assert!(m.facing.dot(Vec2::X) > 0.99, "a blow goes where you point");
     }
 
     #[test]

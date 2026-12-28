@@ -57,15 +57,7 @@ impl Keep {
                 }
             }
             self.events.push(Event::Changed(t));
-            let mut left = self.bank(None, back);
-            for h in Dungeon::tiles() {
-                if left == 0 {
-                    break;
-                }
-                if self.map.ground(h) == Ground::Room(Room::Hoard) {
-                    left = self.bank(Some(h), left);
-                }
-            }
+            self.earn(back);
         }
     }
 
@@ -218,17 +210,17 @@ impl Keep {
                         u.name = b.name;
                     }
                     self.events.push(Event::Rose { id, pos: b.pos });
-                    self.note(format!("{who} changed sides."), Some(b.pos));
+                    self.note(3, format!("{who} changed sides."), Some(b.pos));
                     self.say_at("turned", Some(who), Some(b.pos));
                 }
                 Sentence::Ransom => {
-                    self.bank(None, ransom(b.level));
-                    self.note(format!("{who} was sold back to the family."), Some(b.pos));
+                    self.earn(ransom(b.level));
+                    self.note(3, format!("{who} was sold back to the family."), Some(b.pos));
                     self.say_at("ransomed", Some(who), Some(b.pos));
                 }
                 Sentence::Bleed => {
                     self.mana = (self.mana + blood(b.level)).min(self.def.mana_cap);
-                    self.note(format!("{who} went into the heart."), Some(b.pos));
+                    self.note(3, format!("{who} went into the heart."), Some(b.pos));
                     self.say_at("bled", Some(who), Some(b.pos));
                 }
             }

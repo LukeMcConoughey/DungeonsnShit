@@ -2,7 +2,7 @@
 
 use crate::{
     DT,
-    def::{Kind, Room, Special, Temper},
+    def::{Kind, Quirk, Room, Special, Temper},
     map::{Ground, middle, tile},
     world::{
         Blaze, Body, Doing, Event, Field, Goal, Keep, Mark, Missile, Plan, Sentence, Shot, Side, Unit, vigour,
@@ -10,7 +10,31 @@ use crate::{
 };
 use glam::Vec2;
 
+/// Seconds a Lord gets for dying in.
+const CURTAIN: f32 = 4.0;
+/// Kills before a minion is called something for it.
+const FAME: u32 = 6;
+
 impl Keep {
+    /// Somebody who keeps doing it gets called something for it.
+    fn earn_name(&mut self, i: usize) {
+        let u = &self.units[i];
+        if u.side != Side::Keeper || u.kills != FAME || u.lord.is_some() || u.kind == Kind::Imp {
+            return;
+        }
+        let by = self.rng.below(self.def.bynames.len() as u32) as usize;
+        let u = &mut self.units[i];
+        let was = u.name.to_string();
+        u.name = format!("{was} {}", self.def.bynames[by]).into();
+        u.max_health *= 1.12;
+        u.health = u.max_health;
+        let (id, pos) = (u.id, u.pos);
+        self.events.push(Event::Levelled { id, pos });
+        let who = self.called(id);
+        self.note(4, format!("{was} earned a name: {who}."), Some(pos));
+        self.say_at("named", Some(who), Some(pos));
+    }
+
     /// Everyone on one side within a circle, nearest first.
     pub(crate) fn within(&self, pos: Vec2, radius: f32, side: Side) -> Vec<usize> {
         let mut all: Vec<(f32, usize)> = self
@@ -60,11 +84,15 @@ impl Keep {
         self.events.push(Event::Struck { id, by, pos, dir, damage, heavy });
         if dead && let Some(k) = self.units.iter().position(|k| k.id == by) {
             self.units[k].kills += 1;
+            self.earn_name(k);
             let (killer, killed) = (self.called(by), self.called(id));
             let known = self.units[i].level >= 3 || self.units[k].kills >= 3 || self.units[i].kills > 0;
             let imp = self.units[i].kind == Kind::Imp || self.units[k].kind == Kind::Imp;
+            // The more either of them has done, the more there is to tell.
+            let fame = self.units[k].kills.max(self.units[i].kills);
+            let weight = 1 + u8::from(fame >= 5) + u8::from(self.units[i].kind == Kind::Lord) * 3;
             if known && !imp {
-                self.note(format!("{killer} killed {killed}."), Some(pos));
+                self.note(weight, format!("{killer} killed {killed}."), Some(pos));
             }
             if self.units[k].side == Side::Keeper && !imp {
                 self.learn(k, 8.0);
@@ -265,7 +293,12 @@ impl Keep {
         if faded {
             return;
         }
-        if special == Some(Special::Rise) && !u.risen && u.expires.is_none() {
+        // Under some villages nobody lies down the first time.
+        let restless = u.side == Side::Heroes
+            && !matches!(u.kind, Kind::Lord)
+            && self.land().quirk == Quirk::Restless
+            && self.rng.chance(0.35);
+        if (special == Some(Special::Rise) || restless) && !u.risen && u.expires.is_none() {
             let id = self.spawn(u.kind, u.side, u.pos, u.level);
             if let Some(s) = self.unit_mut(id) {
                 s.risen = true;
@@ -294,13 +327,18 @@ impl Keep {
             self.kills += 1;
             // Their purses are theirs no longer.
             let purse = 30 + 25 * u32::from(u.level) + u.load;
-            self.bank(None, purse);
+            let purse = purse * if self.land().quirk == Quirk::Rich { 2 } else { 1 };
+            self.earn(purse);
             self.lost_leader(&u);
             if self.invaders().next().is_none() && self.until_wave().is_some() {
                 self.say("wave_done", None);
             }
             if u.kind == Kind::Lord {
-                self.note(format!("{} fell.", u.name), Some(u.pos));
+                self.note(6, format!("{} fell.", u.name), Some(u.pos));
+                self.events.push(Event::Spoke { id: u.id, act: 3, pos: u.pos });
+                if self.until_wave().is_none() {
+                    self.finale = Some(CURTAIN);
+                }
                 self.racked |= self.tiles_of(Room::Torture) >= 6;
                 return;
             }

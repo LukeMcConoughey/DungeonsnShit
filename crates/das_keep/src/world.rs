@@ -2,7 +2,7 @@
 
 use crate::{
     DT,
-    def::{KeepDef, Kind, Land, Party, Room, Spell, Stat, Temper, Trap, What},
+    def::{KeepDef, Kind, Land, Party, Quirk, Room, Spell, Stat, Temper, Trap, What},
     map::{self, Dungeon, Ground, SIDES, between, middle, tile},
     path::{Walker, route},
 };
@@ -161,6 +161,33 @@ pub struct Unit {
     pub(crate) risen: bool,
     /// Falls apart when this runs out.
     pub expires: Option<f32>,
+    /// The land it used to be Lord of.
+    pub lord: Option<usize>,
+    /// Until a Lord can do what Lords do again.
+    pub(crate) power: f32,
+    /// How long it has been after somebody. Below zero it has given up for now.
+    pub(crate) chase: f32,
+}
+
+/// Somebody who comes along from one land to the next.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Follower {
+    pub name: String,
+    pub kind: Kind,
+    pub level: u8,
+    pub temper: Temper,
+    pub kills: u32,
+    /// The land it used to be Lord of.
+    pub lord: Option<usize>,
+}
+
+impl Follower {
+    /// What becomes of a Lord on the rack.
+    #[must_use]
+    pub fn turned(name: &str, land: usize) -> Self {
+        let (kind, temper) = (Kind::Knight, Temper::Sour);
+        Self { name: name.to_owned(), kind, level: 5, temper, kills: 0, lord: Some(land) }
+    }
 }
 
 impl Unit {
@@ -273,6 +300,8 @@ pub struct Deed {
     pub at: f32,
     pub text: String,
     pub place: Option<Vec2>,
+    /// How much of the story it is.
+    pub weight: u8,
 }
 
 /// What everything learned and brought along multiplies.
@@ -318,8 +347,8 @@ pub struct Charter {
     pub rigor: u8,
     /// By their place in the list.
     pub boons: Vec<usize>,
-    /// The names of Lords who changed sides.
-    pub captives: Vec<String>,
+    /// Who came along.
+    pub retinue: Vec<Follower>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -535,6 +564,8 @@ pub struct Keep {
     /// How long the heart will go on screaming.
     pub alarm: f32,
     pub outcome: Outcome,
+    /// Seconds until the curtain, once the last Lord is down.
+    pub finale: Option<f32>,
     /// The Lord is on your rack instead of in your graveyard.
     pub racked: bool,
     pub kills: u32,
@@ -611,6 +642,7 @@ impl Keep {
             buried: 0,
             alarm: 0.0,
             outcome: Outcome::Going,
+            finale: None,
             racked: false,
             kills: 0,
             chronicle: Vec::new(),
@@ -639,11 +671,15 @@ impl Keep {
             let at = middle(k.map.heart) + Vec2::from_angle(i as f32 * 1.6 + 0.8) * 2.4;
             k.spawn(Kind::Imp, Side::Keeper, at, 1);
         }
-        for (i, name) in k.charter.captives.clone().into_iter().enumerate() {
-            let at = middle(k.map.heart) + Vec2::new(i as f32 - 0.5, 2.3);
-            let id = k.spawn(Kind::Knight, Side::Keeper, at, 5);
+        for (i, f) in k.charter.retinue.clone().into_iter().enumerate() {
+            let at = middle(k.map.heart) + Vec2::new(i as f32 - 1.0, 2.3);
+            let id = k.spawn(f.kind, Side::Keeper, at, f.level);
             if let Some(u) = k.unit_mut(id) {
-                (u.name, u.temper) = (name.into(), Temper::Sour);
+                (u.name, u.temper, u.kills, u.lord) = (f.name.into(), f.temper, f.kills, f.lord);
+                if u.lord.is_some() {
+                    u.max_health *= 1.4;
+                    u.health = u.max_health;
+                }
             }
         }
         k.topic = k.offer().first().copied();
@@ -710,7 +746,8 @@ impl Keep {
     pub fn wage(&self, u: &Unit) -> u32 {
         let greed = if u.temper == Temper::Greedy { 1.5 } else { 1.0 };
         let base = self.def.creature(u.kind).wage as f32;
-        (base * (2.0 + f32::from(u.level)) / 3.0 * greed * self.gifts.wage).round() as u32
+        let rich = if self.land().quirk == Quirk::Rich { 1.4 } else { 1.0 };
+        (base * (2.0 + f32::from(u.level)) / 3.0 * greed * rich * self.gifts.wage).round() as u32
     }
 
     /// What payday will come to.
@@ -719,21 +756,56 @@ impl Keep {
         self.minions().map(|u| self.wage(u)).sum()
     }
 
+    /// Whether something else that was learned rules this out.
+    #[must_use]
+    pub fn forsaken(&self, what: What) -> bool {
+        self.def.research.iter().any(|r| r.what == what && r.against.is_some_and(|a| self.knows(a)))
+    }
+
+    /// The best of those who live here, for taking along.
+    #[must_use]
+    pub fn veterans(&self, most: usize) -> Vec<Follower> {
+        let mut all: Vec<&Unit> =
+            self.minions().filter(|u| u.kind != Kind::Imp && u.expires.is_none() && u.lord.is_none()).collect();
+        all.sort_by_key(|u| std::cmp::Reverse((u.kills, u.level, u.id)));
+        all.into_iter()
+            .take(most)
+            .map(|u| Follower {
+                name: u.name.to_string(),
+                kind: u.kind,
+                level: u.level.min(5),
+                temper: u.temper,
+                kills: u.kills,
+                lord: None,
+            })
+            .collect()
+    }
+
+    /// The parts of the story worth telling, in the order they happened.
+    #[must_use]
+    pub fn tale(&self, most: usize) -> Vec<&Deed> {
+        let mut best: Vec<(usize, &Deed)> = self.chronicle.iter().enumerate().collect();
+        best.sort_by_key(|(i, d)| std::cmp::Reverse((d.weight, *i)));
+        best.truncate(most);
+        best.sort_by_key(|(i, _)| *i);
+        best.into_iter().map(|(_, d)| d).collect()
+    }
+
     /// Up to three things the Library could work on.
     #[must_use]
     pub fn offer(&self) -> Vec<What> {
         self.def
             .research
             .iter()
-            .filter(|r| !self.knows(r.what) && r.after.is_none_or(|a| self.knows(a)))
+            .filter(|r| !self.knows(r.what) && r.after.is_none_or(|a| self.knows(a)) && !self.forsaken(r.what))
             .map(|r| r.what)
             .take(3)
             .collect()
     }
 
     /// Writes something into the story.
-    pub(crate) fn note(&mut self, text: String, place: Option<Vec2>) {
-        self.chronicle.push(Deed { at: self.time, text, place });
+    pub(crate) fn note(&mut self, weight: u8, text: String, place: Option<Vec2>) {
+        self.chronicle.push(Deed { at: self.time, text, place, weight });
     }
 
     pub fn drain_events(&mut self) -> Vec<Event> {
@@ -820,6 +892,9 @@ impl Keep {
             body: None,
             risen: false,
             expires: None,
+            lord: None,
+            power: 6.0,
+            chase: 0.0,
         });
         id
     }
@@ -913,6 +988,23 @@ impl Keep {
             self.events.push(Event::Banked { pos, gold: n - left });
         }
         left
+    }
+
+    /// Gold from nowhere in particular: the heart first, then wherever it fits.
+    pub(crate) fn earn(&mut self, n: u32) {
+        let mut left = self.bank(None, n);
+        for h in Dungeon::tiles() {
+            if left == 0 {
+                return;
+            }
+            let c = self.map.get(h);
+            if c.ground == Ground::Room(Room::Hoard) && c.gold < self.def.hoard_per_tile {
+                left = self.bank(Some(h), left);
+            }
+        }
+        if left > 0 {
+            self.say("gold_full", None);
+        }
     }
 
     /// Puts gold on a tile of hoard out of nowhere, for tests and pictures.
@@ -1322,7 +1414,9 @@ impl Keep {
     /// As in "Grask the Ghoul".
     #[must_use]
     pub fn called(&self, id: u32) -> String {
-        self.unit(id).map_or_else(String::new, |u| title(&self.def, u.kind, &u.name))
+        self.unit(id).map_or_else(String::new, |u| {
+            if u.lord.is_some() { u.name.to_string() } else { title(&self.def, u.kind, &u.name) }
+        })
     }
 
     /// When the next attack is due, if there is one.
@@ -1370,13 +1464,14 @@ impl Keep {
         }
         let pays = self.haste_pays();
         self.skipped += left - 6.0;
-        self.bank(None, pays);
+        self.earn(pays);
         self.say("hasten", None);
     }
 
     fn waves(&mut self) {
         let Some(left) = self.until_wave() else {
-            if self.invaders().next().is_none() {
+            // Let him finish falling.
+            if self.invaders().next().is_none() && self.finale.is_none_or(|f| f <= 0.0) {
                 self.end(Outcome::Won);
             }
             return;
@@ -1442,11 +1537,11 @@ impl Keep {
                 u.plan = Plan::Heart;
             }
             let who = self.called(id);
-            self.note(format!("{who} came back."), Some(middle(gate)));
+            self.note(4, format!("{who} came back."), Some(middle(gate)));
             self.say_at("returned", Some(who), Some(middle(gate)));
         }
         self.leaders.push(lead.1);
-        self.note(format!("{} broke in.", party.name), Some(middle(gate)));
+        self.note(2, format!("{} broke in.", party.name), Some(middle(gate)));
         if !party.who.iter().any(|w| w.0 == Kind::Lord) {
             self.say_at("wave", None, Some(middle(gate)));
         }

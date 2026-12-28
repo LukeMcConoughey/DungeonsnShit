@@ -2,7 +2,7 @@
 
 use crate::{
     DT,
-    def::{Kind, Room, Temper},
+    def::{Kind, Quirk, Room, Temper},
     map::{Ground, middle},
     world::{Doing, Event, Goal, Keep, Mark, Plan, beside_heart, lesson, vigour},
 };
@@ -19,6 +19,10 @@ impl Keep {
     /// The nearest enemy worth going for.
     pub(crate) fn prey(&self, i: usize, sight: f32) -> Option<u32> {
         let u = &self.units[i];
+        if u.chase < 0.0 {
+            return None;
+        }
+        let sight = if self.land().quirk == Quirk::Dark { sight * 0.72 } else { sight };
         self.units
             .iter()
             .filter(|e| e.side != u.side && e.alive() && !e.held())
@@ -209,7 +213,7 @@ impl Keep {
             Goal::Leave => {
                 let id = self.units[i].id;
                 let (who, pos) = (self.called(id), self.units[i].pos);
-                self.note(format!("{who} walked out."), Some(pos));
+                self.note(4, format!("{who} walked out."), Some(pos));
                 self.say_at("leaving", Some(who), Some(pos));
                 // Gone, not dead: nobody gets a body out of it.
                 self.units[i].health = 0.0;

@@ -202,10 +202,12 @@ impl Keep {
     /// Heroes digging their own way in.
     pub(crate) fn breach(&mut self, i: usize, t: IVec2) {
         self.toil(i, t);
+        let load = self.units[i].load;
         self.dig(i, t, DT * 0.9);
+        // It is not the seam they came for.
+        self.units[i].load = load;
         // Digging does not make them forget where they were going.
         if self.map.open(t) {
-            self.units[i].load = 0;
             self.units[i].think = 0.0;
         }
     }

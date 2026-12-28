@@ -1,7 +1,7 @@
 //! The rules, played from outside like the client does.
 
 use das_keep::{
-    Charter, Command, Event, Ground, Keep, KeepDef, Kind, Outcome, Plan, Room, Side, Spell, Trap, What,
+    Charter, Command, Event, Follower, Ground, Keep, KeepDef, Kind, Outcome, Plan, Room, Side, Spell, Trap, What,
     auto::Auto,
     map::{Dungeon, between, middle, square},
 };
@@ -203,7 +203,7 @@ fn payday_takes_exactly_what_was_forecast() {
 fn a_saved_dungeon_goes_on_as_if_nothing_had_happened() {
     let def = Arc::new(KeepDef::embedded().expect("content"));
     let mut a =
-        Keep::found(def.clone(), Charter { land: 2, seed: 8, rigor: 1, boons: vec![0, 9], captives: vec![] });
+        Keep::found(def.clone(), Charter { land: 2, seed: 8, rigor: 1, boons: vec![0, 9], retinue: vec![] });
     let mut auto = Auto::default();
     for _ in 0..5000 {
         for c in auto.think(&a) {
@@ -291,8 +291,9 @@ fn what_is_studied_can_be_chosen_and_crafts_do_something() {
         k.step();
     }
     assert!(k.known.contains(&What::Spell(Spell::Hellmouth)));
-    assert!(k.gifts.damage > 1.2 && k.gifts.wage < 0.7, "{:?}", k.gifts);
-    assert!(k.price(Spell::Bolt, 3) < k.def.spell(Spell::Bolt).cost * k.def.charge_cost[2]);
+    assert!(k.gifts.damage > 1.1 && k.gifts.wage < 0.7 && k.gifts.mana > 1.2, "{:?}", k.gifts);
+    // Deeper veins were finished first, so nobody learned to breathe.
+    assert!(k.forsaken(What::Craft(5)) && !k.knows(What::Craft(5)));
 }
 
 #[test]
@@ -325,7 +326,7 @@ fn a_lord_has_three_acts() {
         for share in [0.6, 0.3] {
             let u = k.units.iter_mut().find(|u| u.id == id).expect("the lord");
             u.health = u.max_health * share;
-            acts += run(&mut k, 0.2).iter().filter(|e| matches!(e, Event::Spoke { .. })).count();
+            acts += run(&mut k, 1.0).iter().filter(|e| matches!(e, Event::Spoke { .. })).count();
         }
         assert_eq!(acts, 2, "land {land}");
     }
@@ -358,4 +359,66 @@ fn inviting_them_early_pays() {
     assert_eq!(k.gold(), (gold + pays).min(k.def.heart_gold));
     run(&mut k, 7.0);
     assert_eq!(k.wave, 1);
+}
+
+#[test]
+fn gold_that_the_heart_cannot_hold_goes_to_the_hoard() {
+    let mut k = keep(4);
+    let (a, _) = hall(&mut k, 40.0);
+    k.command(Command::Build { room: Room::Hoard, from: a, to: a + IVec2::ONE });
+    run(&mut k, 0.1);
+    let full = k.def.heart_gold;
+    k.heart_gold = full;
+    let before = k.gold();
+    let pays = k.haste_pays();
+    k.command(Command::Hasten);
+    run(&mut k, 0.1);
+    assert!(k.gold() >= before + pays, "{} of {}", k.gold() - before, pays);
+}
+
+#[test]
+fn a_lord_dies_on_stage_and_comes_back_as_himself() {
+    let def = Arc::new(KeepDef::embedded().expect("content"));
+    let osric = Follower::turned(&def.lands[4].lord.name, 4);
+    let charter = Charter { seed: 3, rigor: 1, retinue: vec![osric], ..Charter::default() };
+    let mut k = Keep::found(def, charter);
+    let him = k.units.iter().find(|u| u.lord == Some(4)).expect("came along").id;
+    assert_eq!(k.called(him), "Osric the Unburied");
+    // Somebody to fight, right beside him.
+    let at = k.unit(him).expect("alive").pos + Vec2::X * 1.2;
+    let foe = k.spawn(Kind::Warden, Side::Heroes, at, 9);
+    let mut knelt = false;
+    for _ in 0..600 {
+        k.step();
+        knelt |= k
+            .unit(foe)
+            .is_some_and(|u| matches!(u.doing, das_keep::Doing::Reel { left } if left > 1.5));
+    }
+    assert!(knelt, "nobody knelt");
+
+    // The last attack: he falls, and there is time to watch it.
+    k.wave = k.land().waves.len();
+    k.units.retain(|u| u.side == Side::Keeper);
+    let lord = k.spawn(Kind::Lord, Side::Heroes, middle(k.map.heart) + Vec2::Y * 2.4, 1);
+    k.units.iter_mut().find(|u| u.id == lord).expect("there").health = 1.0;
+    k.command(Command::Cast { spell: Spell::Bolt, level: 1, at: middle(k.map.heart) + Vec2::Y * 2.4 });
+    let seen = run(&mut k, 30.0);
+    assert!(seen.iter().any(|e| matches!(e, Event::Spoke { act: 3, .. })), "no last words");
+    assert_eq!(k.outcome, Outcome::Won);
+    assert!(k.finale.is_some_and(|f| f <= 0.0));
+    assert!(k.tale(3).iter().any(|d| d.text.ends_with("fell.")), "the story leaves him out");
+}
+
+#[test]
+fn some_things_cannot_both_be_learned() {
+    let mut k = keep(5);
+    k.known.push(What::Craft(1));
+    assert!(k.forsaken(What::Craft(2)));
+    assert!(!k.forsaken(What::Craft(3)));
+    for r in k.def.clone().research.iter().filter(|r| r.what != What::Craft(2)) {
+        if !k.knows(r.what) {
+            k.known.push(r.what);
+        }
+    }
+    assert!(k.offer().is_empty(), "{:?}", k.offer());
 }

@@ -13,7 +13,7 @@ fn main() {
     let games: Vec<_> = (0..n)
         .map(|seed| {
             let def = def.clone();
-            let charter = Charter { land, seed, rigor, boons: boons.clone(), captives: Vec::new() };
+            let charter = Charter { land, seed, rigor, boons: boons.clone(), retinue: Vec::new() };
             std::thread::spawn(move || play(def, charter, 2400.0, idle))
         })
         .collect();

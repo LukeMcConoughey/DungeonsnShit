@@ -222,8 +222,23 @@ pub struct LordDef {
     pub title: String,
     pub manner: Manner,
     pub level: u8,
-    /// On arriving, at two thirds, and at one third.
-    pub words: [String; 3],
+    /// On arriving, at two thirds, at one third, and never again.
+    pub words: [String; 4],
+}
+
+/// What is different about living under a land.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Quirk {
+    #[default]
+    None,
+    /// Dead heroes get up once.
+    Restless,
+    /// Fire burns longer, whoever lit it.
+    Kindling,
+    /// Nobody sees as far, and the map only shows heroes on ground that is yours.
+    Dark,
+    /// Heroes carry twice as much, and minions have heard.
+    Rich,
 }
 
 /// What a land is made of, in handfuls.
@@ -245,6 +260,11 @@ pub struct Land {
     pub start_gold: u32,
     pub lord: LordDef,
     pub waves: Vec<Wave>,
+    #[serde(default)]
+    pub quirk: Quirk,
+    /// The same in words, for whoever is choosing.
+    #[serde(default)]
+    pub custom: String,
     /// The heroes never stop coming.
     #[serde(default)]
     pub endless: bool,
@@ -306,6 +326,9 @@ pub struct Study {
     /// What has to be known first.
     #[serde(default)]
     pub after: Option<What>,
+    /// Knowing one rules out the other.
+    #[serde(default)]
+    pub against: Option<What>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -356,6 +379,8 @@ pub struct KeepDef {
     pub lands: Vec<Land>,
     /// What minions call each other, and what heroes had themselves called.
     pub minion_names: Vec<String>,
+    /// What a minion is called on top of its name once it has earned it.
+    pub bynames: Vec<String>,
     pub hero_names: Vec<String>,
     pub voice: HashMap<String, Vec<String>>,
 }

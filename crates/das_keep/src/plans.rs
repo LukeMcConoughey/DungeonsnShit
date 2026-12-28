@@ -2,9 +2,9 @@
 
 use crate::{
     DT,
-    def::{Kind, Manner, Room, Trap},
+    def::{Kind, Manner, Quirk, Room, Trap},
     map::{Ground, middle, square, tile},
-    world::{Blaze, Doing, Event, Field, Goal, Keep, Mark, Missile, Outcome, Plan, Side, Standard, Unit},
+    world::{Blaze, Doing, Event, Field, Goal, Keep, Mark, Missile, Outcome, Plan, Side, Standard, Unit, vigour},
 };
 use glam::{IVec2, Vec2};
 
@@ -12,6 +12,12 @@ use glam::{IVec2, Vec2};
 const SACK: u32 = 240;
 /// Seconds to set fire to a tile of library.
 const KINDLING: f32 = 3.2;
+/// Seconds between the favours of a Lord who changed sides.
+const SERVICE: f32 = 16.0;
+
+/// Seconds a hero runs after somebody without landing a blow.
+const PATIENCE: f32 = 8.0;
+
 /// Mana for each second in somebody else's skin.
 pub const POSSESSION: f32 = 3.0;
 
@@ -39,6 +45,21 @@ impl Keep {
             if prey.is_some() {
                 self.units[i].way.clear();
             }
+        }
+        // Nobody runs after an imp for ever.
+        let after = matches!(self.units[i].goal, Goal::Fight(Mark::Unit(_)));
+        let u = &mut self.units[i];
+        if u.chase < 0.0 {
+            u.chase = (u.chase + DT).min(0.0);
+        } else if after && !matches!(u.doing, Doing::Swing { .. }) {
+            u.chase += DT;
+            if u.chase > PATIENCE {
+                u.chase = -PATIENCE;
+                u.goal = Goal::Fight(Mark::Heart);
+                u.way.clear();
+            }
+        } else {
+            u.chase = 0.0;
         }
         match self.units[i].goal {
             Goal::Loot(t) => self.loot(i, t),
@@ -121,7 +142,7 @@ impl Keep {
         }
         if self.units[i].load >= SACK {
             let who = self.called(id);
-            self.note(format!("{who} filled a sack in the hoard."), Some(pos));
+            self.note(3, format!("{who} filled a sack in the hoard."), Some(pos));
             self.units[i].plan = Plan::Flee;
             self.idle(i);
         } else if got == 0 {
@@ -147,7 +168,7 @@ impl Keep {
             self.map.put(t, Ground::Floor);
             self.events.push(Event::Ruined(t));
             self.events.push(Event::Changed(t));
-            self.light(middle(t), 0.9, 4.0, 5.0);
+            self.light(middle(t), 0.9, 4.0, 5.0, true);
             self.idle(i);
             // Two shelves make the point.
             if self.rng.chance(0.4) {
@@ -157,7 +178,13 @@ impl Keep {
     }
 
     /// Fire that is not on your side.
-    fn light(&mut self, pos: Vec2, radius: f32, seconds: f32, damage: f32) {
+    /// How much longer fires last here.
+    pub(crate) fn kindling(&self) -> f32 {
+        if self.land().quirk == Quirk::Kindling { 1.5 } else { 1.0 }
+    }
+
+    fn light(&mut self, pos: Vec2, radius: f32, seconds: f32, damage: f32, theirs: bool) {
+        let seconds = seconds * self.kindling();
         self.fields.push(Field {
             sort: Blaze::Arson,
             pos,
@@ -166,7 +193,7 @@ impl Keep {
             total: seconds,
             damage,
             pull: 0.0,
-            theirs: true,
+            theirs,
         });
     }
 
@@ -184,7 +211,7 @@ impl Keep {
             }
             let who = self.called(id);
             let with = if load > 0 { format!(", with {load} gold") } else { String::new() };
-            self.note(format!("{who} got away{with}."), Some(pos));
+            self.note(3, format!("{who} got away{with}."), Some(pos));
             if self.escaped.len() < 4 {
                 self.escaped.push((kind, level, name));
             }
@@ -242,9 +269,11 @@ impl Keep {
         u.doing = Doing::Work;
         u.dir = (middle(t) - u.pos).normalize_or(u.dir);
         let by = self.def.creature(u.kind).damage * crate::world::vigour(u.level) * 0.9 * DT;
+        self.say_at("axe", None, Some(middle(t)));
         let Some(c) = self.map.cell(t) else { return };
         let before = c.work;
         c.work -= by;
+
         if (before / 40.0).floor() > (c.work / 40.0).floor() {
             self.events.push(Event::Chipped(t));
         }
@@ -307,6 +336,14 @@ impl Keep {
                 self.standard = None;
             }
         }
+        if let Some(f) = &mut self.finale {
+            *f -= DT;
+        }
+        for i in 0..self.units.len() {
+            if self.units[i].side == Side::Keeper && self.units[i].lord.is_some() {
+                self.serve(i);
+            }
+        }
         for i in 0..self.units.len() {
             let u = &self.units[i];
             if u.kind != Kind::Lord || u.side != Side::Heroes || !u.alive() {
@@ -320,7 +357,9 @@ impl Keep {
             } else {
                 0
             };
-            if act > u.stage {
+            // One thing at a time, however hard he was hit.
+            let act = act.min(u.stage + 1);
+            if act > u.stage && !matches!(u.doing, Doing::Reel { .. }) {
                 let (id, pos) = (u.id, u.pos);
                 let u = &mut self.units[i];
                 u.stage = act;
@@ -341,6 +380,58 @@ impl Keep {
         }
     }
 
+    /// What a Lord who changed sides still does, for you this time.
+    fn serve(&mut self, i: usize) {
+        let u = &mut self.units[i];
+        u.power -= DT;
+        if u.power > 0.0 || !u.alive() || u.held() || !matches!(u.goal, Goal::Fight(_)) && u.chase <= 0.0 {
+            return;
+        }
+        let (id, pos, level) = (u.id, u.pos, u.level);
+        let Some(land) = u.lord else { return };
+        let foes = self.within(pos, 5.5, Side::Heroes);
+        if foes.is_empty() {
+            return;
+        }
+        self.units[i].power = SERVICE;
+        let manner = self.def.lands[land.min(self.def.lands.len() - 1)].lord.manner;
+        let friends = self.within(pos, 5.0, Side::Keeper);
+        match manner {
+            Manner::Herald => {
+                for j in friends {
+                    let u = &mut self.units[j];
+                    u.hasted = u.hasted.max(7.0);
+                }
+            }
+            Manner::Saint => {
+                for j in friends {
+                    let u = &mut self.units[j];
+                    u.health = (u.health + u.max_health * 0.25).min(u.max_health);
+                }
+            }
+            Manner::Regent => {
+                for j in foes.into_iter().take(3) {
+                    let at = self.units[j].pos;
+                    self.light(at, 1.4, 5.0, 10.0 + 2.0 * f32::from(level), false);
+                    self.events.push(Event::Burst { kind: Missile::Fire, pos: at, radius: 1.4 });
+                }
+            }
+            Manner::Huntsman => {
+                for j in foes.into_iter().take(3) {
+                    let to = (self.units[j].pos - pos).normalize_or(Vec2::X);
+                    self.hurt(j, 26.0 * vigour(level), id, to, true);
+                }
+            }
+            Manner::King => {
+                // They used to kneel. The knees remember.
+                for j in foes.into_iter().take(6) {
+                    self.units[j].doing = Doing::Reel { left: 2.2 };
+                }
+            }
+        }
+        self.events.push(Event::Slammed { pos, radius: 2.6 });
+    }
+
     fn act_up(&mut self, i: usize, act: u8) {
         let (pos, level, wave) = (self.units[i].pos, self.units[i].level, self.units[i].wave);
         let manner = self.land().lord.manner;
@@ -355,7 +446,7 @@ impl Keep {
         if all && act == 1 || manner == Manner::Regent {
             for j in self.within(pos, 7.0, Side::Keeper).into_iter().take(5) {
                 let at = self.units[j].pos;
-                self.light(at, 1.5, 7.0, 9.0 + f32::from(level));
+                self.light(at, 1.5, 7.0, 9.0 + f32::from(level), true);
                 self.events.push(Event::Burst { kind: Missile::Fire, pos: at, radius: 1.5 });
             }
         }

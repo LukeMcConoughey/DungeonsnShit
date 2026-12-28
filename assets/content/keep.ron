@@ -84,11 +84,11 @@
         (what: Spell(Mend), study: 40), (what: Spell(Rally), study: 40), (what: Room(Guard), study: 40),
         (what: Room(Graveyard), study: 75), (what: Trap(Door), study: 60), (what: Spell(Frenzy), study: 75),
         (what: Craft(0), study: 75), (what: Trap(Vent), study: 85), (what: Room(Torture), study: 110),
-        (what: Spell(CaveIn), study: 100), (what: Craft(1), study: 95), (what: Craft(2), study: 95),
-        (what: Spell(Raise), study: 130, after: Room(Graveyard)), (what: Craft(3), study: 110),
-        (what: Trap(Boulder), study: 130), (what: Craft(4), study: 120),
-        (what: Spell(Hellmouth), study: 170, after: Spell(CaveIn)), (what: Craft(5), study: 155),
-        (what: Craft(6), study: 170), (what: Craft(7), study: 185),
+        (what: Spell(CaveIn), study: 100), (what: Craft(1), study: 95, against: Craft(2)), (what: Craft(2), study: 95, against: Craft(1)),
+        (what: Spell(Raise), study: 130, after: Room(Graveyard)), (what: Craft(3), study: 110, against: Craft(7)),
+        (what: Trap(Boulder), study: 130), (what: Craft(4), study: 120, against: Craft(5)),
+        (what: Spell(Hellmouth), study: 170, after: Spell(CaveIn)), (what: Craft(5), study: 155, against: Craft(4)),
+        (what: Craft(6), study: 170), (what: Craft(7), study: 185, against: Craft(3)),
     ],
     crafts: [
         (name: "Longer Picks", text: "Imps dig a third faster, and complain a third more.", gives: [(Dig, 1.35)]),
@@ -133,7 +133,7 @@
         (name: "Hollowmere", text: "Mild weather, good soil, and a lord who has never lost a tournament he paid for.",
             terrain: (crag: 5, water: 2, lava: 1, seams: 8, gates: 2), start_gold: 2800,
             lord: (name: "Aldous Vane", title: "Lord of Hollowmere", manner: Herald, level: 6, words: (
-                "I say! Is anybody down here?", "Rally to me! Rally! Somebody rally!", "This was a gift from my mother!")),
+                "I say! Is anybody down here?", "Rally to me! Rally! Somebody rally!", "This was a gift from my mother!", "But the armour was so good.")),
             waves: [
                 (at: 210, parties: [(name: "Three pilgrims", who: [(Pilgrim, 3, 1)])]),
                 (at: 350, parties: [(name: "Pilgrims, and somebody to hide behind", who: [(Pilgrim, 3, 2), (Warden, 1, 2)]),
@@ -146,9 +146,10 @@
                 (at: 940, parties: [(name: "Lord Vane himself", who: [(Lord, 1, 6), (Warden, 4, 6), (Ashcaller, 3, 5), (Gravestalker, 3, 5)])]),
             ]),
         (name: "The Drowned Parish", text: "The river took the village and the faithful stayed. There are a great many of them, and they do not stay down.",
+            quirk: Restless, custom: "The dead are restless here. One hero in three gets up again.",
             terrain: (crag: 3, water: 8, lava: 0, seams: 8, gates: 2), start_gold: 2700,
             lord: (name: "Mother Perpetua", title: "Saint, by her own account", manner: Saint, level: 7, words: (
-                "Rise, my children. You may rest when I do.", "Up! Up, all of you! You are not excused!", "I have died before. It did not take.")),
+                "Rise, my children. You may rest when I do.", "Up! Up, all of you! You are not excused!", "I have died before. It did not take.", "Oh. So this is what I was telling them about.")),
             waves: [
                 (at: 200, parties: [(name: "A procession", who: [(Pilgrim, 5, 1)])]),
                 (at: 330, parties: [(name: "A choir", who: [(Pilgrim, 8, 2)]), (name: "Bell-ringers", who: [(Warden, 2, 2), (Pilgrim, 3, 2)])]),
@@ -161,9 +162,10 @@
                 (at: 1060, parties: [(name: "Mother Perpetua", who: [(Lord, 1, 8), (Pilgrim, 12, 7), (Warden, 5, 7), (Ashcaller, 3, 7)])]),
             ]),
         (name: "Cinderwick", text: "They burn everything here: fields, books, relatives. Keep your Library behind a door.",
+            quirk: Kindling, custom: "Everything is dry. Fire burns half as long again, theirs and yours.",
             terrain: (crag: 5, water: 0, lava: 7, seams: 9, gates: 2), start_gold: 2700,
             lord: (name: "Isolde Marrow", title: "The Ash Regent", manner: Regent, level: 8, words: (
-                "How damp it is down here. Allow me.", "Oh, you are flammable. How nice.", "Burn with me, then. There is room.")),
+                "How damp it is down here. Allow me.", "Oh, you are flammable. How nice.", "Burn with me, then. There is room.", "At last. Something warm.")),
             waves: [
                 (at: 195, parties: [(name: "Two arsonists", who: [(Ashcaller, 1, 1), (Pilgrim, 3, 1)])]),
                 (at: 325, parties: [(name: "The kindling", who: [(Ashcaller, 2, 2), (Pilgrim, 4, 2)]), (name: "Coal-diggers", who: [(Warden, 3, 2)])]),
@@ -175,24 +177,26 @@
                 (at: 1060, parties: [(name: "The Ash Regent", who: [(Lord, 1, 8), (Ashcaller, 4, 7), (Warden, 4, 7), (Gravestalker, 2, 7)])]),
             ]),
         (name: "Vellgrave", text: "Thin seams and long nights. Whoever hunts here has never needed the light.",
+            quirk: Dark, custom: "It is dark. Nobody sees as far, and the map shows heroes only on your ground.",
             terrain: (crag: 11, water: 3, lava: 1, seams: 4, gates: 2), start_gold: 3200,
             lord: (name: "Corvin Hale", title: "The Huntsman of Vellgrave", manner: Huntsman, level: 9, words: (
-                "Do not get up. I prefer them running.", "You are looking at me. That was the idea.", "Good. I was getting bored.")),
+                "Do not get up. I prefer them running.", "You are looking at me. That was the idea.", "Good. I was getting bored.", "You move quietly. For a Keeper.")),
             waves: [
                 (at: 190, parties: [(name: "Two poachers", who: [(Gravestalker, 2, 1), (Pilgrim, 1, 1)])]),
                 (at: 320, parties: [(name: "A pack", who: [(Gravestalker, 4, 2)]), (name: "Beaters", who: [(Pilgrim, 7, 2)])]),
-                (at: 455, parties: [(name: "Trappers", who: [(Gravestalker, 3, 4), (Warden, 2, 3)])]),
-                (at: 590, parties: [(name: "The night hunt", who: [(Gravestalker, 6, 4), (Ashcaller, 1, 4)]),
-                    (name: "Keepers of the wood", who: [(Warden, 5, 4), (Pilgrim, 2, 4)])]),
-                (at: 730, parties: [(name: "Skinners", who: [(Gravestalker, 4, 6), (Warden, 4, 5)])]),
-                (at: 870, parties: [(name: "The long table", who: [(Warden, 5, 6), (Ashcaller, 3, 6), (Gravestalker, 3, 6)])]),
-                (at: 1010, parties: [(name: "Everyone with a bow", who: [(Gravestalker, 9, 7), (Warden, 2, 7)])]),
-                (at: 1190, parties: [(name: "The Huntsman", who: [(Lord, 1, 9), (Gravestalker, 6, 8), (Warden, 4, 8), (Ashcaller, 2, 8)])]),
+                (at: 455, parties: [(name: "Trappers", who: [(Gravestalker, 3, 5), (Warden, 2, 4)])]),
+                (at: 590, parties: [(name: "The night hunt", who: [(Gravestalker, 6, 5), (Ashcaller, 1, 5)]),
+                    (name: "Keepers of the wood", who: [(Warden, 5, 5), (Pilgrim, 2, 5)])]),
+                (at: 730, parties: [(name: "Skinners", who: [(Gravestalker, 4, 7), (Warden, 4, 6)])]),
+                (at: 870, parties: [(name: "The long table", who: [(Warden, 5, 7), (Ashcaller, 3, 7), (Gravestalker, 3, 7)])]),
+                (at: 1010, parties: [(name: "Everyone with a bow", who: [(Gravestalker, 10, 8), (Warden, 4, 8)])]),
+                (at: 1190, parties: [(name: "The Huntsman", who: [(Lord, 1, 10), (Gravestalker, 6, 9), (Warden, 4, 9), (Ashcaller, 2, 9)])]),
             ]),
         (name: "The Candle Throne", text: "Everybody above you kneels to one man. Three roads lead down from his gate.",
+            quirk: Rich, custom: "The King's men carry twice the gold. Your minions have heard, and want more.",
             terrain: (crag: 6, water: 3, lava: 3, seams: 9, gates: 3), start_gold: 3400,
             lord: (name: "Osric the Unburied", title: "King of Everything Above", manner: King, level: 10, words: (
-                "I had this place dug. I would like it back.", "Kneel. It will hurt less. That is a lie.", "All my candles. You put out all my candles.")),
+                "I had this place dug. I would like it back.", "Kneel. It will hurt less. That is a lie.", "All my candles. You put out all my candles.", "Who will light them now?")),
             waves: [
                 (at: 190, parties: [(name: "Heralds", who: [(Pilgrim, 4, 2), (Warden, 1, 2)])]),
                 (at: 315, parties: [(name: "The first road", who: [(Warden, 2, 3), (Gravestalker, 2, 3), (Pilgrim, 3, 3)]),
@@ -209,7 +213,7 @@
         (name: "The Long Night", text: "No lord, no end, no land to win. Only heroes, and how many of them you can bury.",
             terrain: (crag: 5, water: 3, lava: 3, seams: 11, gates: 2), start_gold: 3200, endless: true,
             lord: (name: "Nobody", title: "Yet", manner: King, level: 9, words: (
-                "Another one of these holes.", "You are better than the last one.", "Tell them I was winning.")),
+                "Another one of these holes.", "You are better than the last one.", "I was told this was the easy one.", "Tell them I was winning.")),
             waves: [
                 (at: 200, parties: [(name: "The first of them", who: [(Pilgrim, 4, 1)])]),
                 (at: 325, parties: [(name: "A few more", who: [(Pilgrim, 3, 2), (Warden, 1, 2), (Gravestalker, 1, 2)])]),
@@ -218,6 +222,7 @@
     ],
 
     minion_names: ["Grask", "Mub", "Old Tithe", "Skerrit", "Nail", "Hob Wenn", "Lumper", "Vetch", "Grist", "Little Tom", "Ossa", "Bile", "Crumb", "Yarrow", "Tallow", "Snib", "Dregs", "Maude", "Rusk", "Uncle", "Pock", "Gully", "Withers", "Clot", "Sedge", "Mildew", "Harrow", "Knuckle", "Bramble", "Fust", "Midden", "Scab", "Thole", "Wick", "Rennet", "Gall", "Burdock", "Slake", "Moult", "Ember", "Cousin", "Hasp", "Tatter", "Quill", "Loam", "Grub", "Sorrow", "Pike", "Nettle", "Dole", "Marrow", "Suet", "Rook", "Weft", "Cinder", "Bodkin", "Phlegm", "Stitch", "Morrow", "Ditch"],
+    bynames: ["Gutwrench", "Twice-Fed", "Headsman", "Longteeth", "Widowmaker", "Hangnail", "Bonepicker", "the Unwashed", "Redhands", "Last-Laugh", "Skullcap", "Nightsoil", "Throatsong", "No-Quarter", "Marrowspoon", "Coffin-Nail", "the Patient", "Hookfinger", "Good-Dog", "Kneecap"],
     hero_names: ["Sir Odo", "Brother Pell", "Hesper Lyle", "Dame Ursa", "Wat Tanner", "Sister Agnes", "Gawen Stroud", "Ysolt", "Piers Locke", "Old Marget", "Tobias Fenn", "Lady Orla", "Edric the Fair", "Joan Cutter", "Ansel Grey", "Merrin", "Sir Bors", "Hilde Crow", "Lambert", "Petronel", "Hugh Askew", "Rosamund Vale", "Giles Harkness", "Constance", "Bertram Oak", "Thea Winter", "Roland Pike", "Winifred", "Cuthbert", "Alys of the Ford", "Simon Thrush", "Sir Percival Dunn", "Mercy Holt", "Ralf", "Beatrix Stone", "Gerard the Good", "Ivo", "Clemence", "Tam Lister", "Edith Sparrow"],
 
     voice: {
@@ -234,7 +239,7 @@
         "portal": ["The portal is yours. Give them beds, food and something to hit, and they will come."],
         "warning": ["Heroes are on their way. They have brought a song about it.", "There are boots overhead. A good many.", "Somebody has kissed their family goodbye. You will be meeting them shortly.", "They are sharpening things upstairs."],
         "wave": ["Heroes have broken in.", "There are heroes in your dungeon. They are being heroic.", "They are in. Try to look surprised.", "Here they come, all shining and full of blood."],
-        "lord": ["The Lord has come in person. He is wearing the good armour."],
+        "lord": ["The Lord has come in person, wearing the good armour.", "That is no scout. Look at the crown."],
         "wave_done": ["That is the last of them. For now.", "They are dead. The song will need another verse.", "Quiet again. Mind where you step.", "Somebody upstairs is setting too many places at table."],
         "heart": ["The heart is under attack!", "They are hitting the heart. It dislikes that.", "The heart! You will want to look at that."],
         "learned": ["The library has worked something out: {}.", "They have finished with {}. Two of them can still read.", "{}. It was in the back of the book all along."],
@@ -252,10 +257,12 @@
         "returned": ["{} is back, and has been practising.", "You let {} go. {} did not take it kindly."],
         "fallen": ["{} is dead. The others have divided up its things.", "{} is gone. It will be missed, by those who owed it money.", "{} has fallen. Somebody is already asleep in its bed."],
         "hasten": ["You have invited them early. That is either courage or bookkeeping."],
+        "axe": ["Somebody is at a door, with an axe.", "They are knocking. They have brought their own knocker."],
+        "named": ["They have started calling it {}. It has started answering.", "{}. That is a name with a story in it, and most of the story is on the floor."],
         "door": ["They are through the door."],
         "possess": ["Try it on. Mind the knees."],
         "won": ["The land above has no lord. You may help yourself to it.", "Nobody is left to stop you. They usually leave somebody."],
-        "racked": ["The Lord is on your rack, and has begun to be reasonable. He is coming with you."],
+        "racked": ["The Lord is on your rack, and has begun to be reasonable. You will be travelling together."],
         "lost": ["The heart has stopped. You were only ever renting it."],
     },
 )

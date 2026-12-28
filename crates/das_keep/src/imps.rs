@@ -2,7 +2,7 @@
 
 use crate::{
     DT,
-    def::{Kind, Room},
+    def::Room,
     map::{Ground, SIDES, middle, toughness},
     world::{Doing, Event, Goal, Keep, Side, beside_heart},
 };
@@ -249,7 +249,7 @@ impl Keep {
         let body = self
             .bodies
             .iter()
-            .filter(|b| b.carried.is_none() && b.racked.is_none() && b.kind != Kind::Imp)
+            .filter(|b| b.lies())
             .filter(|b| if b.breathing { racks } else { graves })
             .filter(|b| !self.units.iter().any(|u| u.goal == Goal::Fetch(b.id)))
             .map(|b| (b.id, b.pos.floor().as_ivec2()))

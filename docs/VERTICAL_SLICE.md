@@ -41,6 +41,5 @@ Each ends in a build someone can play.
    first balance pass on human data. Real GPU numbers. Controller support.
 2. **Next, a reason to return.** A small camp between runs, unlockable starting boons, a second biome
    with one new environmental rule, and 12 more legendaries.
-3. **Then, both chairs at once.** The Keeper is playable alone since 0.4.0. Next, doors, possession of a single
-   minion, and other players as the heroes, over the existing server.
+3. **Then, both chairs at once.** The Keeper has a whole campaign since 0.5.0, alone. Next, other players as the heroes, over the existing server.
 4. **After that, safe in public.** Encrypted sessions, a lobby, relays so nobody forwards ports, replay audits.

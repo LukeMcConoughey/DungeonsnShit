@@ -165,7 +165,9 @@ impl Keep {
                 let near: Vec<usize> = (0..self.bodies.len())
                     .rev()
                     .filter(|b| {
-                        self.bodies[*b].pos.distance(at) <= radius && self.bodies[*b].racked.is_none()
+                        self.bodies[*b].pos.distance(at) <= radius
+                            && self.bodies[*b].racked.is_none()
+                            && self.bodies[*b].kind != Kind::Lord
                     })
                     .collect();
                 for b in near {

@@ -293,6 +293,9 @@ fn decay(
         let gone = ((r.age - r.lasts) / 0.9).clamp(0.0, 1.0);
         a.condition.struck = a.flash;
         a.condition.dissolved = gone;
+        // The fire goes out with them.
+        a.condition.burning = (a.condition.burning - dt * 0.8).max(0.0);
+        a.condition.chilled = (a.condition.chilled - dt * 0.8).max(0.0);
         let tag = a.condition.tag();
         for s in &a.skins {
             if let Ok(mut t) = tags.get_mut(*s) {

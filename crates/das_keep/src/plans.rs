@@ -470,7 +470,7 @@ impl Keep {
                 .rev()
                 .filter(|b| {
                     let b = &self.bodies[*b];
-                    b.kind.hero() && b.racked.is_none() && b.carried.is_none() && b.pos.distance(pos) < 8.0
+                    b.kind.hero() && b.lies() && b.pos.distance(pos) < 8.0
                 })
                 .take(6)
                 .collect();

@@ -95,7 +95,6 @@ fn relay(
     mut commands: Commands,
     mut events: MessageReader<Happening>,
     reign: Res<Reign>,
-    art: Res<Art>,
     settings: Res<Settings>,
     mut lay: ResMut<Lay>,
     mut shop: Workshop,
@@ -106,7 +105,8 @@ fn relay(
         lay.water = {
             let mut s = Sculpt::default();
             let c = [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)];
-            s.quad(c.map(|(x, z)| Vec3::new(x, 0.0, z)), c.map(|(x, z)| Vec2::new(x, z) * 0.31), [1.0; 4]);
+            // The stone shader knows this kind of matter as water.
+            s.quad(c.map(|(x, z)| Vec3::new(x, 0.0, z)), [Vec2::new(8.95, 1.0); 4], [1.0; 4]);
             let mut mesh = s.build();
             if let Err(e) = mesh.generate_tangents() {
                 warn!("water has no tangents: {e}");
@@ -147,7 +147,6 @@ fn relay(
         let mut b = Builder {
             commands: &mut commands,
             shop: &mut shop,
-            art: &art,
             water: &lay.water,
             thrones: &lay.thrones,
             quality: settings.quality,
@@ -192,7 +191,6 @@ fn thrones(k: &Keep) -> HashMap<IVec2, Room> {
 struct Builder<'a, 'w, 's, 'x> {
     commands: &'a mut Commands<'w, 's>,
     shop: &'a mut Workshop<'x>,
-    art: &'a Art,
     water: &'a Handle<Mesh>,
     thrones: &'a HashMap<IVec2, Room>,
     quality: Quality,
@@ -301,11 +299,12 @@ impl Builder<'_, '_, '_, '_> {
             }
             Ground::Water => {
                 self.set("pool", at, turn, 1.0);
+                let yard = self.shop.library.yard.clone();
                 let e = self
                     .commands
                     .spawn((
                         Mesh3d(self.water.clone()),
-                        MeshMaterial3d(self.art.water.clone()),
+                        MeshMaterial3d(yard),
                         NotShadowCaster,
                         Transform::from_translation(at - Vec3::Y * 0.03),
                     ))

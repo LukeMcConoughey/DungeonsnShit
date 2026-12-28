@@ -269,7 +269,7 @@ impl Keep {
             }
             let (pos, level) = (u.pos, u.level);
             let near = self.bodies.iter().position(|b| {
-                !b.breathing && b.carried.is_none() && b.pos.distance(pos) < 4.0 && self.map.sees(pos, b.pos)
+                b.lies() && !b.breathing && b.pos.distance(pos) < 4.0 && self.map.sees(pos, b.pos)
             });
             // Only when there is somebody to send it at.
             if let Some(b) = near.filter(|_| self.invaders().any(|e| e.pos.distance(pos) < 7.0)) {
@@ -347,6 +347,8 @@ impl Keep {
                     self.finale = Some(CURTAIN);
                 }
                 self.racked |= self.tiles_of(Room::Torture) >= 6;
+                // He is left where he fell, for everybody to look at.
+                self.lay_out(u, false);
                 return;
             }
         } else if u.kind != Kind::Imp && u.expires.is_none() && (u.level >= 3 || u.kills >= 3) {
@@ -360,6 +362,10 @@ impl Keep {
             && self.tiles_of(Room::Torture) >= 2
             && self.map.ground(u.on()) != Ground::Lava
             && self.rng.chance(0.6);
+        self.lay_out(u, breathing);
+    }
+
+    fn lay_out(&mut self, u: Unit, breathing: bool) {
         let id = self.issue();
         self.bodies.push(Body {
             id,

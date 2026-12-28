@@ -173,13 +173,23 @@ fn build(
     let face = images.add(picture(&library.pack, &format!("lord/{}", reign.keep.charter.land)));
     let card = add(root, &mut |e| {
         let n = Node {
-            left: px(90),
-            bottom: px(150),
+            left: px(0),
+            bottom: px(120),
             align_items: AlignItems::Center,
+            padding: UiRect::new(px(90), px(260), px(30), px(30)),
             display: Display::None,
             ..stack(FlexDirection::Row, 24.0)
         };
-        e.insert((pinned(n), GlobalZIndex(7)));
+        // Something dark to be read against, whatever burns behind it.
+        let shade = LinearGradient::new(
+            LinearGradient::TO_RIGHT,
+            vec![
+                ColorStop::new(Color::srgba(0.01, 0.01, 0.01, 0.88), percent(0)),
+                ColorStop::new(Color::srgba(0.01, 0.01, 0.01, 0.72), percent(60)),
+                ColorStop::new(Color::srgba(0.01, 0.01, 0.01, 0.0), percent(100)),
+            ],
+        );
+        e.insert((pinned(n), GlobalZIndex(7), BackgroundGradient::from(shade)));
     });
     add(card, &mut |e| {
         let n = Node { width: px(210), height: px(210), border: px(2).into(), ..default() };
@@ -449,10 +459,12 @@ fn entrance(
         let near = grasp.focus.distance(dying.unwrap_or(grasp.aim())) < 2.0;
         said = near && *age > 0.35 && *age < SCENE - 0.3;
         if let Some(at) = dying {
+            grasp.star = at;
             grasp.look(at);
         } else if let Some(u) =
             reign.keep.units.iter().find(|u| u.kind == Kind::Lord && u.side == Side::Heroes)
         {
+            grasp.star = u.pos;
             grasp.look(u.pos);
         }
         grasp.scene = wide;

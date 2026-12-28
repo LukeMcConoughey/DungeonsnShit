@@ -226,6 +226,13 @@ pub struct Body {
     pub racked: Option<f32>,
 }
 
+impl Body {
+    /// Whether it is there for the taking. Nobody takes a Lord.
+    pub(crate) fn lies(&self) -> bool {
+        self.carried.is_none() && self.racked.is_none() && self.kind != Kind::Lord
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Missile {
     Bolt,

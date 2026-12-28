@@ -22,6 +22,7 @@ pub const USAGE: &str = "dungeons [options]
   --skip SECONDS      with --keeper: how much the bot has already played
   --size WxH          window size
   --shots DIR T,T..   save a screenshot at each time in seconds, then quit
+  --film DIR WHAT     save every frame and sound, for example frames=96,zoom=0.8/0.5,chase
   --slow N            run N times slower than life, to study effects
   --menu NAME         with --shots: open a menu (inventory, boons, settings, keys, lands, raid)";
 
@@ -39,6 +40,7 @@ pub struct Options {
     pub rigor: Option<u8>,
     pub size: Option<(u32, u32)>,
     pub shots: Option<(PathBuf, Vec<f32>)>,
+    pub film: Option<crate::film::Shoot>,
     pub menu: Option<String>,
     /// Runs the game this many times slower than life, to study effects.
     pub slow: Option<f32>,
@@ -95,6 +97,11 @@ pub fn parse() -> Result<Option<Options>, String> {
             "--slow" => {
                 let v = value()?;
                 o.slow = Some(v.parse().ok().filter(|n| *n >= 1.0).ok_or_else(|| bad(&v))?);
+            }
+            "--film" => {
+                let dir = value()?;
+                let v = value()?;
+                o.film = Some(crate::film::Shoot::parse(dir.into(), &v).ok_or_else(|| bad(&v))?);
             }
             "--shots" => {
                 let dir = value()?;

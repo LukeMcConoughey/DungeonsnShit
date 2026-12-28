@@ -274,7 +274,7 @@ fn a_door_stops_heroes_for_a_while_and_minions_not_at_all() {
     k.units.retain(|u| u.kind != Kind::Imp);
     k.spawn(Kind::Warden, Side::Heroes, middle(b), 1);
     let seen = run(&mut k, 60.0);
-    let broke = seen.iter().any(|e| *e == Event::Ruined(at));
+    let broke = seen.contains(&Event::Ruined(at));
     assert!(broke, "a warden gets through a door in the end");
 }
 

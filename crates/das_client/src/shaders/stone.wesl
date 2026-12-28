@@ -47,6 +47,12 @@ fn blobs(p: vec2<f32>) -> f32 {
     );
 }
 
+// The height of the water, which something has disturbed.
+fn swell(q: vec2<f32>, t: f32) -> f32 {
+    return noise3(vec3(q * 1.6 + vec2(t * 0.10, -t * 0.07), t * 0.22)) * 0.7
+        + noise3(vec3(q * 4.4 - vec2(t * 0.12, 0.0), t * 0.4)) * 0.22;
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
@@ -78,7 +84,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let line = mix(-0.060, 0.022, smoothstep(0.50 - stone.look.y * 0.2, 0.80, pool));
     let flat_ground = 1.0 - smoothstep(0.05, 0.12, p.y);
     let water = smoothstep(0.0, 0.010, line - p.y) * flat_ground * step(-0.2, p.y);
-    let damp = max(water, (1.0 - in.uv.y) * 0.75);
+    var damp = max(water, (1.0 - in.uv.y) * 0.75);
     // Wet all round the edge, darker than either.
     let soaked = max(damp, smoothstep(-0.022, 0.0, line - p.y) * flat_ground * 0.7);
     color *= mix(1.0, 0.55, soaked);
@@ -101,8 +107,30 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let sunk = smoothstep(-deep, 0.0, p.y);
     color *= sunk * sunk;
 
+    // A pool of it, deep and none too clean. It has a kind of its own, past the others.
+    if in.uv.x >= 8.0 {
+        let q = p.xz;
+        let t = globals.time;
+        let mid = swell(q, t);
+        let slope = vec2(swell(q + vec2(0.06, 0.0), t) - mid, swell(q + vec2(0.0, 0.06), t) - mid) / 0.06;
+        pbr.N = normalize(vec3(-slope.x * 0.30, 1.0, -slope.y * 0.30));
+        let murk = noise3(vec3(q * 0.42, 3.0));
+        let crust = noise3(vec3(q * 1.25 + slope * 0.10, t * 0.025)) * 0.72 + blobs(q * 5.5 + slope * 0.2) * 0.28;
+        let scum = smoothstep(0.60, 0.72, crust);
+        color = mix(vec3(0.002, 0.005, 0.005), vec3(0.007, 0.013, 0.008), murk);
+        // The vault above, broken up by the ripples.
+        let up = reflect(-pbr.V, pbr.N);
+        let above = q + up.xz / max(up.y, 0.2) * 1.5;
+        let vault = noise3(vec3(above * 0.9, 1.0)) * 0.6 + noise3(vec3(above * 2.6, 5.0)) * 0.4;
+        let grazing = 0.35 + 0.65 * pow(1.0 - saturate(dot(pbr.N, pbr.V)), 2.0);
+        color += vec3(0.115, 0.125, 0.115) * smoothstep(0.50, 0.78, vault) * grazing;
+        color = mix(color, vec3(0.040, 0.046, 0.020) * (0.35 + blobs(q * 13.0) * 0.9), scum * 0.85);
+        rough = mix(0.13, 0.75, scum);
+        damp = 0.22;
+    }
+
     var glow = vec3(0.0);
-    if kind == EMBER {
+    if kind == EMBER && in.uv.x < 8.0 {
         let breath = 0.8 + 0.2 * sin(globals.time * 6.0 + p.x * 11.0 + p.z * 7.0);
         // Coals, not paint: hot seams, dull skin, and it thins towards the edge.
         let coal = noise3(p * 3.1 + vec3(0.0, globals.time * 0.12, 0.0)) * 0.6 + noise3(p * 9.0) * 0.4;

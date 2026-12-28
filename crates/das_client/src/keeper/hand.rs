@@ -64,8 +64,12 @@ pub struct Grasp {
     settled: bool,
     /// How far the light has gone out of the room, for something larger.
     pub gloom: f32,
+    /// No rings, no bars and no marks: a film is being made.
+    pub bare: bool,
     /// How close the camera has gone to somebody making an entrance.
     pub scene: f32,
+    /// Where that somebody stands, or lies.
+    pub star: Vec2,
     /// How much of the view belongs to whoever is possessed.
     low: f32,
     /// Counts down after a slap or a cast, while the hand shows it.
@@ -91,7 +95,9 @@ impl Default for Grasp {
             zoom_aim: 1.0,
             settled: false,
             low: 0.0,
+            bare: false,
             scene: 0.0,
+            star: Vec2::ZERO,
             gloom: 0.0,
             gesture: 0.0,
         }
@@ -106,6 +112,14 @@ impl Grasp {
 
     pub fn look(&mut self, at: Vec2) {
         self.aim = at;
+    }
+
+    /// Puts the camera exactly somewhere, for a film.
+    pub fn film(&mut self, at: Vec2, yaw: f32, zoom: f32, low: f32) {
+        (self.aim, self.focus) = (at, at);
+        (self.yaw, self.yaw_aim) = (yaw, yaw);
+        (self.zoom, self.zoom_aim, self.settled) = (zoom, zoom, true);
+        self.low = low;
     }
 
     /// The four corners of what the camera sees of the floor, in tiles.
@@ -127,7 +141,7 @@ impl Grasp {
 
     /// The tiles that letting go now would change.
     pub fn stretch(&self) -> Option<(IVec2, IVec2)> {
-        if self.away {
+        if self.away || self.bare {
             return None;
         }
         match self.tool {
@@ -192,11 +206,15 @@ const POSES: [&str; 4] = ["hand_open", "hand_point", "hand_grip", "hand_cast"];
 #[derive(Component)]
 struct Lamp;
 
+/// Whatever moves the camera.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Steering;
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<Grasp>()
         .add_systems(OnEnter(Screen::Keep), appear)
         .add_systems(OnExit(Screen::Keep), vanish)
-        .add_systems(Update, (steer, feel, act, circle).chain().run_if(reigning))
+        .add_systems(Update, (steer.in_set(Steering), feel, act, circle).chain().run_if(reigning))
         .add_systems(PostUpdate, (watch, show).chain().before(TransformSystems::Propagate).run_if(reigning));
 }
 
@@ -633,6 +651,7 @@ fn watch(
         },
         _ => 0.0,
     };
+    let goal = goal.max(grasp.scene * 0.40);
     let pace = if goal > grasp.gloom { 5.0 } else { 14.0 };
     grasp.gloom += (goal - grasp.gloom) * (1.0 - (-pace * time.delta_secs()).exp());
     *at = eye(&grasp);
@@ -668,7 +687,7 @@ fn show(
     if pointer.visible != (hidden || options.shots.is_some()) {
         pointer.visible = hidden || options.shots.is_some();
     }
-    let hidden = hidden || grasp.scene > 0.0;
+    let hidden = hidden || grasp.scene > 0.0 || options.film.as_ref().is_some_and(|f| !f.hud);
     let solid = k.map.ground(grasp.tile).solid();
     let hover = if solid {
         TALL + 0.35
@@ -703,10 +722,12 @@ fn show(
         // Between the hand and what one is looking at, so turning to the panel does not put it out.
         let over = if hidden { place(grasp.focus, 0.0) } else { last.with_y(0.0) };
         let goal = over + Vec3::new(1.2, 6.2, 2.2);
+        // Whoever has the stage has the light, from right above.
+        let goal = goal.lerp(place(grasp.star, 4.6), grasp.scene);
         t.translation = t.translation.lerp(goal, 1.0 - (-9.0 * time.delta_secs()).exp());
         let charge = grasp.charge.unwrap_or(0.0).min(2.0);
         let c = if busy { grasp.ink() } else { LinearRgba::rgb(1.0, 0.62, 0.30) };
-        l.color = Color::LinearRgba(c);
-        l.intensity = 900_000.0 + charge * 700_000.0;
+        l.color = Color::LinearRgba(c.mix(&LinearRgba::rgb(1.0, 0.80, 0.52), grasp.scene));
+        l.intensity = 900_000.0 + charge * 700_000.0 + grasp.scene * 1_900_000.0;
     }
 }

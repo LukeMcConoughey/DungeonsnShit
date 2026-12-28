@@ -67,6 +67,12 @@ Carry a biome index in `Run` and in the floor message when the second one arrive
 Rooms, traps, spells, creatures, waves, research and everything the voice says are in `assets/content/keep.ron`.
 `cargo run --release -p das_keep --example tally 40` plays 40 games and says how they went.
 
+To film a scene for a trailer, on any computer, let the bot play and give the camera a path:
+`dungeons --keeper --autoplay --skip 700 --film shots frames=96,zoom=0.8/0.5,low=0.2/0.8,yaw=-0.3/0.2`. Two numbers
+are where it starts and where it ends. `chase` follows the heroes, `free` leaves the camera to the game, `hud` keeps the
+interface. The folder must exist. It gets one picture for every frame, a copy of every sound, and `sounds.txt`, which
+says when each starts.
+
 ## A dungeon lord
 
 The seams already in place, and what is left to do:

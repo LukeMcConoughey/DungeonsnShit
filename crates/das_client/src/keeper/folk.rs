@@ -7,7 +7,6 @@ use crate::{
     fx::{Fx, Particle, Style},
     markers::Cue,
     session::Content,
-    settings::Settings,
 };
 use bevy::{light::NotShadowCaster, mesh::MeshTag, prelude::*};
 use das_keep::{
@@ -57,21 +56,21 @@ fn reel(
     mut events: MessageReader<Happening>,
     reign: Res<Reign>,
     mut folk: ResMut<Folk>,
-    mut actors: Query<&mut Actor>,
+    mut actors: Query<(&mut Actor, &mut Transform)>,
 ) {
     for Happening(e) in events.read() {
         match e {
             Event::Struck { id, heavy, .. } => {
-                if let Some(mut a) = folk.live.get(id).and_then(|e| actors.get_mut(*e).ok()) {
+                if let Some((mut a, _)) = folk.live.get(id).and_then(|e| actors.get_mut(*e).ok()) {
                     a.strike(*heavy);
                 }
             }
             Event::Slapped { id, .. } => {
-                if let Some(mut a) = folk.live.get(id).and_then(|e| actors.get_mut(*e).ok()) {
+                if let Some((mut a, _)) = folk.live.get(id).and_then(|e| actors.get_mut(*e).ok()) {
                     a.strike(true);
                 }
             }
-            Event::Died { id, dir, kind: e_kind, .. } => {
+            Event::Died { id, dir, kind: e_kind, pos } => {
                 let Some(e) = folk.live.remove(id) else { continue };
                 let stays = reign.keep.bodies.iter().any(|b| b.was == *id);
                 let lord = matches!(e_kind, Kind::Lord);
@@ -82,7 +81,20 @@ fn reel(
                 } else {
                     1.5
                 };
-                commands.entity(e).insert(Remains::new(Vec3::new(dir.x, 0.0, dir.y) * 3.0, lasts));
+                // Nobody falls into a wall if there is floor to fall on.
+                let map = &reign.keep.map;
+                let size = das_keep::world::girth(*e_kind) * 3.6;
+                let clear = |d: Vec2| (1..=4).all(|n| map.open(tile(*pos + d * size * n as f32 / 4.0)));
+                let turn = [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.2, -2.2, 2.8, -2.8]
+                    .into_iter()
+                    .find(|a| clear(Vec2::from_angle(*a).rotate(*dir)))
+                    .unwrap_or(0.0);
+                let dir = Vec2::from_angle(turn).rotate(*dir);
+                if let Ok((_, mut at)) = actors.get_mut(e) {
+                    at.rotation = Quat::from_rotation_y((-dir.x).atan2(-dir.y));
+                }
+                let shove = if lord { 0.8 } else { 3.0 };
+                commands.entity(e).insert(Remains::new(Vec3::new(dir.x, 0.0, dir.y) * shove, lasts));
                 if stays {
                     folk.fallen.insert(*id, e);
                 }
@@ -146,7 +158,6 @@ fn walk(
     reign: Res<Reign>,
     grasp: Res<Grasp>,
     content: Res<Content>,
-    settings: Res<Settings>,
     mut folk: ResMut<Folk>,
     mut stage: ResMut<Stage>,
     mut shop: Workshop,
@@ -157,7 +168,8 @@ fn walk(
 ) {
     let dt = if reign.frozen() { 0.0 } else { time.delta_secs().min(0.05) * reign.speed * reign.slowed };
     let k = &reign.keep;
-    make_room(&mut folk.aside, &reign, time.delta_secs());
+    make_room(&mut folk.aside, &reign, &grasp, time.delta_secs());
+    let bare = grasp.bare || grasp.scene > 0.3;
     for u in &k.units {
         let mut pos = reign.at(u.id, u.pos) + folk.aside.get(&u.id).copied().unwrap_or_default();
         let held = k.hand.iter().position(|h| *h == u.id);
@@ -208,7 +220,7 @@ fn walk(
             None
         };
         let wide = das_keep::world::girth(u.kind) * super::TILE;
-        if let Some(c) = side {
+        if let Some(c) = side.filter(|_| !bare) {
             let r = wide.max(0.55);
             fx.light.ring(place(pos, 0.12), r - 0.10, r, c.with_alpha(0.0), c.with_alpha(c.alpha * 0.8));
             fx.light.ring(place(pos, 0.12), r, r + 0.09, c.with_alpha(c.alpha * 0.8), c.with_alpha(0.0));
@@ -217,15 +229,16 @@ fn walk(
         let hurt = share < 0.98
             && u.kind != Kind::Imp
             && (foe || matches!(u.goal, das_keep::world::Goal::Fight(_)) || share < 0.55);
-        if foe && u.kind == Kind::Lord {
+        if foe && u.kind == Kind::Lord && !bare {
             crowned(&mut fx, place(pos, high + 0.30), place(pos, 0.13), wide.max(0.9));
         }
         // The Lord has one at the top of the screen.
-        if u.kind != Kind::Lord && (hovered || hurt) {
+        if u.kind != Kind::Lord && (hovered || hurt) && !bare {
             let c = if foe {
                 LinearRgba::new(0.10, 0.36, 0.85, 1.0)
             } else {
-                settings.vision.health().to_linear()
+                // The colour of the ring at their feet.
+                LinearRgba::new(0.24, 0.62, 0.10, 1.0)
             };
             bar(&mut fx, place(pos, high + 0.35), u, c, hovered);
         }
@@ -246,9 +259,11 @@ fn walk(
 }
 
 /// The rules let friends share a corridor. The eye does not, so they are drawn a little apart.
-fn make_room(aside: &mut HashMap<u32, Vec2>, reign: &Reign, dt: f32) {
+fn make_room(aside: &mut HashMap<u32, Vec2>, reign: &Reign, grasp: &Grasp, dt: f32) {
     /// The furthest anybody is drawn from where they are.
     const FAR: f32 = 0.30;
+    /// How far from a Lord's entrance, or his end, everybody else is drawn.
+    const STAGE: f32 = 1.9;
     let k = &reign.keep;
     let fixed =
         |u: &Unit| u.held() || k.ridden == Some(u.id) || matches!(u.doing, Doing::Sleep | Doing::Study);
@@ -278,7 +293,18 @@ fn make_room(aside: &mut HashMap<u32, Vec2>, reign: &Reign, dt: f32) {
         .iter()
         .zip(&off)
         .map(|((id, at, wide), o)| {
-            let o = o.clamp_length_max(FAR);
+            let mut o = o.clamp_length_max(FAR);
+            // They all step back from whoever has the stage.
+            let from = *at + o - grasp.star;
+            let near = STAGE * grasp.scene - from.length();
+            if near > 0.0 && k.unit(*id).is_some_and(|u| u.kind != Kind::Lord || u.side == Side::Keeper) {
+                // Nobody stands between them and the audience.
+                let back = grasp.back();
+                let away = from.normalize_or(-back);
+                let front = away.dot(back).max(0.0);
+                let side = back.perp() * if back.perp().dot(away) < 0.0 { -1.0 } else { 1.0 };
+                o += (away + side * front * 1.2).normalize_or(side) * (near + front * 0.9);
+            }
             // Nobody is drawn inside a wall.
             let clear = |o: Vec2| k.map.open(tile(*at + o + o.normalize_or_zero() * *wide * 0.6));
             let o = [o, Vec2::new(o.x, 0.0), Vec2::new(0.0, o.y)].into_iter().find(|o| clear(*o));

@@ -15,8 +15,9 @@ wait for the heroes. Or be the heroes, alone or with up to three friends.
 
 ![The bag, in a staged test](docs/images/bag.jpg)
 
-This is version 0.4.0. The Keeper has eight rooms, eight spells that charge while held, three traps,
-twelve kinds of creature and eight attacks to live through. The heroes have one biome of three generated floors, three heroes with combos, executions and a rite each,
+This is version 0.5.0. The Keeper has a campaign of five lands and five Lords and one land that never ends, eight
+rooms, spells that charge while held, traps and doors, minions with names and tempers who come along to the next
+land, and their own two feet when a minion is possessed. The heroes have one biome of three generated floors, three heroes with combos, executions and a rite each,
 seven kinds of monster with seven elite powers, a three-stage boss, loot with affixes, sets and
 legendaries, 35 boons, and online co-op for up to four.
 
@@ -36,12 +37,14 @@ On Linux you also need the ALSA, udev and Wayland or X11 development packages th
 
 | Key | Does |
 | --- | --- |
-| Left mouse button | Drag over earth to mark it. Click a minion to pick it up, click again to drop it. |
+| Left mouse button | Drag over earth to mark it. Click a minion to pick it up, click again to drop it. Shift picks up more. |
 | Left button with a card chosen | Drag to lay a room, click to lay a trap, click or hold to cast a spell |
 | Right mouse button | Put the card away, drop what is held, or slap |
-| W A S D or the screen's edge, wheel, Q and E | Move, zoom, turn |
+| W A S D, the screen's edge or the middle button, wheel, Q and E | Move, zoom in on the cursor, turn |
 | 1 to 8, Tab | Choose a card, next set of cards |
-| X, Space, F3 | Sell, back to the heart, frame rate |
+| Space, comma and full stop | Stop time, slower, faster |
+| F, F again | Possess the minion under the cursor, let go |
+| X, H, V, F3 | Sell, look at the heart, look at the last alarm, frame rate |
 
 **As a hero**
 
@@ -57,7 +60,7 @@ On Linux you also need the ALSA, udev and Wayland or X11 development packages th
 | I, B | Inventory, choose a boon |
 | Esc, F3, F8 | Pause, statistics, write a note in your play diary |
 
-Every key of the hero's can be changed. Red ground hurts; get off it before it fills.
+Every key can be changed, the Keeper's too. Red ground hurts; get off it before it fills.
 
 **With friends:** one player picks *Host a party*. The others type that player's address and press
 *Join*. Over the internet the host must forward UDP port 7777. For a server that stays up:

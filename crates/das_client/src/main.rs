@@ -11,6 +11,7 @@ mod animate;
 mod art;
 mod camera;
 mod eruptions;
+mod film;
 mod fx;
 mod haunting;
 mod haunts;
@@ -84,6 +85,11 @@ fn main() -> AppExit {
                 }),
                 ..default()
             })
+            // A film has all the time it needs.
+            .set(bevy::render::RenderPlugin {
+                synchronous_pipeline_compilation: options.film.is_some(),
+                ..default()
+            })
             .set(AudioPlugin { global_volume: Volume::Linear(settings.volume).into(), ..default() }),
     )
     .insert_resource(ClearColor(Color::BLACK))
@@ -118,6 +124,7 @@ fn main() -> AppExit {
         haunting::plugin,
         telemetry::plugin,
         options::plugin,
+        film::plugin,
     ));
     app.run()
 }

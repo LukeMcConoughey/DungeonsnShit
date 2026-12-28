@@ -404,7 +404,7 @@ fn stage(
             }
             continue;
         }
-        let entity = if let Some(s) = stage.rigs.get(&look).is_none().then(|| sketch(look, db)).flatten() {
+        let entity = if let Some(s) = (!stage.rigs.contains_key(&look)).then(|| sketch(look, db)).flatten() {
             let parts = s
                 .parts
                 .map(|p| (p.at, skins(&mut meshes, [p.painted, p.metal, p.glow])))

@@ -636,6 +636,7 @@ fn vitals(
     content: Res<Content>,
     hud: Res<Hud>,
     time: Res<Time>,
+    panel: Res<Panel>,
     mut paint: Painter,
     mut gradients: Query<&mut BackgroundGradient>,
     mut shown: Local<(f32, f32)>,
@@ -668,10 +669,10 @@ fn vitals(
     }
     paint.text(hud.statuses, &names.join("   "));
     let waiting = session.client.sheet.as_ref().is_some_and(|s| s.offer.is_some());
-    paint.show(hud.boon, waiting);
-    paint.show(hud.downed, me.downed.is_some());
+    paint.show(hud.boon, waiting && *panel == Panel::None);
+    paint.show(hud.downed, me.downed.is_some() && *panel != Panel::Summary);
 
-    let strength = ((0.42 - health) * 2.2).clamp(0.0, 0.85);
+    let strength = ((0.42 - health) * 2.2).clamp(0.0, if *panel == Panel::Summary { 0.3 } else { 0.85 });
     let pulse = 0.8 + 0.2 * (time.elapsed_secs() * 5.0).sin();
     if let Ok(mut g) = gradients.get_mut(hud.danger) {
         let next = danger_gradient(if strength > 0.0 { strength * pulse } else { 0.0 });
@@ -820,11 +821,21 @@ fn fade_toasts(
     }
 }
 
-fn fade_banner(time: Res<Time>, hud: Res<Hud>, mut banner: ResMut<Banner>, mut paint: Painter) {
+fn fade_banner(
+    time: Res<Time>,
+    hud: Res<Hud>,
+    panel: Res<Panel>,
+    mut banner: ResMut<Banner>,
+    mut paint: Painter,
+) {
     if !banner.active {
         return;
     }
     banner.age += time.delta_secs();
+    if *panel != Panel::None {
+        // A panel has the player's attention now.
+        banner.age = banner.age.max(5.6);
+    }
     let a = (banner.age * 1.4).min(1.0) * (5.5 - banner.age).clamp(0.0, 1.0);
     paint.show(hud.banner, a > 0.0);
     paint.color(hud.banner_title, GOLD.with_alpha(a));

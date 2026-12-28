@@ -224,6 +224,7 @@ fn pump(
 fn play_tick(
     mut session: ResMut<Session>,
     mut intent: ResMut<Intent>,
+    options: Res<Options>,
     content: Res<Content>,
     mut events: MessageWriter<GameEvent>,
     mut ticks: Local<u32>,
@@ -233,13 +234,16 @@ fn play_tick(
         return;
     }
     let mut input = intent.take();
+    // When capturing a menu, its choices are left on the table.
+    let manage = options.menu.is_none();
     if let Some(bot) = &mut s.bot
         && let (Some(snap), Some(floor)) = (s.client.latest(), s.client.floor.as_ref())
     {
         *ticks += 1;
         let f = bot.think(&content, floor, snap);
         input = (f.movement(), f.aim(), f.buttons);
-        if ticks.is_multiple_of(30)
+        if manage
+            && ticks.is_multiple_of(30)
             && let Some(sheet) = &s.client.sheet
             && let Some(c) = bot.manage(&content, snap, sheet)
         {

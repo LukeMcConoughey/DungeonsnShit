@@ -5,6 +5,8 @@ short memory, and a d20 behind every blow.
 
 ![The title screen](docs/images/title.jpg)
 
+![An Ashcaller holding a corner on the third floor](docs/images/combat.jpg)
+
 This is version 0.1, the first vertical slice: one biome of three generated floors, three heroes,
 seven kinds of monster including a boss, loot with affixes, sets and legendaries, boons, and
 online co-op for up to four.

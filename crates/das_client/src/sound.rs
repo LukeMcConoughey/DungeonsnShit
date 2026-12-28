@@ -143,7 +143,7 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
     });
     let mut low = Low::default();
     let dodge = make(0.26, &mut |t, r| {
-        low.pass(hiss(r), 1500.0 - t * 4000.0) * (t / 0.26 * 3.14).sin().max(0.0) * 1.7
+        low.pass(hiss(r), 1500.0 - t * 4000.0) * (t / 0.26 * std::f32::consts::PI).sin().max(0.0) * 1.7
     });
     let mut low = Low::default();
     let thud = make(0.2, &mut |t, r| {

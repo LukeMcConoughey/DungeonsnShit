@@ -198,7 +198,8 @@ fn spawn_chunk(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>, fl
         for x in 0..CHUNK {
             let t = chunk * CHUNK + IVec2::new(x, y);
             if map.get(t) == Tile::Pillar {
-                let h = 3.1;
+                // Broken off low, so nobody can hide behind one from the camera.
+                let h = 1.05 + vary(t) * 0.5;
                 let stone = Color::srgb(0.36, 0.37, 0.42);
                 let mesh = Sculpt::default()
                     .add(

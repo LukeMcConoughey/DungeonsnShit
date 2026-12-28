@@ -127,8 +127,12 @@ fn open_from_options(
     if menu.opened {
         return;
     }
-    let ready =
-        !options.autoplay || (session.is_some_and(|s| s.client.sheet.is_some()) && time.elapsed_secs() > 6.0);
+    let sheet = session.as_ref().and_then(|s| s.client.sheet.as_ref());
+    let ready = match options.menu.as_deref() {
+        Some("boons") => sheet.is_some_and(|s| s.offer.is_some()),
+        Some("inventory") if options.autoplay => sheet.is_some_and(|s| s.bag.len() > 3),
+        _ => !options.autoplay || (sheet.is_some() && time.elapsed_secs() > 6.0),
+    };
     let wanted = match options.menu.as_deref() {
         Some("inventory") => Panel::Inventory,
         Some("boons") => Panel::Boons,
@@ -978,7 +982,7 @@ fn boons(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &HeroSh
                     let have = sheet.boons.iter().find(|(x, _)| x == id).map_or(0, |(_, n)| *n);
                     let node = Node {
                         width: px(290),
-                        height: px(230),
+                        min_height: px(230),
                         padding: px(20).into(),
                         flex_direction: FlexDirection::Column,
                         row_gap: px(10),
@@ -1022,7 +1026,7 @@ fn summary(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, session: &Se
             )
         } else {
             let by = if r.killer.is_empty() { "The dungeon".to_owned() } else { r.killer.clone() };
-            ("You died", format!("{by} has added you to the collection."))
+            ("You died", format!("Added to the collection by: {by}."))
         };
         p.spawn(label(&art.display_font, head, 48.0, if won { GOLD } else { BAD }));
         p.spawn((label(&art.text_font, line, 20.0, BONE), TextLayout::justify(Justify::Center)));

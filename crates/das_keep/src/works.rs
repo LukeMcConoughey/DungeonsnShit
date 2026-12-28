@@ -4,7 +4,7 @@ use crate::{
     DT,
     def::{Kind, Room, Trap, What},
     map::{Dungeon, Ground, between, middle, tile},
-    world::{Boulder, Event, Field, Keep, Sentence, Side},
+    world::{Blaze, Boulder, Event, Field, Keep, Sentence, Side},
 };
 use glam::{IVec2, Vec2};
 
@@ -144,6 +144,7 @@ impl Keep {
                     }
                 }
                 Trap::Vent => self.fields.push(Field {
+                    sort: Blaze::Vent,
                     pos: middle(t),
                     radius: 1.4,
                     left: 2.0,

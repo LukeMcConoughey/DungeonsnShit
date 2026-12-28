@@ -49,7 +49,9 @@ pub enum Look {
     HealthOrb,
     Projectile(u16),
     /// Somebody in the Keeper's dungeon.
-    Kept(das_keep::Kind),
+    Kept(das_keep::Kind, bool),
+    /// Whoever rules the land above it.
+    Lord(u8),
 }
 
 /// Everything shared by actors that look alike.
@@ -871,17 +873,36 @@ pub fn spawn_kept(
     shop: &mut Workshop,
     db: &ContentDb,
     kind: das_keep::Kind,
+    foe: bool,
+    land: usize,
     cue: &Cue,
 ) -> Entity {
-    let look = Look::Kept(kind);
-    let rig = stage.rigs.entry(look).or_insert_with(|| Arc::new(shop.rig(outfits::kept(kind)))).clone();
+    let lord = kind == das_keep::Kind::Lord;
+    let look = if lord { Look::Lord(land as u8) } else { Look::Kept(kind, foe) };
+    let rig = stage
+        .rigs
+        .entry(look)
+        .or_insert_with(|| {
+            let mut o = if lord { outfits::lord(land) } else { outfits::kept(kind) };
+            // Daylight still clings to those who came down from it, and the
+            // heart's to those who live by it. It is how one tells them apart.
+            o.rim = if foe {
+                LinearRgba::new(0.30, 0.56, 1.0, 1.15)
+            } else if kind == das_keep::Kind::Imp {
+                LinearRgba::new(1.0, 0.42, 0.18, 0.55)
+            } else {
+                LinearRgba::new(1.35, 0.42, 0.14, 1.1)
+            };
+            Arc::new(shop.rig(o))
+        })
+        .clone();
     spawn_actor(commands, rig, &shop.library, cue, look, db)
 }
 
 impl Actor {
     /// A blow lands on it.
     pub fn strike(&mut self, heavy: bool) {
-        self.flash = 1.0;
+        self.flash = self.flash.max(if heavy { 0.8 } else { 0.28 });
         self.motion.struck(heavy);
     }
 

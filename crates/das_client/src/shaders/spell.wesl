@@ -198,6 +198,22 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             color = mix(vec3(0.0), color * (0.75 + 0.5 * smoothstep(0.02, 0.0, abs(q.x))), edge);
             a *= max(edge, halo * 0.8);
         }
+        // The well the hired help climbs out of: arms winding down into nothing.
+        case 18: {
+            let turn = atan2(q.y, q.x);
+            let depth = 1.0 / (r + 0.16);
+            let wind = turn * 3.0 + depth * 2.6 - now * 1.15;
+            let around = vec2(cos(turn + depth * 0.9 - now * 0.35), sin(turn + depth * 0.9 - now * 0.35));
+            let mist = cloud(vec3(around * (1.4 + r * 2.4), depth * 1.3 - now * 0.7));
+            let arm = pow(0.5 + 0.5 * sin(wind + (mist - 0.5) * 5.5), 2.4);
+            let fine = pow(1.0 - abs(mist * 2.0 - 1.0), 9.0);
+            let far = smoothstep(0.05, 0.62, r);
+            let stars = smoothstep(0.80, 0.93, noise3(vec3(around * r * 26.0, depth * 4.0 - now * 2.2)));
+            let rim = smoothstep(0.78, 0.96, r + (mist - 0.5) * 0.16);
+            let light = arm * (0.12 + 0.75 * mist) * far + fine * 0.55 * far + rim * 0.8 + stars * 0.9;
+            color = mix(color * vec3(0.55, 0.45, 1.15), color * vec3(1.9, 1.6, 1.35), clamp(light * light, 0.0, 1.0)) * light;
+            a *= smoothstep(1.0, 0.965, r);
+        }
         default: {}
     }
     a = clamp(a, 0.0, 1.0);

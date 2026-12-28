@@ -50,6 +50,8 @@ pub enum Style {
     Comet = 16,
     /// A blade hanging point down: this one is ready.
     Doom = 17,
+    /// A hole that turns.
+    Well = 18,
 }
 
 const MAX_MARKS: usize = 160;

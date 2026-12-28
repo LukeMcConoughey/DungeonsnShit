@@ -127,7 +127,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     if kind == EMBER {
         let breath = 0.82 + 0.18 * sin(globals.time * 5.0 + rest.x * 40.0 + rest.z * 31.0);
-        glow += in.color.rgb * figure.look.y * breath * (1.0 - frost);
+        // Coals, not paint: hot seams, dull skin, and it thins towards the edge.
+        let coal = noise3(rest * 3.1 + vec3(0.0, globals.time * 0.12, 0.0)) * 0.6 + noise3(rest * 9.0) * 0.4;
+        let facing = saturate(dot(pbr.N, pbr.V));
+        let heat = mix(0.16, 1.55, smoothstep(0.34, 0.72, coal)) * mix(0.45, 1.1, facing);
+        glow += in.color.rgb * figure.look.y * breath * heat * (1.0 - frost);
         color = vec3(0.0);
     }
     pbr.material.base_color = vec4(color, 1.0);

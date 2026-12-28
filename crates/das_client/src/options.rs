@@ -17,11 +17,13 @@ pub const USAGE: &str = "dungeons [options]
   --content DIR       load content files from a folder
   --autoplay          let the built-in bot play
   --keeper            be the Keeper, instead of a hero
-  --skip SECONDS      with --keeper and --autoplay: how much has already happened
+  --land N            with --keeper: which land, from 0 to 5
+  --rigor N           with --keeper: how hard, from 0 to 2
+  --skip SECONDS      with --keeper: how much the bot has already played
   --size WxH          window size
   --shots DIR T,T..   save a screenshot at each time in seconds, then quit
   --slow N            run N times slower than life, to study effects
-  --menu NAME         with --shots: open a menu (inventory, boons, settings)";
+  --menu NAME         with --shots: open a menu (inventory, boons, settings, keys, lands, raid)";
 
 #[derive(Resource, Debug, Clone, Default)]
 pub struct Options {
@@ -33,6 +35,8 @@ pub struct Options {
     pub autoplay: bool,
     pub keeper: bool,
     pub skip: f32,
+    pub land: usize,
+    pub rigor: Option<u8>,
     pub size: Option<(u32, u32)>,
     pub shots: Option<(PathBuf, Vec<f32>)>,
     pub menu: Option<String>,
@@ -56,6 +60,14 @@ pub fn parse() -> Result<Option<Options>, String> {
             "--skip" => {
                 let v = value()?;
                 o.skip = v.parse().map_err(|_| bad(&v))?;
+            }
+            "--land" => {
+                let v = value()?;
+                o.land = v.parse().map_err(|_| bad(&v))?;
+            }
+            "--rigor" => {
+                let v = value()?;
+                o.rigor = Some(v.parse().ok().filter(|r| *r < 3).ok_or_else(|| bad(&v))?);
             }
             "--connect" => {
                 let v = value()?;

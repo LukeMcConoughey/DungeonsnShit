@@ -34,6 +34,7 @@ mod settings;
 mod sound;
 mod telemetry;
 mod title;
+mod voices;
 mod widgets;
 
 use bevy::{

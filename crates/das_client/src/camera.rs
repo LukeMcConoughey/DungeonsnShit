@@ -81,6 +81,7 @@ fn mood(
     >,
     moon: Single<(&mut DirectionalLight, &mut Transform), With<Moon>>,
     mut mist: Query<&mut Visibility, With<Mist>>,
+    grasp: Res<crate::keeper::hand::Grasp>,
 ) {
     let (mut fog, mut sky, mut grading, mut vignette) = camera.into_inner();
     let (mut light, mut from) = moon.into_inner();
@@ -90,13 +91,13 @@ fn mood(
     }
     if keeping {
         fog.falloff = FogFalloff::Linear { start: 34.0, end: 70.0 };
-        sky.intensity = 560.0;
-        grading.global.exposure = 1.0;
+        sky.intensity = 430.0;
+        grading.global.exposure = 1.0 - grasp.gloom * 1.5;
         grading.global.post_saturation = 1.18;
-        vignette.intensity = 0.45;
+        vignette.intensity = 0.45 + grasp.gloom * 0.4;
         light.color = Color::srgb(0.90, 0.91, 0.94);
         light.illuminance = 2100.0;
-        light.shadow_maps_enabled = settings.quality != Quality::Low;
+        light.shadow_maps_enabled = settings.shadows && settings.quality != Quality::Low;
         *from = Transform::from_xyz(-3.4, 8.0, 3.0).looking_at(Vec3::ZERO, Vec3::Y);
     } else {
         fog.falloff = FogFalloff::Linear { start: 23.0, end: 46.0 };
@@ -106,7 +107,7 @@ fn mood(
         vignette.intensity = 0.55;
         light.color = Color::srgb(0.76, 0.84, 0.96);
         light.illuminance = 2300.0;
-        light.shadow_maps_enabled = settings.quality != Quality::Low;
+        light.shadow_maps_enabled = settings.shadows && settings.quality != Quality::Low;
         *from = Transform::from_xyz(-3.4, 8.0, 3.0).looking_at(Vec3::ZERO, Vec3::Y);
     }
 }
@@ -180,18 +181,24 @@ fn apply_quality(mut commands: Commands, settings: Res<Settings>, camera: Single
             c.insert(Msaa::Off);
         }
         Quality::Medium => {
-            c.insert((Msaa::Off, Fxaa::default(), Bloom { intensity: 0.16, ..Bloom::NATURAL }));
+            c.insert((Msaa::Off, Fxaa::default()));
         }
         Quality::High => {
             c.insert((
                 Msaa::Off,
                 Smaa::default(),
-                Bloom { intensity: 0.2, ..Bloom::NATURAL },
-                ScreenSpaceAmbientOcclusion::default(),
-                ContactShadows::default(),
                 VolumetricFog { ambient_intensity: 0.0, step_count: 28, jitter: 0.3, ..default() },
             ));
+            if settings.occlusion {
+                c.insert(ScreenSpaceAmbientOcclusion::default());
+            }
+            if settings.shadows {
+                c.insert(ContactShadows::default());
+            }
         }
+    }
+    if settings.bloom && settings.quality != Quality::Low {
+        c.insert(Bloom { intensity: 0.2, ..Bloom::NATURAL });
     }
 }
 
@@ -200,6 +207,7 @@ fn follow(
     settings: Res<Settings>,
     session: Option<Res<Session>>,
     screen: Res<State<Screen>>,
+    panel: Res<crate::menus::Panel>,
     intent: Res<crate::input::Intent>,
     mut shake: ResMut<Shake>,
     camera: Single<(&mut Transform, &mut Projection, &mut ChromaticAberration), With<MainCamera>>,
@@ -207,8 +215,20 @@ fn follow(
 ) {
     let (mut camera, mut projection, mut fringe) = camera.into_inner();
     if *screen.get() == Screen::Menu {
-        // Eye level with the heroes behind the title.
         let sway = (time.elapsed_secs() * 0.25).sin() * 0.12;
+        if *panel != crate::menus::Panel::Raid {
+            // The heart stands to the right, clear of the words.
+            let from = Vec3::new(-2.1 + sway * 2.0, 2.3, 9.4);
+            *camera = Transform::from_translation(crate::title::HEARTH + from)
+                .looking_at(crate::title::HEARTH + Vec3::new(-2.3, 1.75, 0.0), Vec3::Y);
+            for mut m in &mut mist {
+                m.translation = crate::title::HEARTH + Vec3::Y * 1.2;
+            }
+            fringe.intensity = 0.0;
+            shake.settled = false;
+            return;
+        }
+        // Eye level with the heroes.
         *camera = Transform::from_xyz(sway, 1.35, 7.3).looking_at(Vec3::new(0.0, 0.42, 0.0), Vec3::Y);
         for mut m in &mut mist {
             m.translation = Vec3::new(0.0, 1.2, 0.0);

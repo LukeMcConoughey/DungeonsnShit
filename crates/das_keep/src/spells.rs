@@ -4,7 +4,7 @@
 use crate::{
     def::{Kind, Spell, What},
     map::{Ground, middle, square, tile},
-    world::{Banner, Doing, Event, Field, Goal, Keep, Side},
+    world::{Blaze, Banner, Doing, Event, Field, Goal, Keep, Side},
 };
 use glam::Vec2;
 
@@ -182,6 +182,7 @@ impl Keep {
                 }
             }
             Spell::Hellmouth => self.fields.push(Field {
+                sort: Blaze::Hell(level),
                 pos: middle(tile(at)),
                 radius,
                 left: [5.0, 6.0, 7.5][i],

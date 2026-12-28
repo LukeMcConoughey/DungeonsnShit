@@ -2,6 +2,7 @@
 
 use super::{
     Happening, Reign,
+    campaign::Campaign,
     hand::{Grasp, Tool},
     reigning,
 };
@@ -10,8 +11,9 @@ use crate::{
     art::Art,
     icons::{image, picture},
     library::Library,
+    materials::GaugeMaterial,
     menus::{Act, Panel},
-    settings::Settings,
+    settings::{Action, Settings},
     widgets::{
         BAD, BONE, BRASS, Chosen, DIM, GOLD, GOOD, INK, Painter, Press, Pressed, button, label, panel,
         pressable, stack,
@@ -24,15 +26,17 @@ use bevy::{
     window::PrimaryWindow,
 };
 use das_keep::{
-    Command, Doing, Event, Ground, Keep, Kind, Outcome, Room, Side, Spell, Trap, Unit, What,
+    Command, Doing, Event, Ground, Keep, Kind, Outcome, Plan, Room, Side, Spell, Trap, Unit, What,
     map::{Dungeon, SIZE},
 };
 use std::{collections::HashMap, fmt::Write};
 
 /// Height of the panel, and size and place of the map in it.
-const BAR: f32 = 186.0;
+pub const BAR: f32 = 186.0;
 const MAP: f32 = 166.0;
 const PAD: f32 = 10.0;
+/// Dots of the map to a tile.
+const FINE: i32 = 4;
 
 /// Which cards are out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -41,17 +45,19 @@ pub enum Tab {
     Rooms,
     Spells,
     Traps,
+    Study,
     Minions,
 }
 
 impl Tab {
-    const ALL: [Self; 4] = [Self::Rooms, Self::Spells, Self::Traps, Self::Minions];
+    const ALL: [Self; 5] = [Self::Rooms, Self::Spells, Self::Traps, Self::Study, Self::Minions];
 
     fn label(self) -> &'static str {
         match self {
             Self::Rooms => "Rooms",
             Self::Spells => "Spells",
             Self::Traps => "Traps",
+            Self::Study => "Study",
             Self::Minions => "Minions",
         }
     }
@@ -61,6 +67,8 @@ impl Tab {
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 enum Card {
     Work(What),
+    /// Something the Library could work on.
+    Topic(What),
     Minion(Kind),
 }
 
@@ -69,7 +77,7 @@ enum Card {
 struct Price(Card);
 
 #[derive(Component)]
-struct DeckRoot;
+pub struct DeckRoot;
 
 #[derive(Resource)]
 struct Deck {
@@ -82,8 +90,12 @@ struct Deck {
     gold: Entity,
     income: Entity,
     mana: Entity,
-    mana_fill: Entity,
-    heart_fill: Entity,
+    heart: Entity,
+    dials: [Handle<GaugeMaterial>; 2],
+    levels: [Vec2; 2],
+    times: Entity,
+    hurry: Entity,
+    hurry_text: Entity,
     staff: Entity,
     payday: Entity,
     wave: Entity,
@@ -106,6 +118,8 @@ struct Deck {
     used: HashMap<&'static str, usize>,
     pictures: HashMap<&'static str, Handle<Image>>,
     ending: Option<Entity>,
+    /// How many boons were on offer when the end was drawn.
+    offered: usize,
     scolded: f32,
 }
 
@@ -123,8 +137,13 @@ pub fn covers(at: Vec2, size: Vec2) -> bool {
     at.y > size.y - BAR
 }
 
+const CRAFTS: [&str; 8] =
+    ["craft/0", "craft/1", "craft/2", "craft/3", "craft/4", "craft/5", "craft/6", "craft/7"];
+
 fn still(card: Card) -> &'static str {
     match card {
+        Card::Topic(w) => still(Card::Work(w)),
+        Card::Work(What::Craft(c)) => CRAFTS[usize::from(c).min(CRAFTS.len() - 1)],
         Card::Work(What::Room(r)) => match r {
             Room::Hoard => "keep/hoard",
             Room::Lair => "keep/lair",
@@ -139,6 +158,7 @@ fn still(card: Card) -> &'static str {
             Trap::Spikes => "keep/spikes",
             Trap::Vent => "keep/vent",
             Trap::Boulder => "keep/boulder",
+            Trap::Door => "keep/door",
         },
         Card::Work(What::Spell(s)) => match s {
             Spell::Imp => "keep/spell_imp",
@@ -172,6 +192,8 @@ fn tool(w: What) -> Tool {
         What::Room(r) => Tool::Build(r),
         What::Trap(t) => Tool::Lay(t),
         What::Spell(s) => Tool::Cast(s),
+        // There is nothing to hold.
+        What::Craft(_) => Tool::Bare,
     }
 }
 
@@ -182,6 +204,7 @@ fn hand_of(k: &Keep, tab: Tab) -> Vec<Card> {
         Tab::Rooms => k.def.rooms.iter().map(|r| work(What::Room(r.kind))).collect(),
         Tab::Spells => k.def.spells.iter().map(|r| work(What::Spell(r.kind))).collect(),
         Tab::Traps => k.def.traps.iter().map(|r| work(What::Trap(r.kind))).collect(),
+        Tab::Study => k.offer().into_iter().map(Card::Topic).collect(),
         Tab::Minions => Kind::ALL
             .into_iter()
             .filter(|c| !c.hero() || k.units.iter().any(|u| u.kind == *c && u.side == Side::Keeper))
@@ -194,6 +217,12 @@ fn absolute() -> Node {
     Node { position_type: PositionType::Absolute, ..default() }
 }
 
+fn row_at_top() -> Node {
+    let mut n = stack(FlexDirection::Row, 5.0);
+    n.position_type = PositionType::Absolute;
+    n
+}
+
 fn tear_down(mut commands: Commands, roots: Query<Entity, With<DeckRoot>>) {
     for e in &roots {
         commands.entity(e).despawn();
@@ -202,8 +231,15 @@ fn tear_down(mut commands: Commands, roots: Query<Entity, With<DeckRoot>>) {
 }
 
 #[allow(clippy::too_many_lines)]
-fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>>) {
-    let map = images.add(image(SIZE as u32, vec![0; (SIZE * SIZE * 4) as usize]));
+fn build(
+    mut commands: Commands,
+    art: Res<Art>,
+    settings: Res<Settings>,
+    mut images: ResMut<Assets<Image>>,
+    mut dials: ResMut<Assets<GaugeMaterial>>,
+) {
+    let wide = SIZE * FINE;
+    let map = images.add(image(wide as u32, vec![0; (wide * wide * 4) as usize]));
     let root = commands
         .spawn((
             DeckRoot,
@@ -249,7 +285,7 @@ fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>
                 height: px(BAR),
                 padding: px(PAD).into(),
                 border: UiRect::top(px(2)),
-                column_gap: px(18),
+                column_gap: px(12),
                 ..absolute()
             },
             BackgroundColor(INK),
@@ -265,9 +301,49 @@ fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>
         ));
     });
 
+    // What it lives on, and what it lives for.
+    let mut red = settings.vision.health().to_linear() * 0.8;
+    red.alpha = 1.0;
+    let blood = dials.add(GaugeMaterial::globe(red));
+    let spirit = dials.add(GaugeMaterial::globe(LinearRgba::rgb(0.10, 0.16, 0.62)));
+    let mut globe = |dial: &Handle<GaugeMaterial>, name: &str| {
+        let frame = add(bar, &mut |e| {
+            e.insert((
+                Node {
+                    width: px(100),
+                    height: px(100),
+                    flex_shrink: 0.0,
+                    align_self: AlignSelf::Center,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                MaterialNode(dial.clone()),
+            ));
+        });
+        let value = add(frame, &mut |e| {
+            e.insert(bold(22.0, BONE));
+        });
+        add(frame, &mut |e| {
+            e.insert((
+                label(&art.text_font, name, 14.0, DIM),
+                TextLayout::justify(Justify::Center),
+                Node { bottom: px(-24), width: percent(100), justify_content: JustifyContent::Center, ..absolute() },
+            ));
+        });
+        value
+    };
+    let heart = globe(&blood, "Heart");
+    let mana = globe(&spirit, "Mana");
+
     // What there is.
     let purse = add(bar, &mut |e| {
-        e.insert(Node { width: px(226), flex_shrink: 0.0, ..stack(FlexDirection::Column, 3.0) });
+        e.insert(Node {
+            width: px(192),
+            flex_shrink: 0.0,
+            justify_content: JustifyContent::Center,
+            ..stack(FlexDirection::Column, 4.0)
+        });
     });
     let line = add(purse, &mut |e| {
         e.insert(Node { align_items: AlignItems::Baseline, ..stack(FlexDirection::Row, 10.0) });
@@ -278,27 +354,6 @@ fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>
     let income = add(line, &mut |e| {
         e.insert(text(15.0, DIM));
     });
-    let mut gauge = |color: Color| {
-        let frame = add(purse, &mut |e| {
-            e.insert((
-                Node { height: px(18), border: px(1).into(), align_items: AlignItems::Center, ..default() },
-                BackgroundColor(Color::BLACK),
-                BorderColor::all(BRASS),
-            ));
-        });
-        let fill = add(frame, &mut |e| {
-            e.insert((
-                Node { height: percent(100), width: percent(0), left: px(0), ..absolute() },
-                BackgroundColor(color),
-            ));
-        });
-        let value = add(frame, &mut |e| {
-            e.insert((bold(13.0, BONE), Node { margin: UiRect::left(px(7)), ..default() }));
-        });
-        (fill, value)
-    };
-    let (mana_fill, mana) = gauge(Color::srgb(0.17, 0.25, 0.62));
-    let (heart_fill, heart) = gauge(Color::srgb(0.52, 0.07, 0.05));
     let staff = add(purse, &mut |e| {
         e.insert(text(16.0, BONE));
     });
@@ -336,8 +391,18 @@ fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>
     let wave = add(top, &mut |e| {
         e.insert(bold(19.0, BONE));
     });
+    let hurry = add(top, &mut |e| {
+        let node = Node { padding: UiRect::axes(px(14), px(5)), display: Display::None, ..default() };
+        e.insert(pressable(Act::Hasten, node)).insert(Pickable::default());
+    });
+    let hurry_text = add(hurry, &mut |e| {
+        e.insert(text(16.0, GOLD));
+    });
+    let times = add(root, &mut |e| {
+        e.insert(Node { right: px(16), top: px(14), ..row_at_top() });
+    });
     let rate = add(root, &mut |e| {
-        e.insert((text(16.0, DIM), Node { right: px(16), top: px(12), ..absolute() }));
+        e.insert((text(16.0, DIM), Node { right: px(16), top: px(58), ..absolute() }));
     });
     let voice = add(top, &mut |e| {
         e.insert((
@@ -359,7 +424,8 @@ fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>
             Node {
                 left: px(16),
                 top: px(16),
-                width: px(320),
+                width: px(360),
+                column_gap: px(10),
                 padding: px(12).into(),
                 border: UiRect::left(px(3)),
                 display: Display::None,
@@ -370,7 +436,14 @@ fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>
         ));
     });
     let advice_text = add(advice, &mut |e| {
-        e.insert(text(17.0, BONE));
+        e.insert((text(17.0, BONE), Node { flex_shrink: 1.0, ..default() }));
+    });
+    let close = add(advice, &mut |e| {
+        let node = Node { padding: UiRect::axes(px(9), px(2)), align_self: AlignSelf::FlexStart, ..default() };
+        e.insert(pressable(Act::Hush, node)).insert(Pickable::default());
+    });
+    add(close, &mut |e| {
+        e.insert(label(&art.bold_font, "x", 16.0, DIM));
     });
 
     let tip = add(root, &mut |e| {
@@ -398,7 +471,6 @@ fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>
     let tip_text = add(tip, &mut |e| {
         e.insert(text(17.0, BONE));
     });
-    commands.entity(heart).insert(Text::new("The heart"));
     commands.insert_resource(Deck {
         tab: Tab::Rooms,
         dirty: true,
@@ -408,8 +480,12 @@ fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>
         gold,
         income,
         mana,
-        mana_fill,
-        heart_fill,
+        heart,
+        dials: [blood, spirit],
+        levels: [Vec2::ONE; 2],
+        times,
+        hurry,
+        hurry_text,
         staff,
         payday,
         wave,
@@ -429,6 +505,7 @@ fn build(mut commands: Commands, art: Res<Art>, mut images: ResMut<Assets<Image>
         used: HashMap::new(),
         pictures: HashMap::new(),
         ending: None,
+        offered: 0,
         scolded: 0.0,
     });
 }
@@ -438,6 +515,7 @@ fn press(
     mut reign: ResMut<Reign>,
     mut grasp: ResMut<Grasp>,
     mut deck: ResMut<Deck>,
+    mut campaign: ResMut<Campaign>,
     mut turn: Local<usize>,
 ) {
     for Pressed { act, alternate } in pressed.read() {
@@ -450,6 +528,21 @@ fn press(
                 grasp.tool = if grasp.tool == *t { Tool::Bare } else { *t };
                 deck.dirty = true;
             }
+            Act::Study(w) => {
+                reign.keep.command(Command::Study(*w));
+                deck.dirty = true;
+            }
+            Act::Hasten => reign.keep.command(Command::Hasten),
+            Act::Halt => {
+                reign.halted ^= true;
+                deck.dirty = true;
+            }
+            Act::Speed(n) => {
+                reign.halted = false;
+                reign.speed = f32::from(*n);
+                deck.dirty = true;
+            }
+            Act::Boon(b) if deck.ending.is_some() => campaign.take(usize::from(*b)),
             Act::Fetch(kind) => {
                 let k = &mut reign.keep;
                 let mine: Vec<(u32, Vec2)> = k
@@ -493,6 +586,8 @@ fn shortcuts(
     mut deck: ResMut<Deck>,
     mut pressed: MessageWriter<Pressed>,
     grasp: Res<Grasp>,
+    settings: Res<Settings>,
+    mouse: Res<ButtonInput<MouseButton>>,
     mut held: Local<Tool>,
 ) {
     // A tool can also be put away with the right button or by key.
@@ -503,9 +598,24 @@ fn shortcuts(
     if *panel != Panel::None {
         return;
     }
+    let devices = crate::input::Devices { keys: &keys, mouse: &mouse };
+    let mut send = |act| {
+        pressed.write(Pressed { act, alternate: false });
+    };
+    if devices.tapped(settings.bind(Action::Halt)) {
+        send(Act::Halt);
+    }
+    let speeds = [1u8, 2, 4];
+    let now = speeds.iter().position(|s| f32::from(*s) == reign.speed).unwrap_or(0);
+    if devices.tapped(settings.bind(Action::Faster)) {
+        send(Act::Speed(speeds[(now + usize::from(!reign.halted)).min(2)]));
+    }
+    if devices.tapped(settings.bind(Action::Slower)) {
+        send(Act::Speed(speeds[now.saturating_sub(1)]));
+    }
     if keys.just_pressed(KeyCode::Tab) {
         let i = Tab::ALL.iter().position(|t| *t == deck.tab).unwrap_or(0);
-        pressed.write(Pressed { act: Act::Tab(Tab::ALL[(i + 1) % 4]), alternate: false });
+        pressed.write(Pressed { act: Act::Tab(Tab::ALL[(i + 1) % Tab::ALL.len()]), alternate: false });
     }
     let cards = hand_of(&reign.keep, deck.tab);
     for (card, key) in cards.into_iter().zip(DIGITS) {
@@ -513,6 +623,7 @@ fn shortcuts(
             let act = match card {
                 Card::Work(w) if reign.keep.knows(w) => Act::Tool(tool(w)),
                 Card::Work(_) => continue,
+                Card::Topic(w) => Act::Study(w),
                 Card::Minion(k) => Act::Fetch(k),
             };
             pressed.write(Pressed { act, alternate: false });
@@ -529,10 +640,10 @@ fn deal(
     library: Res<Library>,
     mut images: ResMut<Assets<Image>>,
     mut deck: ResMut<Deck>,
-    mut seen: Local<(usize, usize)>,
+    mut seen: Local<(usize, usize, Option<What>)>,
 ) {
     let k = &reign.keep;
-    let now = (k.known.len(), hand_of(k, Tab::Minions).len());
+    let now = (k.known.len(), hand_of(k, Tab::Minions).len(), k.topic);
     if !deck.dirty && *seen == now {
         return;
     }
@@ -548,9 +659,19 @@ fn deal(
         p.spawn(Node { flex_grow: 1.0, ..default() });
         button(p, &art, "Sell (X)", Act::Tool(Tool::Sell), grasp.tool == Tool::Sell);
     });
+    commands.entity(deck.times).despawn_related::<Children>().with_children(|p| {
+        button(p, &art, "Stop", Act::Halt, reign.halted);
+        for n in [1u8, 2, 4] {
+            button(p, &art, format!("{n}x"), Act::Speed(n), !reign.halted && reign.speed == f32::from(n));
+        }
+    });
     let cards = hand_of(k, deck.tab);
+    let learnt = deck.tab == Tab::Study && cards.is_empty();
     let pictures = &mut deck.pictures;
     commands.entity(deck.cards).with_children(|p| {
+        if learnt {
+            p.spawn(label(&art.text_font, "There is nothing left to learn. Nobody has told the Bloaters.", 18.0, DIM));
+        }
         for (i, card) in cards.into_iter().enumerate() {
             let name = still(card);
             let handle =
@@ -558,9 +679,10 @@ fn deal(
             let (act, chosen, known) = match card {
                 Card::Work(w) => (Act::Tool(tool(w)), grasp.tool == tool(w), k.knows(w)),
                 Card::Minion(c) => (Act::Fetch(c), false, true),
+                Card::Topic(w) => (Act::Study(w), k.topic == Some(w), true),
             };
             let node = Node {
-                width: px(94),
+                width: px(91),
                 height: px(118),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -583,7 +705,7 @@ fn deal(
                     } else {
                         Color::srgb(0.34, 0.31, 0.30)
                     }),
-                    Node { width: px(85), height: px(85), ..default() },
+                    Node { width: px(84), height: px(84), ..default() },
                     Pickable::IGNORE,
                 ));
                 p.spawn((Price(card), label(&art.bold_font, "", 16.0, DIM)));
@@ -603,8 +725,9 @@ fn clock(t: f32) -> String {
 
 fn count(
     reign: Res<Reign>,
-    deck: Res<Deck>,
+    mut deck: ResMut<Deck>,
     time: Res<Time>,
+    mut dials: ResMut<Assets<GaugeMaterial>>,
     mut paint: Painter,
     prices: Query<(Entity, &Price)>,
     mut shown_gold: Local<f32>,
@@ -617,40 +740,69 @@ fn count(
         *shown_gold = gold;
     }
     paint.text(deck.gold, &format!("{:.0}", *shown_gold));
-    let wages: u32 = k.minions().map(|u| k.def.creature(u.kind).wage).sum();
+    let wages = k.wages();
     paint.text(deck.income, "gold");
-    paint.text(deck.mana, &format!("Mana {:.0}   +{:.1}", k.mana, k.income()));
-    paint.node(deck.mana_fill, |n| n.width = percent(k.mana / k.def.mana_cap * 100.0));
-    paint.node(deck.heart_fill, |n| n.width = percent(k.heart / k.def.heart_health * 100.0));
+    paint.text(deck.mana, &format!("{:.0}", k.mana));
+    paint.text(deck.heart, &format!("{:.0}", k.heart.max(0.0)));
+    let ease = |rate: f32| 1.0 - (-rate * time.delta_secs()).exp();
+    for (i, truth) in [k.heart / k.heart_full, k.mana / k.def.mana_cap].into_iter().enumerate() {
+        let mut v = deck.levels[i];
+        v.x += (truth - v.x) * ease(12.0);
+        v.y = if v.y < v.x { v.x } else { v.y + (truth - v.y) * ease(2.0) };
+        deck.levels[i] = v;
+        let state = v.clamp(Vec2::ZERO, Vec2::ONE).extend(0.0).extend(0.0);
+        if dials.get(&deck.dials[i]).is_some_and(|d| d.gauge.state != state)
+            && let Some(mut d) = dials.get_mut(&deck.dials[i])
+        {
+            d.gauge.state = state;
+        }
+    }
     let minions = k.minions().count();
-    paint.text(deck.staff, &format!("{} imps, {minions} of {} minions", k.imps(), k.def.max_minions));
-    paint.text(deck.payday, &format!("Payday in {}, about {wages}", clock(k.payday)));
-    paint.color(deck.payday, if wages > k.gold() { BAD } else { DIM });
-    let studying = k.first_unlearned().map_or_else(
-        || "Nothing left to learn".to_owned(),
-        |(w, done)| format!("Studying {}, {:.0}%", k.def.name(w), done * 100.0),
-    );
-    paint.text(deck.study, &if k.tiles_of(Room::Library) == 0 { "No library yet".into() } else { studying });
+    paint.text(deck.staff, &format!("{minions} of {} minions, {} imps", k.def.max_minions, k.imps()));
+    paint.text(deck.payday, &format!("Payday in {}: {wages}", clock(k.payday)));
+    paint.color(deck.payday, if wages > k.gold() { BAD } else { BONE });
+    let study = match k.studying() {
+        _ if k.tiles_of(Room::Library) == 0 => "No library yet".into(),
+        Some((w, done)) => format!("{}, {:.0}%", k.def.name(w), done * 100.0),
+        None => "Nothing left to learn".to_owned(),
+    };
+    paint.text(deck.study, &study);
     let foes = k.invaders().count();
-    let last = k.def.waves.len();
+    let land = k.land();
+    let count = if land.endless {
+        format!("attack {}", k.wave + 1)
+    } else {
+        format!("{} of {}", k.wave + 1, land.waves.len())
+    };
     let (line, color) = if foes > 0 {
         (format!("Heroes in the dungeon: {foes}"), BAD)
     } else {
         match k.until_wave() {
-            Some(t) if k.wave + 1 == last => (format!("The Lord of the Land comes in {}", clock(t)), GOLD),
+            Some(t) if k.lord_next() => (format!("{} comes in {}", land.lord.name, clock(t)), GOLD),
             Some(t) => {
                 let c = if t < 25.0 { BAD } else { BONE };
-                (format!("Heroes in {}   ({} of {last})", clock(t), k.wave + 1), c)
+                (format!("{} in {}   ({count})", k.coming.name, clock(t)), c)
             }
             None => (String::new(), BONE),
         }
     };
+    let line = if reign.halted { format!("Time has stopped.   {line}") } else { line };
+    let hurry = foes == 0 && k.time > 30.0 && k.until_wave().is_some_and(|t| t > 15.0);
+    paint.show(deck.hurry, hurry && k.outcome == Outcome::Going);
+    if hurry {
+        paint.text(deck.hurry_text, &format!("Call them now for {} gold", k.haste_pays()));
+    }
     paint.text(deck.wave, &line);
     paint.color(deck.wave, color);
     paint.show(deck.alarm, k.alarm > 0.0 && (time.elapsed_secs() * 1.4).fract() < 0.6);
     for (e, Price(card)) in &prices {
         let (text, enough) = match card {
+            Card::Topic(w) => {
+                let done = k.studying().filter(|(t, _)| t == w).map(|(_, d)| d);
+                (done.map_or_else(|| "Study".into(), |d| format!("{:.0}%", d * 100.0)), done.is_some())
+            }
             Card::Work(w) if !k.knows(*w) => ("Unlearned".to_owned(), false),
+            Card::Work(What::Craft(_)) => (String::new(), true),
             Card::Work(What::Room(r)) => {
                 let c = k.def.room(*r).cost;
                 (c.to_string(), c <= k.gold())
@@ -660,7 +812,7 @@ fn count(
                 (c.to_string(), c <= k.gold())
             }
             Card::Work(What::Spell(s)) => {
-                let c = k.def.price(*s, 1);
+                let c = k.price(*s, 1);
                 (format!("{c:.0}"), c <= k.mana)
             }
             Card::Minion(c) => {
@@ -674,7 +826,7 @@ fn count(
             e,
             if enough {
                 GOLD
-            } else if learned && !matches!(card, Card::Minion(_)) {
+            } else if learned && !matches!(card, Card::Minion(_) | Card::Topic(_)) {
                 BAD
             } else {
                 DIM
@@ -711,10 +863,31 @@ fn state(u: &Unit) -> &'static str {
     }
 }
 
+/// What a hero is up to, as far as anybody can tell by looking.
+fn errand(p: Plan) -> &'static str {
+    match p {
+        Plan::Heart => "Here for the heart.",
+        Plan::Loot => "Here for the gold.",
+        Plan::Burn => "Here to burn things down.",
+        Plan::Hunt => "Here for your archers and mourners.",
+        Plan::Flee => "Has had enough, and is leaving.",
+    }
+}
+
 fn about(k: &Keep, card: Card) -> (String, String) {
     let mut s = String::new();
     let missing = "\nMinions in the Library work out how.";
     match card {
+        Card::Topic(w) => {
+            let (name, text) = about(k, Card::Work(w));
+            let whole = k.def.research.iter().find(|r| r.what == w).map_or(0.0, |r| r.study);
+            let _ = write!(s, "{}\n\nClick to set your readers to it. It is {whole:.0} pages long.", text.replace(missing, "").trim_end());
+            (name, s)
+        }
+        Card::Work(What::Craft(c)) => {
+            let d = &k.def.crafts[usize::from(c)];
+            (d.name.clone(), d.text.clone())
+        }
         Card::Work(w @ What::Room(r)) => {
             let d = k.def.room(r);
             let _ = write!(s, "{}\n{} gold a tile. Drag over claimed floor.", d.text, d.cost);
@@ -733,7 +906,7 @@ fn about(k: &Keep, card: Card) -> (String, String) {
         }
         Card::Work(w @ What::Spell(p)) => {
             let d = k.def.spell(p);
-            let cost = |l| k.def.price(p, l);
+            let cost = |l| k.price(p, l);
             let _ = write!(
                 s,
                 "{}\n{:.0} mana.\n\nHold to supercharge:\nII, {:.0} mana. {}.\nIII, {:.0} mana. {}.",
@@ -764,6 +937,11 @@ fn about(k: &Keep, card: Card) -> (String, String) {
                     let _ = write!(s, "{sep}{} {} of {n}", k.def.room(*r).name, k.tiles_of(*r).min(*n));
                 }
                 s.push('.');
+            }
+            let mine = |u: &&Unit| u.kind == c && u.side == Side::Keeper && c != Kind::Imp;
+            for u in k.units.iter().filter(mine).take(7) {
+                let t = &k.def.temper(u.temper).name;
+                let _ = write!(s, "\n{}, {}, level {}, {} killed", u.name, t.to_lowercase(), u.level, u.kills);
             }
             s.push_str("\n\nClick to pick one up. Right click to see where it is.");
             (d.name.clone(), s)
@@ -806,9 +984,9 @@ fn explain(
                     }
                     .into(),
                     (None, _) => "Click to cast. Hold to supercharge.".into(),
-                    (Some(_), _) if level == 1 => format!("{:.0} mana. Keep holding.", k.def.price(s, 1)),
+                    (Some(_), _) if level == 1 => format!("{:.0} mana. Keep holding.", k.price(s, 1)),
                     (Some(_), _) => {
-                        format!("{:.0} mana. {}.", k.def.price(s, level), d.charged[usize::from(level) - 2])
+                        format!("{:.0} mana. {}.", k.price(s, level), d.charged[usize::from(level) - 2])
                     }
                 };
                 let mark =
@@ -822,23 +1000,29 @@ fn explain(
         && !grasp.away
         && let Some(u) = grasp.unit.and_then(|u| k.unit(u))
     {
-        let d = k.def.creature(u.kind);
+        let temper = k.def.temper(u.temper);
         let mut s = format!(
-            "Level {}   {:.0} of {:.0} health\n{}",
+            "Level {}   {:.0} of {:.0} health",
             u.level,
             u.health.max(0.0),
             u.max_health,
-            state(u)
         );
+        if u.kind != Kind::Imp {
+            let _ = write!(s, "\n{}. {}\n{}", temper.name, temper.text, state(u));
+            let _ = write!(s, ".  {} killed.  Paid {}.", u.kills, k.wage(u));
+        } else {
+            let _ = write!(s, "\n{}.", state(u));
+        }
         if u.side == Side::Heroes {
             s = format!(
-                "Level {}   {:.0} of {:.0} health\nNot one of yours. Yet.",
+                "Level {}   {:.0} of {:.0} health\n{}",
                 u.level,
                 u.health.max(0.0),
-                u.max_health
+                u.max_health,
+                errand(u.plan)
             );
         }
-        said = Some((d.name.clone(), s));
+        said = Some((k.called(u.id), s));
     }
     if said.is_none() && !grasp.away {
         let c = k.map.get(grasp.tile);
@@ -860,7 +1044,7 @@ fn explain(
             }
             Ground::Heart => Some((
                 "The heart".into(),
-                format!("{:.0} of {:.0}. If it stops, so do you.", k.heart.max(0.0), k.def.heart_health),
+                format!("{:.0} of {:.0}. If it stops, so do you.", k.heart.max(0.0), k.heart_full),
             )),
             Ground::Room(r) => Some((k.def.room(r).name.clone(), k.def.room(r).text.clone())),
             _ => None,
@@ -900,7 +1084,7 @@ fn speak(
     let dt = time.delta_secs();
     deck.scolded -= dt;
     for Happening(e) in events.read() {
-        let Event::Say(line, gap) = e else { continue };
+        let Event::Say(line, gap, _) = e else { continue };
         // "You cannot afford that" once is enough for one drag.
         if line.starts_with("no_") {
             if deck.scolded > 0.0 {
@@ -914,62 +1098,101 @@ fn speak(
         *turn += 1;
         deck.said = 4.0 + text.len() as f32 * 0.035;
         paint.text(deck.voice_text, &text);
-        let grave = matches!(*line, "heart" | "wave" | "lord" | "warning" | "unpaid" | "lost");
+        let grave = matches!(*line, "heart" | "wave" | "lord" | "warning" | "unpaid" | "lost" | "thief" | "burning" | "door");
         paint.color(deck.voice_text, if grave { BAD } else { BONE });
     }
     deck.said -= dt;
     paint.show(deck.voice, deck.said > 0.0);
 }
 
-/// What a new Keeper should do next, until there is nothing left to say.
+/// What a new Keeper should do next: whether it is done, and what to say until
+/// then. The first that is not done is on show, for a while.
+fn advice(k: &Keep, charged: bool, held: bool) -> [(bool, &'static str); 10] {
+    let has = |r: Room, n: u32| k.tiles_of(r) >= n;
+    let dug = k.tiles_of(Room::Hoard) > 0 || Dungeon::tiles().any(|t| k.map.get(t).marked);
+    [
+        (
+            dug,
+            "Drag over earth to mark it, gold seams first, and your imps will dig it out. Move with W A S D, zoom with the wheel, turn with Q and E.",
+        ),
+        (
+            has(Room::Hoard, 4),
+            "Choose the Hoard below and drag it over claimed floor, so the imps have somewhere to put the gold.",
+        ),
+        (has(Room::Lair, 4), "Now a Lair. Every minion needs a bed, one tile each."),
+        (has(Room::Larder, 4), "Now a Larder. Four tiles of rats will tempt a Ghoul."),
+        (
+            k.map.portal_open(),
+            "Dig a way to the portal, the purple light on the map. Minions come from there once its edge is yours.",
+        ),
+        (has(Room::Training, 6), "Lay a Training Pit. Six tiles bring Archers, and everybody learns to hit harder."),
+        (has(Room::Library, 6), "Lay a Library. Choose under Study what those who read there should work on."),
+        (
+            Room::ALL.iter().any(|r| has(*r, 9)),
+            "A room of three by three tiles gets a centrepiece. It is how one tells a dungeon from a hole.",
+        ),
+        (
+            held || k.wave > 1,
+            "Click minions to pick them up, with Shift for all of them nearby, and click again to drop them beside the heroes. Space stops time while you think.",
+        ),
+        (charged, "Choose a spell and hold the button down. The rings fill, and it lands harder. Try it with Bolt."),
+    ]
+}
+
+/// Which hints were read, waved away or outlived, and how long this one has been up.
+#[derive(Default)]
+struct Hints {
+    over: [bool; 10],
+    shown: usize,
+    age: f32,
+    charged: bool,
+    held: bool,
+}
+
 fn advise(
+    time: Res<Time<Real>>,
     reign: Res<Reign>,
     panel: Res<Panel>,
+    settings: Res<Settings>,
     deck: Res<Deck>,
     mut paint: Painter,
-    mut cast: Local<bool>,
+    mut hints: Local<Hints>,
     mut events: MessageReader<Happening>,
+    mut pressed: MessageReader<Pressed>,
 ) {
+    /// Nobody needs to be told anything for longer than this.
+    const PATIENCE: f32 = 45.0;
     let k = &reign.keep;
-    *cast |= events.read().any(|h| matches!(h.0, Event::Cast { level: 2.., .. }));
-    if k.time < 1.0 {
-        *cast = false;
+    let h = &mut *hints;
+    if k.time < 0.2 {
+        *h = Hints::default();
     }
-    let dug = Dungeon::tiles().any(|t| k.map.get(t).marked) || k.tiles_of(Room::Hoard) > 0 || k.time > 40.0;
-    let has = |r: Room, n: u32| k.tiles_of(r) >= n;
-    let line = if !dug {
-        Some(
-            "Drag over earth to mark it. Your imps dig out whatever is marked. The gold seams first. Move with W A S D, zoom with the wheel, turn with Q and E.",
-        )
-    } else if !has(Room::Hoard, 4) {
-        Some(
-            "Choose the Hoard below and drag it over claimed floor, so the imps have somewhere to put the gold.",
-        )
-    } else if !has(Room::Lair, 4) {
-        Some("Now a Lair. Every minion needs a bed, one tile each.")
-    } else if !has(Room::Larder, 4) {
-        Some("Now a Larder. Four tiles of rats will tempt a Ghoul.")
-    } else if !k.map.portal_open() {
-        Some(
-            "Dig a way to the portal, the purple light on the map. Minions come from there once its edge is yours.",
-        )
-    } else if !has(Room::Training, 6) {
-        Some("Lay a Training Pit. Six tiles bring Archers, and everybody gets better at hitting things.")
-    } else if !has(Room::Library, 6) {
-        Some("Lay a Library. Those who study there teach you new rooms, traps and spells.")
-    } else if !*cast {
-        Some(
-            "Choose a spell and hold the button down. The rings fill, and it lands harder. Try it with Bolt when the heroes come.",
-        )
-    } else if k.wave < 2 {
-        Some("Click minions to pick them up, then click to drop them beside the heroes. A right click slaps.")
-    } else {
-        None
-    };
-    paint.show(deck.advice, line.is_some() && *panel == Panel::None && k.outcome == Outcome::Going);
-    if let Some(l) = line {
-        paint.text(deck.advice_text, l);
+    for Happening(e) in events.read() {
+        h.charged |= matches!(e, Event::Cast { level: 2.., .. });
+        h.held |= matches!(e, Event::Dropped { .. });
     }
+    if pressed.read().any(|p| p.act == Act::Hush) {
+        h.over[h.shown] = true;
+    }
+    let list = advice(k, h.charged, h.held);
+    // What was done once is known, even if it is undone.
+    for (over, (done, _)) in h.over.iter_mut().zip(&list) {
+        *over |= done;
+    }
+    let now = h.over.iter().position(|over| !over);
+    let going = *panel == Panel::None && k.outcome == Outcome::Going && settings.hints;
+    if let Some(i) = now {
+        if i != h.shown {
+            h.shown = i;
+            h.age = 0.0;
+        }
+        if going && !reign.frozen() {
+            h.age += time.delta_secs();
+        }
+        h.over[i] |= h.age > PATIENCE;
+        paint.text(deck.advice_text, list[i].1);
+    }
+    paint.show(deck.advice, now.is_some() && going);
 }
 
 /// Paints the map.
@@ -977,6 +1200,7 @@ fn chart(
     time: Res<Time>,
     reign: Res<Reign>,
     grasp: Res<Grasp>,
+    window: Single<&Window, With<PrimaryWindow>>,
     mut deck: ResMut<Deck>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -986,10 +1210,11 @@ fn chart(
     }
     deck.due = 0.12;
     let k = &reign.keep;
-    let mut data = vec![0u8; (SIZE * SIZE * 4) as usize];
+    let wide = SIZE * FINE;
+    let mut data = vec![0u8; (wide * wide * 4) as usize];
     let mut dot = |t: IVec2, c: [u8; 3]| {
-        if t.x >= 0 && t.y >= 0 && t.x < SIZE && t.y < SIZE {
-            let i = ((t.y * SIZE + t.x) * 4) as usize;
+        if t.x >= 0 && t.y >= 0 && t.x < wide && t.y < wide {
+            let i = ((t.y * wide + t.x) * 4) as usize;
             data[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
         }
     };
@@ -1019,7 +1244,25 @@ fn chart(
                 Room::Guard => [184, 108, 48],
             },
         };
-        dot(t, color);
+        // Whatever is a different sort of ground next door gets an edge.
+        let edge = |d: IVec2| k.map.ground(t + d) != c.ground;
+        for (x, y) in (0..FINE).flat_map(|y| (0..FINE).map(move |x| (x, y))) {
+            let rim = x == 0 && edge(IVec2::NEG_X) || y == 0 && edge(IVec2::NEG_Y);
+            let color = if rim { color.map(|c: u8| c / 2) } else { color };
+            dot(t * FINE + IVec2::new(x, y), color);
+        }
+    }
+    // Where they will come in, before they do.
+    let beat = time.elapsed_secs() * 3.0;
+    if k.until_wave().is_some_and(|t| t < 25.0) || k.invaders().next().is_some() {
+        let gate = if k.invaders().next().is_some() { None } else { Some(k.next_gate()) };
+        if let Some(g) = gate {
+            let r = 3.0 + beat.fract() * 14.0;
+            for i in 0..60 {
+                let at = Vec2::from_angle(i as f32 * 0.1047) * r;
+                dot(g * FINE + FINE / 2 + at.as_ivec2(), [255, 60, 40]);
+            }
+        }
     }
     for u in &k.units {
         let c = match (u.side, u.kind) {
@@ -1027,14 +1270,19 @@ fn chart(
             (_, Kind::Imp) => [230, 210, 180],
             _ => [255, 120, 90],
         };
-        dot(u.on(), c);
+        let at = (u.pos * FINE as f32).as_ivec2();
+        let r = if u.kind == Kind::Imp { 0 } else { 1 };
+        for (x, y) in (-r..=r).flat_map(|y| (-r..=r).map(move |x| (x, y))) {
+            dot(at + IVec2::new(x, y), c);
+        }
     }
-    // Four corners round what is on screen.
-    let f = grasp.focus.floor().as_ivec2();
-    for (sx, sy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] {
-        for d in 0..3 {
-            dot(f + IVec2::new(sx * (9 - d), sy * 6), [240, 230, 210]);
-            dot(f + IVec2::new(sx * 9, sy * (6 - d)), [240, 230, 210]);
+    // What is on screen.
+    let corners = grasp.view(window.width() / window.height().max(1.0));
+    for (i, a) in corners.iter().enumerate() {
+        let b = corners[(i + 1) % 4];
+        let steps = (a.distance(b) * FINE as f32).ceil().max(1.0);
+        for n in 0..steps as i32 {
+            dot((a.lerp(b, n as f32 / steps) * FINE as f32).as_ivec2(), [240, 230, 210]);
         }
     }
     if let Some(mut i) = images.get_mut(&deck.map) {
@@ -1070,18 +1318,27 @@ fn conclude(
     mut commands: Commands,
     reign: Res<Reign>,
     art: Res<Art>,
+    library: Res<Library>,
+    campaign: Res<Campaign>,
+    mut images: ResMut<Assets<Image>>,
     mut deck: ResMut<Deck>,
     mut menu: ResMut<Panel>,
 ) {
     let k = &reign.keep;
-    if k.outcome == Outcome::Going || deck.ending.is_some() {
-        // Escape opens and closes other panels over it, but the end stays.
-        if deck.ending.is_some() && *menu == Panel::None {
-            *menu = Panel::Reckoning;
-        }
+    if k.outcome == Outcome::Going {
         return;
     }
-    *menu = Panel::Reckoning;
+    // Escape opens and closes other panels over it, but the end stays.
+    if *menu == Panel::None {
+        *menu = Panel::Reckoning;
+    }
+    if deck.ending.is_some() && deck.offered == campaign.offer.len() {
+        return;
+    }
+    deck.offered = campaign.offer.len();
+    if let Some(old) = deck.ending.take() {
+        commands.entity(old).despawn();
+    }
     let won = k.outcome == Outcome::Won;
     let cover = commands
         .spawn((
@@ -1093,54 +1350,124 @@ fn conclude(
                 justify_content: JustifyContent::Center,
                 ..absolute()
             },
-            BackgroundColor(Color::BLACK.with_alpha(0.55)),
+            BackgroundColor(Color::BLACK.with_alpha(0.62)),
             GlobalZIndex(10),
         ))
         .id();
     deck.ending = Some(cover);
-    let line = k
-        .def
-        .voice
-        .get(if won { "won" } else { "lost" })
-        .and_then(|l| l.first())
-        .cloned()
-        .unwrap_or_default();
-    let owned = Dungeon::tiles().filter(|t| k.map.ground(*t).yours()).count();
+    let say = |l: &str| k.def.voice.get(l).and_then(|l| l.first()).cloned().unwrap_or_default();
+    let line = say(if !won {
+        "lost"
+    } else if k.racked {
+        "racked"
+    } else {
+        "won"
+    });
+    let land = k.land();
+    let picture = |images: &mut Assets<Image>, name: &str| images.add(picture(&library.pack, name));
+    let view = picture(&mut images, &format!("land/{}", k.charter.land));
+    let face = picture(&mut images, &format!("lord/{}", k.charter.land));
+    let boons: Vec<(usize, Handle<Image>)> =
+        campaign.offer.iter().map(|b| (*b, picture(&mut images, boon_still(*b)))).collect();
+    let best = k.minions().max_by_key(|u| u.kills).filter(|u| u.kills > 0);
     commands.entity(cover).with_children(|p| {
         let node =
-            Node { width: px(680), align_items: AlignItems::Center, ..stack(FlexDirection::Column, 12.0) };
+            Node { width: px(960), align_items: AlignItems::Center, ..stack(FlexDirection::Column, 12.0) };
         p.spawn(panel(node)).with_children(|p| {
-            let head = if won { "The land is yours" } else { "The heart has stopped" };
+            let head = if won { format!("{} is yours", land.name) } else { "The heart has stopped".into() };
             p.spawn(label(&art.display_font, head, 46.0, if won { GOOD } else { BAD }));
-            p.spawn((label(&art.text_font, line, 20.0, BONE), TextLayout::justify(Justify::Center)));
-            p.spawn(Node { margin: UiRect::axes(px(0), px(10)), ..stack(FlexDirection::Row, 36.0) })
-                .with_children(|p| {
-                    for (name, value) in [
-                        ("Heroes killed", k.kills.to_string()),
-                        (
-                            "Attacks survived",
-                            if won { k.def.waves.len() } else { k.wave.saturating_sub(1) }.to_string(),
-                        ),
-                        ("Minions", k.minions().count().to_string()),
-                        ("Tiles owned", owned.to_string()),
-                        ("Time", clock(k.time)),
-                    ] {
-                        p.spawn(Node {
+            p.spawn((label(&art.text_font, line, 19.0, BONE), TextLayout::justify(Justify::Center)));
+            p.spawn(stack(FlexDirection::Row, 22.0)).with_children(|p| {
+                let frame = |size: f32| {
+                    (
+                        Node { width: px(size), height: px(size), border: px(2).into(), flex_shrink: 0.0, ..default() },
+                        BorderColor::all(BRASS),
+                    )
+                };
+                p.spawn((frame(210.0), ImageNode::new(if won { face } else { view })));
+                p.spawn(Node { width: px(290), ..stack(FlexDirection::Column, 5.0) }).with_children(|p| {
+                    let mut rows = vec![
+                        ("Heroes killed".to_owned(), k.kills.to_string()),
+                        ("Attacks survived".into(), if won { land.waves.len() } else { k.wave.saturating_sub(1) }.to_string()),
+                        ("Minions left".into(), k.minions().count().to_string()),
+                        ("Time".into(), clock(k.time)),
+                    ];
+                    if let Some(u) = best {
+                        rows.push((format!("Best of them, {}", k.called(u.id)), format!("{} killed", u.kills)));
+                    }
+                    for (name, value) in rows {
+                        p.spawn(Node { justify_content: JustifyContent::SpaceBetween, column_gap: px(8), ..default() })
+                            .with_children(|p| {
+                                p.spawn(label(&art.text_font, name, 17.0, DIM));
+                                p.spawn(label(&art.bold_font, value, 17.0, GOLD));
+                            });
+                    }
+                });
+                // How it went, for whoever was not there.
+                p.spawn(Node { width: px(350), ..stack(FlexDirection::Column, 3.0) }).with_children(|p| {
+                    for d in k.chronicle.iter().rev().take(9).rev() {
+                        let line = format!("{}  {}", clock(d.at), d.text);
+                        p.spawn(label(&art.text_font, line, 15.0, BONE));
+                    }
+                });
+            });
+            if !boons.is_empty() {
+                p.spawn(label(&art.display_font, "Take something with you", 26.0, GOLD));
+                p.spawn(stack(FlexDirection::Row, 14.0)).with_children(|p| {
+                    for (b, still) in boons {
+                        let d = &k.def.boons[b];
+                        let node = Node {
+                            width: px(270),
+                            padding: px(10).into(),
                             align_items: AlignItems::Center,
-                            ..stack(FlexDirection::Column, 2.0)
-                        })
-                        .with_children(|p| {
-                            p.spawn(label(&art.display_font, value, 32.0, GOLD));
-                            p.spawn(label(&art.text_font, name, 16.0, DIM));
+                            column_gap: px(12),
+                            ..default()
+                        };
+                        p.spawn(pressable(Act::Boon(b as u8), node)).with_children(|p| {
+                            p.spawn((
+                                Node { width: px(72), height: px(72), flex_shrink: 0.0, ..default() },
+                                ImageNode::new(still),
+                                Pickable::IGNORE,
+                            ));
+                            p.spawn((Node { flex_shrink: 1.0, ..stack(FlexDirection::Column, 3.0) }, Pickable::IGNORE))
+                                .with_children(|p| {
+                                    p.spawn(label(&art.bold_font, &d.name, 18.0, GOLD));
+                                    p.spawn(label(&art.text_font, &d.text, 15.0, BONE));
+                                });
                         });
                     }
                 });
+                return;
+            }
+            let next = k.charter.land + 1;
             p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
-                button(p, &art, "Dig another", Act::Keeper, true);
+                if won && next < k.def.lands.len() {
+                    button(p, &art, format!("On to {}", k.def.lands[next].name), Act::Begin(next), true);
+                }
+                button(p, &art, if won { "Take it again" } else { "Try again" }, Act::Again, !won);
                 button(p, &art, "Leave", Act::Leave, false);
             });
         });
     });
+}
+
+/// Something that looks like what a boon does.
+pub fn boon_still(b: usize) -> &'static str {
+    const STILLS: [&str; 12] = [
+        "keep/hoard",
+        "craft/0",
+        "craft/5",
+        "keep/spell_rally",
+        "craft/6",
+        "keep/imp",
+        "keep/spell_mend",
+        "craft/2",
+        "keep/spell_frenzy",
+        "keep/guard",
+        "keep/spell_bolt",
+        "craft/3",
+    ];
+    STILLS[b.min(STILLS.len() - 1)]
 }
 
 #[cfg(test)]
@@ -1155,7 +1482,11 @@ mod tests {
         let pack = Pack::decode(include_bytes!("../../../../assets/art.pack")).expect("a readable pack");
         let k = Keep::new(Arc::new(KeepDef::embedded().expect("valid content")), 1);
         let cards = Tab::ALL.into_iter().flat_map(|t| hand_of(&k, t));
-        for card in cards.chain(Kind::ALL.map(Card::Minion)) {
+        let crafts = (0..k.def.crafts.len()).map(|c| Card::Work(What::Craft(c as u8)));
+        for b in 0..k.def.boons.len() {
+            assert!(pack.picture(boon_still(b)).is_some(), "no picture for boon {b}");
+        }
+        for card in cards.chain(crafts).chain(Kind::ALL.map(Card::Minion)) {
             assert!(pack.picture(still(card)).is_some(), "no picture for {card:?}");
         }
     }

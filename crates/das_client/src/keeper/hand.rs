@@ -10,17 +10,20 @@ use crate::{
     menus::Panel,
     options::Options,
     settings::{Action, Quality, Settings},
+    widgets::Press,
 };
 use bevy::{
     input::mouse::MouseWheel,
     light::{NotShadowCaster, NotShadowReceiver},
     mesh::MeshTag,
+    picking::hover::Hovered,
     prelude::*,
     window::PrimaryWindow,
 };
 use das_keep::{
     Command, Ground, Keep, Room, Side, Spell, Trap,
     map::{SIZE, tile},
+    world::HAND,
 };
 use std::f32::consts::TAU;
 
@@ -59,6 +62,12 @@ pub struct Grasp {
     zoom: f32,
     zoom_aim: f32,
     settled: bool,
+    /// How far the light has gone out of the room, for something larger.
+    pub gloom: f32,
+    /// How close the camera has gone to somebody making an entrance.
+    pub scene: f32,
+    /// How much of the view belongs to whoever is possessed.
+    low: f32,
     /// Counts down after a slap or a cast, while the hand shows it.
     gesture: f32,
 }
@@ -81,6 +90,9 @@ impl Default for Grasp {
             zoom: 1.35,
             zoom_aim: 1.0,
             settled: false,
+            low: 0.0,
+            scene: 0.0,
+            gloom: 0.0,
             gesture: 0.0,
         }
     }
@@ -90,6 +102,23 @@ impl Grasp {
     /// Looks at another part of the dungeon.
     pub fn look(&mut self, at: Vec2) {
         self.aim = at;
+    }
+
+    /// The four corners of what the camera sees of the floor, in tiles.
+    pub fn view(&self, aspect: f32) -> [Vec2; 4] {
+        let eye = eye(self);
+        let tall = (FOV.to_radians() * 0.5).tan();
+        [(-1.0, 1.0), (1.0, 1.0), (1.0, -0.62), (-1.0, -0.62)].map(|(x, y): (f32, f32)| {
+            let dir = eye.rotation * Vec3::new(x * tall * aspect, y * tall, -1.0);
+            // The far corners stop where the fog does.
+            let far = if dir.y < -0.02 { (-eye.translation.y / dir.y).min(60.0) } else { 60.0 };
+            (eye.translation + dir * far).xz() / TILE
+        })
+    }
+
+    /// From the ground towards the camera, in tiles.
+    pub fn back(&self) -> Vec2 {
+        Vec2::new(self.yaw.sin(), self.yaw.cos())
     }
 
     /// The tiles that letting go now would change.
@@ -136,7 +165,7 @@ impl Grasp {
         let mut level = 1u8;
         for n in 2..=3u8 {
             let at = times[usize::from(n) - 1];
-            if k.mana < k.def.price(s, n) {
+            if k.mana < k.price(s, n) {
                 return (level, 0.0);
             }
             if held < at {
@@ -201,7 +230,7 @@ fn appear(
             intensity: 900_000.0,
             range: 19.0,
             radius: 0.2,
-            shadow_maps_enabled: settings.quality != Quality::Low,
+            shadow_maps_enabled: settings.shadows && settings.quality != Quality::Low,
             shadow_depth_bias: 0.06,
             shadow_normal_bias: 1.4,
             ..default()
@@ -226,12 +255,14 @@ const BACK: f32 = 18.5;
 const FOV: f32 = 40.0;
 
 fn eye(g: &Grasp) -> Transform {
+    let low = g.low * g.low * (3.0 - 2.0 * g.low);
     // Closer in, it also comes down to look along the corridors.
-    let pitch = 1.02 + 0.22 * (g.zoom - 1.0).min(0.4);
-    let far = BACK * g.zoom;
-    let back = Vec3::new(g.yaw.sin(), 0.0, g.yaw.cos()) * pitch.cos() + Vec3::Y * pitch.sin();
+    let pitch = (1.02 + 0.22 * (g.zoom - 1.0).min(0.4)).lerp(0.58, low);
+    let far = (BACK * g.zoom).lerp(8.6, low);
+    let flat = Vec3::new(g.yaw.sin(), 0.0, g.yaw.cos());
+    let back = flat * pitch.cos() + Vec3::Y * pitch.sin();
     // The panel hides the bottom of the view, so the middle is a little higher.
-    let focus = place(g.focus, 0.6) + Vec3::new(g.yaw.sin(), 0.0, g.yaw.cos()) * 1.9 * g.zoom;
+    let focus = place(g.focus, 0.6 + low * 0.5) + flat * (1.9 * g.zoom).lerp(0.6, low);
     Transform::from_translation(focus + back * far).looking_at(focus, Vec3::Y)
 }
 
@@ -263,18 +294,22 @@ fn steer(
             && window.focused
             && let Some(c) = window.cursor_position()
         {
-            const EDGE: f32 = 6.0;
+            const EDGE: f32 = 3.0;
             go.x += f32::from(u8::from(c.x > window.width() - EDGE)) - f32::from(u8::from(c.x < EDGE));
             go.y += f32::from(u8::from(c.y > window.height() - EDGE)) - f32::from(u8::from(c.y < EDGE));
+        }
+        if reign.keep.ridden.is_some() {
+            // The feet are somebody else's now.
+            go = Vec2::ZERO;
         }
         let fast = if keys.pressed(KeyCode::ShiftLeft) { 2.0 } else { 1.0 };
         let go = Vec2::from_angle(-g.yaw).rotate(go.clamp_length_max(1.0));
         g.aim += go * dt * 13.0 * g.zoom * fast;
-        let spin = f32::from(u8::from(keys.pressed(KeyCode::KeyE)))
-            - f32::from(u8::from(keys.pressed(KeyCode::KeyQ)));
+        let held = |a: Action| f32::from(u8::from(devices.held(settings.bind(a))));
+        let spin = held(Action::TurnRight) - held(Action::TurnLeft);
         g.yaw_aim += spin * dt * 2.0;
         g.zoom_aim = (g.zoom_aim * (1.0 - turned * 0.10)).clamp(0.42, 1.75);
-        if keys.just_pressed(KeyCode::Space) {
+        if devices.tapped(settings.bind(Action::Heart)) {
             g.aim = reign.keep.map.heart.as_vec2() + 0.5;
         }
     }
@@ -288,6 +323,13 @@ fn steer(
         g.aim = u.pos;
         g.zoom_aim = 0.85;
     }
+    let skin = reign.keep.ridden.and_then(|r| reign.keep.unit(r));
+    if let Some(u) = skin {
+        g.aim = reign.at(u.id, u.pos);
+        g.focus = g.focus.lerp(g.aim, 1.0 - (-14.0 * dt).exp());
+    }
+    let low = if skin.is_some() { 1.0 } else { g.scene * 0.85 };
+    g.low += (low - g.low) * (1.0 - (-4.0 * dt).exp());
     g.aim = g.aim.clamp(Vec2::splat(3.0), Vec2::splat(SIZE as f32 - 3.0));
     let k = 1.0 - (-11.0 * dt).exp();
     g.focus = g.focus.lerp(g.aim, k);
@@ -304,6 +346,8 @@ fn feel(
     scale: Res<UiScale>,
     panel: Res<Panel>,
     options: Res<Options>,
+    sunk: Res<super::ground::Sunk>,
+    buttons: Query<&Hovered, With<Press>>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut grasp: ResMut<Grasp>,
@@ -317,7 +361,8 @@ fn feel(
         grasp.away = true;
         return;
     };
-    grasp.away = *panel != Panel::None || super::panel::covers(at / scale.0, size / scale.0);
+    grasp.away = *panel != Panel::None || super::panel::covers(at / scale.0, size / scale.0)
+        || buttons.iter().any(Hovered::get);
     let Ok(ray) = camera.0.viewport_to_world(camera.1, at) else { return };
     let (from, dir) = (ray.origin, *ray.direction);
     if dir.y > -0.05 {
@@ -328,8 +373,8 @@ fn feel(
     // Down through whatever stands there, until it meets something.
     let (top, floor) = (level(TALL), level(0.0));
     let mut hit = floor;
-    for i in 0..=24 {
-        let p = top.lerp(floor, i as f32 / 24.0);
+    for i in 0..=32 {
+        let p = top.lerp(floor, i as f32 / 32.0);
         if k.map.ground(tile(flat(p))).solid() && k.map.ground(tile(flat(p))) != Ground::Heart {
             hit = p;
             break;
@@ -337,10 +382,18 @@ fn feel(
     }
     grasp.cursor = flat(hit);
     grasp.tile = tile(flat(hit));
-    let mut best = (0.85f32, None);
+    // Earth that is not cut away belongs to whoever is pointing at it.
+    let reach = from.distance(hit);
+    let earth = k.map.ground(grasp.tile).solid();
+    let sunk = sunk.contains(grasp.tile);
+    let mut best = (if earth && !sunk { 0.45f32 } else { 0.80 }, None);
     for u in k.units.iter().filter(|u| u.alive() && !u.held()) {
         let p = place(reign.at(u.id, u.pos), 0.8);
         let d = (p - from).cross(dir).length();
+        if earth && !sunk && (p - from).dot(dir) > reach - 0.4 {
+            // Behind the wall, so not what is meant.
+            continue;
+        }
         // Whoever is worth more is easier to catch.
         let d = if u.kind == das_keep::Kind::Imp { d + 0.15 } else { d };
         if d < best.0 {
@@ -355,14 +408,45 @@ fn act(
     time: Res<Time>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
+    settings: Res<Settings>,
     panel: Res<Panel>,
     mut reign: ResMut<Reign>,
     mut grasp: ResMut<Grasp>,
 ) {
     let g = &mut *grasp;
+    let reign = &mut *reign;
     let k = &mut reign.keep;
+    let devices = crate::input::Devices { keys: &keys, mouse: &mouse };
     g.gesture = (g.gesture - time.delta_secs() * 3.0).max(0.0);
     if *panel != Panel::None {
+        g.from = None;
+        g.charge = None;
+        return;
+    }
+    let tapped = |a: Action| devices.tapped(settings.bind(a));
+    if tapped(Action::Possess) {
+        let mine = g.unit.filter(|u| k.unit(*u).is_some_and(|u| u.side == Side::Keeper)).or_else(|| {
+            // They do not stand still for it, so near is good enough.
+            let far = |u: &das_keep::Unit| u.pos.distance(g.cursor);
+            k.units
+                .iter()
+                .filter(|u| u.side == Side::Keeper && !u.held() && far(u) < 3.0)
+                .min_by(|a, b| far(a).total_cmp(&far(b)))
+                .map(|u| u.id)
+        });
+        k.command(Command::Possess(if k.ridden.is_some() { None } else { mine }));
+        g.tool = Tool::Bare;
+    }
+    if let Some(u) = k.ridden.and_then(|r| k.unit(r)) {
+        let held = |a: Action| f32::from(u8::from(devices.held(settings.bind(a))));
+        let go = Vec2::new(
+            held(Action::Right) - held(Action::Left),
+            held(Action::Down) - held(Action::Up),
+        );
+        let to = (g.cursor - u.pos).normalize_or(u.dir);
+        let strike = mouse.pressed(MouseButton::Left) && !g.away;
+        let dir = if strike { to } else { Vec2::from_angle(-g.yaw).rotate(go).clamp_length_max(1.0) };
+        k.command(Command::Drive { dir, strike });
         g.from = None;
         g.charge = None;
         return;
@@ -372,8 +456,11 @@ fn act(
         match g.tool {
             Tool::Bare => {
                 let mine = g.unit.filter(|u| k.unit(*u).is_some_and(|u| u.side == Side::Keeper));
-                if let Some(u) = mine {
+                if let Some(u) = mine.filter(|_| k.hand.len() < HAND) {
                     k.command(Command::Grab(u));
+                    if keys.pressed(KeyCode::ShiftLeft) {
+                        sweep(k, g.cursor);
+                    }
                 } else if !k.hand.is_empty() {
                     k.command(Command::Drop(g.cursor));
                 } else {
@@ -421,8 +508,22 @@ fn act(
             g.gesture = 1.0;
         }
     }
-    if keys.just_pressed(KeyCode::KeyX) {
+    if tapped(Action::Sell) {
         g.tool = if g.tool == Tool::Sell { Tool::Bare } else { Tool::Sell };
+    }
+}
+
+/// Whoever else is near enough, until the hand is full.
+fn sweep(k: &mut Keep, at: Vec2) {
+    let mut near: Vec<(f32, u32)> = k
+        .minions()
+        .filter(|u| !u.held() && u.alive())
+        .map(|u| (u.pos.distance(at), u.id))
+        .filter(|(d, _)| *d < 3.5)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, id) in near.into_iter().take(HAND - k.hand.len().min(HAND)) {
+        k.command(Command::Grab(id));
     }
 }
 
@@ -434,7 +535,7 @@ fn circle(time: Res<Time>, reign: Res<Reign>, grasp: Res<Grasp>, mut fx: ResMut<
     }
     let k = &reign.keep;
     let (level, part) = grasp.strength(k, spell);
-    let fits = k.reaches(spell, grasp.cursor) && k.mana >= k.def.price(spell, 1);
+    let fits = k.reaches(spell, grasp.cursor) && k.mana >= k.price(spell, 1);
     let c = if fits { spectacle::hue(spell) } else { LinearRgba::rgb(0.5, 0.05, 0.04) };
     let at = place(grasp.cursor, 0.16);
     let wide = |l: u8| Keep::width(spell, l) * TILE;
@@ -492,7 +593,8 @@ fn fx_spin(t: f32, level: u8) -> f32 {
 fn watch(
     time: Res<Time>,
     settings: Res<Settings>,
-    grasp: Res<Grasp>,
+    reign: Res<Reign>,
+    mut grasp: ResMut<Grasp>,
     mut shake: ResMut<Shake>,
     camera: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
 ) {
@@ -501,6 +603,17 @@ fn watch(
     if grasp.charge.is_some_and(|c| c > 1.6) {
         sway += Vec3::new((time.elapsed_secs() * 71.0).sin(), 0.0, (time.elapsed_secs() * 63.0).cos()) * 0.02;
     }
+    // The last step of a charge drinks the light out of the room.
+    let goal = match (grasp.charge, grasp.tool) {
+        (Some(_), Tool::Cast(s)) => match grasp.strength(&reign.keep, s) {
+            (1, _) => 0.0,
+            (2, part) => 0.25 + 0.45 * part,
+            _ => 1.0,
+        },
+        _ => 0.0,
+    };
+    let pace = if goal > grasp.gloom { 5.0 } else { 14.0 };
+    grasp.gloom += (goal - grasp.gloom) * (1.0 - (-pace * time.delta_secs()).exp());
     *at = eye(&grasp);
     at.translation += sway;
     if let Projection::Perspective(p) = &mut *projection {
@@ -529,11 +642,12 @@ fn show(
         Tool::Cast(_) => 0,
         _ => 1,
     };
-    let hidden = grasp.away;
+    let hidden = grasp.away || k.ridden.is_some();
     // The plain arrow is for the panel.
     if pointer.visible != (hidden || options.shots.is_some()) {
         pointer.visible = hidden || options.shots.is_some();
     }
+    let hidden = hidden || grasp.scene > 0.0;
     let solid = k.map.ground(grasp.tile).solid();
     let hover = if solid {
         TALL + 0.35

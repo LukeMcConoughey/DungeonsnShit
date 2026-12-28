@@ -6,13 +6,13 @@ use crate::{
     Screen,
     actors::Workshop,
     art::{Art, Sculpt},
-    fx::{Fx, Particle},
+    fx::{Fx, Particle, Style},
     materials::StoneMaterial,
     settings::{Quality, Settings},
 };
 use bevy::{light::NotShadowCaster, mesh::MeshTag, prelude::*};
 use das_keep::{
-    Event, Ground, Keep, Room, Trap,
+    Doing, Event, Ground, Keep, Kind, Room, Side, Trap, Unit,
     map::{AROUND, Dungeon, SIDES, square},
 };
 use std::{
@@ -27,7 +27,29 @@ struct Lay {
     stale: HashSet<IVec2>,
     water: Handle<Mesh>,
     begun: bool,
+    /// What each tile was when it was last built.
+    was: HashMap<IVec2, (Ground, bool, Option<Trap>)>,
+    /// The middle of every room that is large enough to have one.
+    thrones: HashMap<IVec2, Room>,
 }
+
+/// Walls that step aside for a moment, and how far each has got.
+#[derive(Resource, Default)]
+pub struct Sunk(HashMap<IVec2, f32>);
+
+impl Sunk {
+    pub fn contains(&self, t: IVec2) -> bool {
+        self.0.get(&t).is_some_and(|s| *s > 0.4)
+    }
+}
+
+/// Goes down with the wall it belongs to: its usual height and stretch.
+#[derive(Component)]
+struct Sinks(f32, f32);
+
+/// A door, which opens for whoever lives here.
+#[derive(Component)]
+struct Leaf(IVec2);
 
 /// Anything that burns, and how hard.
 #[derive(Component)]
@@ -56,15 +78,17 @@ struct Teeth(IVec2);
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Lay>()
-        .add_systems(Update, (relay, burn, beat, scurry, bite).chain().run_if(reigning))
+        .init_resource::<Sunk>()
+        .add_systems(Update, (relay, part, burn, beat, scurry, bite, swing).chain().run_if(reigning))
         .add_systems(OnExit(Screen::Keep), clear);
 }
 
-fn clear(mut commands: Commands, mut lay: ResMut<Lay>) {
+fn clear(mut commands: Commands, mut lay: ResMut<Lay>, mut sunk: ResMut<Sunk>) {
     for e in lay.parts.drain().flat_map(|p| p.1) {
         commands.entity(e).despawn();
     }
     *lay = Lay::default();
+    sunk.0.clear();
 }
 
 fn relay(
@@ -94,11 +118,28 @@ fn relay(
     }
     for Happening(e) in events.read() {
         if let Event::Changed(t) = e {
+            let c = reign.keep.map.get(*t);
+            let now = (c.ground, c.marked, c.trap);
             lay.stale.insert(*t);
-            // Whether a neighbour shows its sides depends on this one.
-            lay.stale.extend(AROUND.iter().map(|d| *t + *d));
+            // Whether a neighbour shows its sides depends on this one, but not
+            // on how much gold is lying here.
+            if lay.was.insert(*t, now) != Some(now) {
+                lay.stale.extend(AROUND.iter().map(|d| *t + *d));
+            }
         }
     }
+    if lay.stale.is_empty() {
+        return;
+    }
+    let thrones = thrones(&reign.keep);
+    for (t, r) in &thrones {
+        if lay.thrones.get(t) != Some(r) {
+            lay.stale.insert(*t);
+        }
+    }
+    let gone: Vec<IVec2> = lay.thrones.keys().filter(|t| !thrones.contains_key(t)).copied().collect();
+    lay.stale.extend(gone);
+    lay.thrones = thrones;
     for t in std::mem::take(&mut lay.stale) {
         for e in lay.parts.remove(&t).unwrap_or_default() {
             commands.entity(e).despawn();
@@ -108,6 +149,7 @@ fn relay(
             shop: &mut shop,
             art: &art,
             water: &lay.water,
+            thrones: &lay.thrones,
             quality: settings.quality,
             made: Vec::new(),
         };
@@ -118,11 +160,41 @@ fn relay(
     }
 }
 
+/// The middle of each room, where a tile has the same room all round it.
+fn thrones(k: &Keep) -> HashMap<IVec2, Room> {
+    let mut seen = HashSet::new();
+    let mut out = HashMap::new();
+    for t in Dungeon::tiles() {
+        let Ground::Room(room) = k.map.ground(t) else { continue };
+        if !seen.insert(t) {
+            continue;
+        }
+        let mut all = vec![t];
+        let mut next = 0;
+        while let Some(at) = all.get(next).copied() {
+            next += 1;
+            for d in SIDES {
+                if k.map.ground(at + d) == Ground::Room(room) && seen.insert(at + d) {
+                    all.push(at + d);
+                }
+            }
+        }
+        let middle = all.iter().fold(Vec2::ZERO, |s, t| s + t.as_vec2()) / all.len() as f32;
+        let whole = |t: &&IVec2| AROUND.iter().all(|d| k.map.ground(**t + *d) == Ground::Room(room));
+        let far = |t: &IVec2| t.as_vec2().distance_squared(middle);
+        if let Some(t) = all.iter().filter(whole).min_by(|a, b| far(a).total_cmp(&far(b))) {
+            out.insert(*t, room);
+        }
+    }
+    out
+}
+
 struct Builder<'a, 'w, 's, 'x> {
     commands: &'a mut Commands<'w, 's>,
     shop: &'a mut Workshop<'x>,
     art: &'a Art,
     water: &'a Handle<Mesh>,
+    thrones: &'a HashMap<IVec2, Room>,
     quality: Quality,
     made: Vec<Entity>,
 }
@@ -200,14 +272,26 @@ impl Builder<'_, '_, '_, '_> {
                     _ => pick(t, 1, &["brick_a", "brick_b", "brick_b", "brick_c", "brick_c"]),
                 };
                 let library = &self.shop.library;
-                let material = if cell.marked { library.marked.clone() } else { library.yard.clone() };
+                let home = cell.ground == Ground::Wall || AROUND.iter().any(|d| k.map.ground(t + *d).yours());
+                let material = if cell.marked {
+                    library.marked.clone()
+                } else if home || cell.ground == Ground::Gold {
+                    library.yard.clone()
+                } else {
+                    library.wild.clone()
+                };
                 self.slab(name, Transform::from_translation(at).with_rotation(turn), &material);
                 if cell.ground == Ground::Wall {
                     self.torches(k, t);
                 }
+                for e in &self.made {
+                    self.commands.entity(*e).insert(Sinks(0.0, 0.0));
+                }
             }
             Ground::Path => {
-                self.set(pick(t, 1, &["dug_a", "dug_b"]), at, turn, 1.0);
+                let wild = self.shop.library.wild.clone();
+                let at = Transform::from_translation(at).with_rotation(turn);
+                self.slab(pick(t, 1, &["dug_a", "dug_b"]), at, &wild);
             }
             Ground::Floor => {
                 self.set(pick(t, 1, &["claimed_a", "claimed_b"]), at, turn, 1.0);
@@ -238,7 +322,7 @@ impl Builder<'_, '_, '_, '_> {
                     let e = self.thing("great_heart", Transform::from_translation(at + Vec3::Y * 1.55));
                     self.commands.entity(e).insert(Beating);
                     let e =
-                        self.light(at + Vec3::Y * 3.6, Color::srgb(1.0, 0.20, 0.10), 330_000.0, 14.0, 0.0);
+                        self.light(at + Vec3::Y * 3.6, Color::srgb(1.0, 0.20, 0.10), 210_000.0, 14.0, 0.0);
                     self.commands.entity(e).insert(Beating);
                 }
             }
@@ -268,6 +352,14 @@ impl Builder<'_, '_, '_, '_> {
                 Trap::Vent => {
                     self.set("vent", at, turn, 1.0);
                     self.light(at + Vec3::Y * 0.8, Color::srgb(1.0, 0.42, 0.10), 60_000.0, 5.0, 2.0);
+                }
+                Trap::Door => {
+                    let turn = if k.map.ground(t + IVec2::X).solid() { 0.0 } else { FRAC_PI_2 };
+                    let e = self.thing(
+                        "keep_door",
+                        Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)),
+                    );
+                    self.commands.entity(e).insert(Leaf(t));
                 }
                 Trap::Boulder => {
                     self.set("boulder", at + Vec3::Y * 0.72, turn, 1.0);
@@ -313,6 +405,40 @@ impl Builder<'_, '_, '_, '_> {
             Room::Guard => "floor_guard",
         };
         self.set(floor, at, if room == Room::Library { Quat::IDENTITY } else { turn }, 1.0);
+        // Every room has a light of its own, so one can tell them apart from the other end.
+        let middle = self.thrones.get(&t) == Some(&room);
+        if middle || (t.x.rem_euclid(3) == 1 && t.y.rem_euclid(3) == 1) {
+            let (color, power) = match room {
+                Room::Hoard => (Color::srgb(1.0, 0.74, 0.26), 120_000.0),
+                Room::Lair => (Color::srgb(1.0, 0.52, 0.26), 60_000.0),
+                Room::Larder => (Color::srgb(0.80, 0.92, 0.30), 80_000.0),
+                Room::Training => (Color::srgb(1.0, 0.58, 0.24), 110_000.0),
+                Room::Library => (Color::srgb(0.56, 0.36, 1.0), 200_000.0),
+                Room::Graveyard => (Color::srgb(0.28, 1.0, 0.46), 130_000.0),
+                Room::Torture => (Color::srgb(1.0, 0.10, 0.06), 190_000.0),
+                Room::Guard => (Color::srgb(1.0, 0.36, 0.12), 120_000.0),
+            };
+            let (high, more) = if middle { (3.0, 1.7) } else { (2.3, 1.0) };
+            self.light(at + Vec3::Y * high, color, power * more, 9.0, 0.7);
+        }
+        if middle {
+            let name = match room {
+                Room::Hoard => "great_idol",
+                Room::Lair => "great_den",
+                Room::Larder => "great_cauldron",
+                Room::Training => "great_gauntlet",
+                Room::Library => "great_orrery",
+                Room::Graveyard => "great_effigy",
+                Room::Torture => "great_maiden",
+                Room::Guard => "great_drum",
+            };
+            self.set(name, at, Quat::from_rotation_y(vary(t, 7) * 0.6 - 0.3), 1.15);
+            if room == Room::Larder && k.map.get(t).work >= 1.0 {
+                let e = self.thing("rat", Transform::from_translation(at).with_scale(Vec3::splat(1.25)));
+                self.commands.entity(e).insert(Scurry { home: at + Vec3::Z, seed: vary(t, 11) * 40.0 });
+            }
+            return;
+        }
         let corner = (t.x + t.y * 2).rem_euclid(5);
         match room {
             Room::Hoard => {
@@ -352,16 +478,12 @@ impl Builder<'_, '_, '_, '_> {
                 }
                 if corner == 3 {
                     self.set("candelabrum", at + Vec3::new(-0.6, 0.0, 0.5), spin, 1.1);
-                    self.light(at + Vec3::Y * 1.9, Color::srgb(1.0, 0.72, 0.38), 60_000.0, 6.0, 7.0);
                 }
             }
             Room::Graveyard => {
                 let stone = pick(t, 5, &["headstone", "headstone", "grave_cross", "tomb_open"]);
                 let look = Quat::from_rotation_y(vary(t, 7) * 0.5 - 0.25);
                 self.set(stone, at - Vec3::Z * 0.55, look, 1.15);
-                if corner == 2 {
-                    self.light(at + Vec3::Y * 0.9, Color::srgb(0.42, 0.95, 0.45), 45_000.0, 6.0, 0.8);
-                }
             }
             Room::Torture => {
                 let tool = pick(t, 5, &["rack", "stocks", "gibbet", "rack"]);
@@ -369,20 +491,12 @@ impl Builder<'_, '_, '_, '_> {
                 if corner == 1 {
                     self.set("brazier", at + Vec3::new(0.7, 0.0, 0.7), spin, 1.0);
                     self.flame(at + Vec3::new(0.7, 0.95, 0.7), 0.8);
-                    self.light(
-                        at + Vec3::new(0.7, 1.6, 0.7),
-                        Color::srgb(1.0, 0.30, 0.10),
-                        90_000.0,
-                        7.0,
-                        8.0,
-                    );
                 }
             }
             Room::Guard => {
                 if corner == 0 || !AROUND.iter().any(|d| same(*d)) {
                     self.set("brazier", at, spin, 1.3);
                     self.flame(at + Vec3::Y * 1.2, 1.2);
-                    self.light(at + Vec3::Y * 2.0, Color::srgb(1.0, 0.50, 0.18), 160_000.0, 10.0, 8.0);
                 } else if corner == 3 {
                     self.set("crates", at + Vec3::new(-0.4, 0.0, -0.4), turn, 1.0);
                 }
@@ -391,6 +505,68 @@ impl Builder<'_, '_, '_, '_> {
         if self.quality != Quality::Low && !same(IVec2::Y) && vary(t, 13) > 0.6 {
             self.set("web", at + Vec3::new(-0.55, 0.0, -0.55), Quat::IDENTITY, 1.0);
         }
+    }
+}
+
+/// Walls between the camera and a fight go down until it is over.
+fn part(
+    time: Res<Time<Real>>,
+    reign: Res<Reign>,
+    grasp: Res<Grasp>,
+    lay: Res<Lay>,
+    mut sunk: ResMut<Sunk>,
+    mut parts: Query<(&mut Transform, &mut Sinks)>,
+) {
+    /// How much of a wall stays, so that one still sees where it is.
+    const LEFT: f32 = 0.17;
+    let k = &reign.keep;
+    let back = grasp.back();
+    let side = back.perp();
+    let fight = |u: &&Unit| {
+        u.side == Side::Heroes
+            || k.ridden == Some(u.id)
+            || (u.kind != Kind::Imp && matches!(u.doing, Doing::Swing { .. } | Doing::Rest { .. }))
+    };
+    let mut down = HashSet::new();
+    for u in k.units.iter().filter(fight).filter(|u| u.pos.distance(grasp.focus) < 17.0) {
+        let far = if k.ridden == Some(u.id) { 5 } else { 2 };
+        for i in 1..=far {
+            for s in [-0.45, 0.0, 0.45] {
+                let t = (u.pos + back * i as f32 * 0.75 + side * s).floor().as_ivec2();
+                if k.map.ground(t).solid() && k.map.ground(t) != Ground::Heart {
+                    down.insert(t);
+                }
+            }
+        }
+    }
+    for t in &down {
+        sunk.0.entry(*t).or_insert(0.0);
+    }
+    let dt = time.delta_secs().min(0.05);
+    sunk.0.retain(|t, s| {
+        let goal = f32::from(u8::from(down.contains(t)));
+        // Down in a hurry, up when it is sure.
+        *s += (goal - *s) * (1.0 - (-dt * if goal > 0.5 { 9.0 } else { 2.2 }).exp());
+        let left = 1.0 - *s * (1.0 - LEFT);
+        for e in lay.parts.get(t).into_iter().flatten() {
+            let Ok((mut at, mut usual)) = parts.get_mut(*e) else { continue };
+            if usual.1 == 0.0 {
+                *usual = Sinks(at.translation.y, at.scale.y);
+            }
+            at.translation.y = usual.0 * left;
+            at.scale.y = usual.1 * left;
+        }
+        goal > 0.5 || *s > 0.004
+    });
+}
+
+/// Doors go up for whoever lives here, and come down behind them.
+fn swing(time: Res<Time>, reign: Res<Reign>, mut leaves: Query<(&Leaf, &mut Transform)>) {
+    for (l, mut at) in &mut leaves {
+        let near = |u: &Unit| u.side == Side::Keeper && u.pos.distance(l.0.as_vec2() + 0.5) < 0.95;
+        let goal = if reign.keep.units.iter().any(near) { 1.75 } else { 0.0 };
+        let pace = if goal > 0.0 { 9.0 } else { 5.0 };
+        at.translation.y += (goal - at.translation.y) * (1.0 - (-pace * time.delta_secs()).exp());
     }
 }
 
@@ -456,6 +632,9 @@ fn burn(
             ..Particle::new(centre(*g, 1.0) + off, LinearRgba::new(0.7, 1.1, 1.6, 0.6), 0.06, 1.8)
         });
     }
+    fx.light.brush(Style::Well, 0.0);
+    fx.light.patch(centre(map.portal, 0.36), 1.97, 0.0, LinearRgba::new(0.95, 0.30, 2.1, 1.0));
+    fx.light.brush(Style::Flat, 0.0);
     let ring = fx.random_in_disc(1.7);
     fx.glow(Particle {
         velocity: Vec3::Y * 1.3,
@@ -473,7 +652,7 @@ fn beat(
     mut phase: Local<f32>,
 ) {
     let k = &reign.keep;
-    let share = (k.heart / k.def.heart_health).clamp(0.0, 1.0);
+    let share = (k.heart / k.heart_full).clamp(0.0, 1.0);
     let rate = if k.alarm > 0.0 { 2.1 } else { 0.85 + (1.0 - share) * 0.7 };
     *phase = (*phase + time.delta_secs() * rate).fract();
     // Two thumps close together, then rest.

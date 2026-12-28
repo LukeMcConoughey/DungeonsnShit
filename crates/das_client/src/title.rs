@@ -1,8 +1,9 @@
-//! The scene behind the title: the heroes waiting in a crypt.
+//! The scenes behind the title: a dungeon with a heart in it, and, some way
+//! behind that, the heroes waiting in a crypt.
 
 use crate::{
     Screen,
-    actors::{Actor, Stage, Workshop, pose_recruit, spawn_recruit},
+    actors::{Actor, Stage, Workshop, pose_recruit, spawn_kept, spawn_recruit},
     fx::{Fx, Particle},
     level,
     markers::Cue,
@@ -32,7 +33,7 @@ pub fn plugin(app: &mut App) {
         // Not on entering the state: the first entry comes before start-up systems.
         .add_systems(
             Update,
-            (set_table.run_if(not(any_with_component::<Table>)), pose_table)
+            (set_table.run_if(not(any_with_component::<Table>)), set_hearth.run_if(not(any_with_component::<Hearth>)), pose_table, warm)
                 .chain()
                 .run_if(in_state(Screen::Menu)),
         )
@@ -184,7 +185,145 @@ fn pose_table(
     }
 }
 
-fn clear_table(mut commands: Commands, table: Query<Entity, With<Table>>) {
+/// Belongs to the dungeon behind the title.
+#[derive(Component)]
+struct Hearth;
+
+#[derive(Component)]
+struct Throb;
+
+/// Who stands round it: where, and which way.
+#[derive(Component, Clone, Copy)]
+struct Courtier(Vec2, Vec2);
+
+/// How far behind the crypt it is.
+pub const HEARTH: Vec3 = Vec3::new(0.0, 0.0, 60.0);
+
+fn set_hearth(mut commands: Commands, content: Res<Content>, mut stage: ResMut<Stage>, mut shop: Workshop) {
+    use das_keep::Kind;
+    let turn = |a: f32| Quat::from_rotation_y(a);
+    let mut slab = |name: &'static str, at: Vec3, spin: f32, size: Vec3| {
+        let mesh = shop.library.slab(&mut shop.meshes, name);
+        commands.spawn((
+            Hearth,
+            Mesh3d(mesh),
+            MeshMaterial3d(shop.library.yard.clone()),
+            Transform::from_translation(HEARTH + at).with_rotation(turn(spin)).with_scale(size),
+        ));
+    };
+    let quarter = std::f32::consts::FRAC_PI_2;
+    for z in -3i32..5 {
+        for x in -7i32..8 {
+            let n = (x * 7 + z * 13).rem_euclid(5);
+            let at = Vec3::new(x as f32 * 2.0, 0.0, z as f32 * 2.0);
+            if z == -3 || z == -2 && x.abs() > 4 {
+                let name = ["brick_a", "brick_b", "brick_c", "brick_b", "brick_c"][n as usize];
+                for y in 0..3 {
+                    slab(name, at + Vec3::Y * y as f32 * 2.1, n as f32 * quarter, Vec3::ONE);
+                }
+            } else {
+                let name = if n < 2 { "claimed_a" } else { "claimed_b" };
+                slab(name, at, n as f32 * quarter, Vec3::ONE);
+            }
+        }
+    }
+    for (name, x, z, spin, size) in [
+        ("plinth", 0.0, 0.0, 0.0, 1.0),
+        ("great_idol", 5.6, -1.4, -0.5, 1.15),
+        ("great_effigy", -5.4, -2.0, 0.35, 1.15),
+        ("hoard_large", 7.7, 0.6, 1.0, 1.0),
+        ("hoard_small", 4.0, 0.4, 2.0, 1.1),
+        ("brazier", -2.9, -2.6, 0.0, 1.3),
+        ("brazier", 2.9, -2.6, 0.0, 1.3),
+        ("great_orrery", -8.0, 0.4, 0.2, 1.0),
+    ] {
+        slab(name, Vec3::new(x, 0.0, z), spin, Vec3::splat(size));
+    }
+    let mesh = shop.library.prop(&mut shop.meshes, "great_heart");
+    commands.spawn((
+        Hearth,
+        Throb,
+        Mesh3d(mesh),
+        MeshMaterial3d(shop.library.thing.clone()),
+        bevy::mesh::MeshTag::default(),
+        Transform::from_translation(HEARTH + Vec3::Y * 1.55),
+    ));
+    for x in [-2.9, 2.9] {
+        commands.spawn((Hearth, Fire(1.5), Transform::from_translation(HEARTH + Vec3::new(x, 1.25, -2.6))));
+    }
+    for (at, color, power, range, shadows) in [
+        (Vec3::new(0.0, 3.4, 2.4), Color::srgb(1.0, 0.16, 0.08), 420_000.0, 15.0, true),
+        (Vec3::new(-2.9, 2.5, -1.9), Color::srgb(1.0, 0.46, 0.16), 210_000.0, 11.0, false),
+        (Vec3::new(2.9, 2.5, -1.9), Color::srgb(1.0, 0.46, 0.16), 210_000.0, 11.0, false),
+        (Vec3::new(-7.4, 3.0, 2.0), Color::srgb(0.46, 0.30, 1.0), 420_000.0, 13.0, false),
+        (Vec3::new(6.4, 3.4, 3.0), Color::srgb(1.0, 0.72, 0.30), 260_000.0, 12.0, false),
+        (Vec3::new(-1.5, 2.4, 6.4), Color::srgb(0.44, 0.60, 1.0), 200_000.0, 11.0, false),
+    ] {
+        let mut e = commands.spawn((
+            Hearth,
+            PointLight { color, intensity: power, range, shadow_maps_enabled: shadows, ..default() },
+            Transform::from_translation(HEARTH + at),
+        ));
+        if shadows {
+            e.insert(Throb);
+        }
+    }
+    for (kind, x, z) in [
+        (Kind::Knight, 2.7, 2.2),
+        (Kind::Necromancer, -3.2, 1.6),
+        (Kind::Bloater, 5.0, 2.9),
+        (Kind::Skeleton, 3.9, -0.6),
+        (Kind::Ghoul, 7.0, 1.0),
+        (Kind::Imp, 1.4, 3.5),
+        (Kind::Imp, -1.7, 3.2),
+    ] {
+        let pos = HEARTH.xz() + Vec2::new(x, z);
+        let c = Courtier(pos, Vec2::new(-x * 0.32, 1.0).normalize());
+        let e = spawn_kept(&mut commands, &mut stage, &mut shop, &content, kind, false, 0, &court(&c));
+        commands.entity(e).insert((Hearth, c));
+    }
+}
+
+fn court(c: &Courtier) -> Cue {
+    let mut cue = recruit_cue(0, false);
+    cue.snap.id = (c.0.x * 31.0) as i32 as u32;
+    cue.snap.kind = EntityKind::Monster(0);
+    (cue.pos, cue.dir) = (c.0, c.1);
+    cue
+}
+
+/// The heart beats, and those who live by it shift from one foot to the other.
+fn warm(
+    time: Res<Time>,
+    shop: Workshop,
+    mut fx: ResMut<Fx>,
+    mut court_: Query<(&Courtier, &mut Actor, &mut Transform), Without<Throb>>,
+    mut joints: Query<&mut Transform, (Without<Actor>, Without<Throb>)>,
+    mut hearts: Query<(&mut Transform, Option<&mut PointLight>), With<Throb>>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    for (c, mut actor, mut root) in &mut court_ {
+        pose_recruit(&mut actor, &mut root, &shop.library, &mut joints, &court(c), dt);
+    }
+    let phase = (time.elapsed_secs() * 0.8).fract();
+    let thump = |at: f32| (-((phase - at) * 13.0).powi(2)).exp();
+    let squeeze = thump(0.18) + thump(0.42) * 0.65;
+    for (mut t, light) in &mut hearts {
+        if let Some(mut l) = light {
+            l.intensity = 240_000.0 + squeeze * 420_000.0;
+        } else {
+            t.scale = Vec3::new(1.0 + squeeze * 0.09, 1.0 - squeeze * 0.05, 1.0 + squeeze * 0.09);
+        }
+    }
+    if fx.chance(dt * 14.0) {
+        let off = fx.random_in_disc(7.0);
+        let c = LinearRgba::new(3.0, 0.9, 0.2, 0.8);
+        let at = HEARTH + off + Vec3::Y * 0.4;
+        fx.glow(Particle { velocity: Vec3::Y * 0.8, drag: 0.2, ..Particle::new(at, c, 0.03, 4.0) });
+    }
+}
+
+fn clear_table(mut commands: Commands, table: Query<Entity, Or<(With<Table>, With<Hearth>)>>) {
     for e in &table {
         commands.entity(e).despawn();
     }

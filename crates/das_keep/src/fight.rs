@@ -4,7 +4,7 @@ use crate::{
     DT,
     def::{Kind, Room, Special, Temper},
     map::{Ground, middle, tile},
-    world::{Body, Doing, Event, Field, Goal, Keep, Mark, Missile, Plan, Sentence, Shot, Side, Unit, vigour},
+    world::{Blaze, Body, Doing, Event, Field, Goal, Keep, Mark, Missile, Plan, Sentence, Shot, Side, Unit, vigour},
 };
 use glam::Vec2;
 
@@ -277,6 +277,7 @@ impl Keep {
         }
         if special == Some(Special::Burst) {
             self.fields.push(Field {
+                sort: Blaze::Gas,
                 pos: u.pos,
                 radius: 1.9,
                 left: 2.5,

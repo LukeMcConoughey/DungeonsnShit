@@ -29,7 +29,7 @@ fn main() {
                 k.income(),
                 k.heart,
                 k.wave,
-                k.learned
+                k.known.len()
             );
         }
     }

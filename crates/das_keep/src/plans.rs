@@ -4,7 +4,7 @@ use crate::{
     DT,
     def::{Kind, Manner, Room, Trap},
     map::{Ground, middle, square, tile},
-    world::{Doing, Event, Field, Goal, Keep, Mark, Missile, Outcome, Plan, Side, Standard, Unit},
+    world::{Blaze, Doing, Event, Field, Goal, Keep, Mark, Missile, Outcome, Plan, Side, Standard, Unit},
 };
 use glam::{IVec2, Vec2};
 
@@ -159,6 +159,7 @@ impl Keep {
     /// Fire that is not on your side.
     fn light(&mut self, pos: Vec2, radius: f32, seconds: f32, damage: f32) {
         self.fields.push(Field {
+            sort: Blaze::Arson,
             pos,
             radius,
             left: seconds,
@@ -439,6 +440,9 @@ impl Keep {
             return;
         }
         let (dir, strike) = self.reins;
+        if strike && dir.length_squared() > 0.01 {
+            self.units[i].dir = dir.normalize();
+        }
         let u = &self.units[i];
         let def = self.def.creature(u.kind);
         if strike {

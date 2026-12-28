@@ -220,9 +220,22 @@ pub struct Shot {
     pub(crate) burst: f32,
 }
 
+/// What is wrong with a patch of ground.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Blaze {
+    /// A mouth, and how far it was charged.
+    Hell(u8),
+    Vent,
+    /// What was inside a Bloater.
+    Gas,
+    /// Lit by somebody with principles.
+    Arson,
+}
+
 /// Burning ground.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Field {
+    pub sort: Blaze,
     pub pos: Vec2,
     pub radius: f32,
     pub left: f32,
@@ -1128,8 +1141,12 @@ impl Keep {
                     let strolling = |u: &Unit| u.doing == Doing::Walk || u.kind == Kind::Imp;
                     // Friends squeeze past each other in a corridor.
                     let room = girth(a.kind) + girth(b.kind);
-                    let room =
-                        if a.side == b.side && (strolling(a) || strolling(b)) { room * 0.55 } else { room };
+                    // An army marches in open order; everyone else has a corridor to share.
+                    let room = match a.side == b.side && (strolling(a) || strolling(b)) {
+                        true if a.side == Side::Heroes => room * 0.85,
+                        true => room * 0.55,
+                        false => room,
+                    };
                     let short = room - gap.length();
                     if short <= 0.0 {
                         continue;

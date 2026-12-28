@@ -21,6 +21,8 @@ pub struct Library {
     /// The Keeper's ground: drier, cleaner and brighter. And the same, marked.
     pub yard: Handle<StoneMaterial>,
     pub marked: Handle<StoneMaterial>,
+    /// Ground nobody has claimed: cold, and hardly there.
+    pub wild: Handle<StoneMaterial>,
     slabs: HashMap<&'static str, Handle<Mesh>>,
     /// For furniture that moves, breaks or burns.
     pub thing: Handle<FigureMaterial>,
@@ -49,18 +51,19 @@ fn unpack(
         Err(e) => panic!("{e}"),
     };
     let detail = images.add(materials::detail_textures(512));
-    let mut weathered = |moss: LinearRgba, look: Vec4, tint: Vec4| {
+    let mut weathered = |moss: LinearRgba, look: Vec4, tint: Vec4, cast: Vec4| {
         stones.add(StoneMaterial {
             base: StandardMaterial::default(),
-            extension: Stone { look: StoneLook { moss, look, tint }, detail: detail.clone() },
+            extension: Stone { look: StoneLook { moss, look, tint, cast }, detail: detail.clone() },
         })
     };
     let stone =
-        weathered(LinearRgba::new(0.040, 0.052, 0.022, 0.38), Vec4::new(1.0, 0.18, 2.6, 5.0), Vec4::ZERO);
+        weathered(LinearRgba::new(0.040, 0.052, 0.022, 0.38), Vec4::new(1.0, 0.18, 2.6, 5.0), Vec4::ZERO, Vec4::ONE);
     let dry = Vec4::new(1.0, -1.4, 3.5, 4.0);
     let bare = LinearRgba::new(0.05, 0.06, 0.02, 0.22);
-    let yard = weathered(bare, dry, Vec4::ZERO);
-    let marked = weathered(bare, dry, Vec4::new(0.16, 0.42, 0.95, 0.55));
+    let yard = weathered(bare, dry, Vec4::ZERO, Vec4::new(0.84, 0.78, 0.74, 0.55));
+    let wild = weathered(bare, dry, Vec4::ZERO, Vec4::new(0.40, 0.46, 0.56, 0.62));
+    let marked = weathered(bare, dry, Vec4::new(0.16, 0.42, 0.95, 0.55), Vec4::new(1.0, 1.0, 1.0, 0.8));
     let bound: Vec<Mat4> = pack.joints.iter().map(das_art::Joint::inverse_bind).collect();
     let hand = |n: &str| pack.joint(n).unwrap_or_default();
     commands.insert_resource(Library {
@@ -69,6 +72,7 @@ fn unpack(
         stone,
         yard,
         marked,
+        wild,
         slabs: HashMap::new(),
         thing: figures.add(figure_material(&detail, LinearRgba::new(0.35, 0.45, 0.55, 0.10), 2.4)),
         detail,

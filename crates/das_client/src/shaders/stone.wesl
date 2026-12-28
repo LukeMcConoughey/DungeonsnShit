@@ -7,6 +7,7 @@
 // and dryness.
 
 import super::matter::{grain, metal, EMBER, EARTH};
+import super::noise::noise3;
 import bevy_pbr::{
     render::{
         forward_io::{VertexOutput, FragmentOutput},
@@ -22,6 +23,8 @@ struct Stone {
     look: vec4<f32>,
     // Light it gives off by itself: rgb, and how much.
     tint: vec4<f32>,
+    // What the paint is multiplied by, and how much of that is left on top of walls.
+    shade: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> stone: Stone;
@@ -89,6 +92,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.N = normalize(pbr.N + vec3(r.x, 0.0, r.y) * 0.008);
     }
 
+    // The tops of walls are nobody's business, and take the eye off what is.
+    let cap = smoothstep(1.75, 2.05, p.y) * smoothstep(0.35, 0.85, n.y);
+    color *= stone.shade.rgb * mix(1.0, stone.shade.a * (0.7 + 0.6 * far.slow), cap);
+
     // Rock below the floor and the feet of sunk walls go down into the dark.
     let deep = select(stone.look.z, 6.0, kind == EARTH);
     let sunk = smoothstep(-deep, 0.0, p.y);
@@ -97,7 +104,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var glow = vec3(0.0);
     if kind == EMBER {
         let breath = 0.8 + 0.2 * sin(globals.time * 6.0 + p.x * 11.0 + p.z * 7.0);
-        glow = in.color.rgb * stone.look.w * breath;
+        // Coals, not paint: hot seams, dull skin, and it thins towards the edge.
+        let coal = noise3(p * 3.1 + vec3(0.0, globals.time * 0.12, 0.0)) * 0.6 + noise3(p * 9.0) * 0.4;
+        let facing = saturate(dot(pbr.N, pbr.V));
+        let heat = mix(0.16, 1.55, smoothstep(0.34, 0.72, coal)) * mix(0.45, 1.1, facing);
+        glow = in.color.rgb * stone.look.w * breath * heat;
         color = vec3(0.0);
     }
     // Marked by the Keeper. Beats slowly, and sits in the high parts.

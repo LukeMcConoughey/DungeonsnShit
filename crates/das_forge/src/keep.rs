@@ -844,12 +844,12 @@ fn great_heart() -> Model {
         }),
         0.01,
     );
-    let flesh = Paint { base: [0.56, 0.070, 0.055], alt: [0.38, 0.035, 0.040], ..GORE }
-        .edge([0.85, 0.24, 0.17], 0.6)
+    let flesh = Paint { base: [0.36, 0.045, 0.040], alt: [0.20, 0.022, 0.030], ..GORE }
+        .edge([0.70, 0.27, 0.20], 0.55)
         .deep([0.10, 0.004, 0.008]);
     Model::prop("great_heart")
         .with(muscle, flesh, 0.035, 4200)
-        .with(tubes, Paint { base: [0.45, 0.13, 0.12], alt: [0.30, 0.07, 0.085], ..flesh }, 0.030, 2600)
+        .with(tubes, Paint { base: [0.38, 0.13, 0.12], alt: [0.22, 0.06, 0.085], ..flesh }, 0.030, 2600)
         .with(veins, ember([0.95, 0.10, 0.03]), 0.020, 1400)
 }
 
@@ -891,7 +891,7 @@ fn plinth() -> Model {
         }),
         0.0,
     );
-    let red = Paint { base: [0.62, 0.030, 0.020], alt: [0.45, 0.016, 0.014], rough: 0.12, ..GORE };
+    let red = Paint { base: [0.20, 0.010, 0.008], alt: [0.11, 0.005, 0.006], rough: 0.50, ..GORE };
     Model::prop("plinth")
         .with(steps, CAP, 0.055, 4200)
         .with(ribs_, Paint { base: [0.34, 0.30, 0.29], alt: [0.24, 0.21, 0.21], ..STEEL }, 0.040, 2600)
@@ -926,13 +926,6 @@ fn portal() -> Model {
         0.0,
     )
     .worn(0.03, |p| ((p.y * 16.0).sin() * 0.5 + 0.5) * 0.022);
-    let swirl = Form::new(v(-2.0, -0.35, -2.0), v(2.0, 0.2, 2.0), |p| {
-        let q = Vec2::new(p.x, p.z);
-        let r = q.length();
-        let arm = (q.y.atan2(q.x) * 3.0 + r * 4.2).sin();
-        let top = -0.30 + r * 0.14 + arm * 0.05;
-        (p.y - top).max(r - 1.99).max(-0.35 - p.y).max(0.12 - arm - 0.5) * 0.5
-    });
     let dark = Form::new(v(-2.0, -0.4, -2.0), v(2.0, 0.05, 2.0), |p| {
         let r = Vec2::new(p.x, p.z).length();
         (p.y + 0.33 - r * 0.14).max(r - 2.0).max(-0.39 - p.y) * 0.7
@@ -940,8 +933,7 @@ fn portal() -> Model {
     Model::prop("portal")
         .with(ring, CRAG, 0.050, 2600)
         .with(horns, BONE, 0.035, 1500)
-        .with(dark, ember([0.10, 0.015, 0.20]), 0.07, 300)
-        .with(swirl, ember([0.42, 0.13, 0.95]), 0.035, 1500)
+        .with(dark, ember([0.020, 0.003, 0.045]), 0.07, 300)
 }
 
 /// Where the heroes come from: a rope, a hole and daylight.

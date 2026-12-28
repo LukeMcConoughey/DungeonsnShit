@@ -7,7 +7,14 @@ use crate::{
     Screen,
     art::Art,
     icons::Emblems,
-    keeper::{Enthrone, Reign, hand::Tool, panel::Tab},
+    icons::picture,
+    keeper::{
+        Enthrone, Reign, Rules,
+        campaign::Campaign,
+        hand::{Grasp, Tool},
+        panel::{Tab, boon_still},
+    },
+    library::Library,
     options::{self, Options},
     palette,
     session::{Content, GameEvent, Leave, Session, Start},
@@ -26,8 +33,9 @@ use bevy::{
     },
     picking::hover::Hovered,
     prelude::*,
+    text::LineHeight,
 };
-use das_keep::Kind;
+use das_keep::{KeepDef, Kind, Sentence, What};
 use das_rules::{
     ContentDb,
     content::{ArchetypeDef, RITE},
@@ -42,6 +50,10 @@ pub enum Panel {
     #[default]
     None,
     Title,
+    /// Which land to dig under.
+    Lands,
+    /// Who to be, for those who would rather come in from above.
+    Raid,
     Pause,
     Settings,
     Keys,
@@ -59,8 +71,27 @@ pub enum Panel {
 pub enum Act {
     Class(u16),
     Difficulty(u8),
-    /// Start being the Keeper.
-    Keeper,
+    /// Look at one of the lands, or dig under it.
+    Land(usize),
+    Begin(usize),
+    /// The same land once more.
+    Again,
+    /// The dungeon that was left.
+    Resume,
+    /// What the Library works on.
+    Study(What),
+    /// Do not wait for the next attack.
+    Hasten,
+    /// Stop time, or let it go on.
+    Halt,
+    Speed(u8),
+    Judge(u32, Sentence),
+    /// Look at a tile.
+    Look(Option<IVec2>),
+    /// Look at whatever is worst.
+    Alarm,
+    /// No more of this hint.
+    Hush,
     /// Open one of the Keeper's sets of cards.
     Tab(Tab),
     /// Take up one of the Keeper's tools, or put it down.
@@ -85,6 +116,14 @@ pub enum Act {
     Numbers,
     ClickToMove,
     Vsync,
+    Window,
+    FrameCap,
+    Shadows,
+    Occlusion,
+    Bloom,
+    Confine,
+    Effects,
+    Hints,
     Telemetry,
     ReplayTutorial,
     Rebind(Action),
@@ -124,6 +163,8 @@ struct Shows(Item);
 pub fn plugin(app: &mut App) {
     app.init_resource::<Panel>()
         .init_resource::<Menu>()
+        .init_resource::<Views>()
+        .add_systems(PostStartup, hang)
         .add_systems(OnEnter(Screen::Menu), |mut p: ResMut<Panel>| *p = Panel::Title)
         .add_systems(OnEnter(Screen::Game), |mut p: ResMut<Panel>| *p = Panel::None)
         .add_systems(OnEnter(Screen::Keep), |mut p: ResMut<Panel>| *p = Panel::None)
@@ -156,6 +197,8 @@ fn open_from_options(
         Some("settings") => Panel::Settings,
         Some("keys") => Panel::Keys,
         Some("pause") => Panel::Pause,
+        Some("lands") => Panel::Lands,
+        Some("raid") => Panel::Raid,
         _ => return,
     };
     if ready {
@@ -170,6 +213,7 @@ fn keys(
     screen: Res<State<Screen>>,
     mut settings: ResMut<Settings>,
     session: Option<ResMut<Session>>,
+    mut grasp: ResMut<Grasp>,
     mut menu: ResMut<Menu>,
     mut panel: ResMut<Panel>,
     shown: Query<(&Hovered, &Shows)>,
@@ -201,6 +245,11 @@ fn keys(
     if *screen.get() == Screen::Keep {
         if escape {
             *panel = match *panel {
+                // It puts down first what is in the hand.
+                Panel::None if grasp.tool != Tool::Bare || grasp.scene > 0.0 => {
+                    grasp.tool = Tool::Bare;
+                    Panel::None
+                }
                 Panel::None => Panel::Pause,
                 Panel::Settings | Panel::Keys => menu.from,
                 Panel::Reckoning => Panel::Reckoning,
@@ -321,6 +370,9 @@ fn notch(v: f32, low: f32, top: f32, back: bool) -> f32 {
     }
 }
 
+/// Frames a second that one can settle for.
+const CAPS: [u32; 6] = [0, 30, 60, 120, 144, 240];
+
 fn act(
     mut pressed: MessageReader<Pressed>,
     mut menu: ResMut<Menu>,
@@ -328,6 +380,7 @@ fn act(
     mut settings: ResMut<Settings>,
     mut start: MessageWriter<Start>,
     mut enthrone: MessageWriter<Enthrone>,
+    mut campaign: ResMut<Campaign>,
     mut leave: MessageWriter<Leave>,
     mut exit: MessageWriter<AppExit>,
     mut diary: ResMut<Diary>,
@@ -337,7 +390,7 @@ fn act(
         menu.dirty = true;
         let back = alternate;
         // Clicking anywhere else accepts what was typed.
-        if *panel == Panel::Title
+        if *panel == Panel::Raid
             && let Some(text) = menu.typing.take()
         {
             settings.last_address = text;
@@ -349,12 +402,30 @@ fn act(
         };
         match act {
             Act::Class(c) => menu.class = c,
-            Act::Keeper => {
+            Act::Land(l) => campaign.chosen = l,
+            Act::Begin(l) => {
                 menu.notice = None;
-                enthrone.write(Enthrone);
+                enthrone.write(Enthrone::Land(l));
+            }
+            Act::Again => {
+                enthrone.write(Enthrone::Again);
+            }
+            Act::Resume => {
+                menu.notice = None;
+                enthrone.write(Enthrone::Resume);
             }
             // The Keeper's panel sees to these.
-            Act::Tab(_) | Act::Tool(_) | Act::Fetch(_) => {}
+            Act::Tab(_)
+            | Act::Tool(_)
+            | Act::Fetch(_)
+            | Act::Study(_)
+            | Act::Hasten
+            | Act::Halt
+            | Act::Speed(_)
+            | Act::Judge(..)
+            | Act::Look(_)
+            | Act::Alarm
+            | Act::Hush => {}
             Act::Difficulty(d) => settings.difficulty = d,
             Act::Solo => {
                 menu.notice = None;
@@ -373,7 +444,7 @@ fn act(
             },
             Act::EditAddress => menu.typing = Some(settings.last_address.clone()),
             Act::Open(p) => {
-                if matches!(*panel, Panel::Title | Panel::Pause) {
+                if matches!(*panel, Panel::Title | Panel::Pause | Panel::Reckoning) {
                     menu.from = *panel;
                 }
                 *panel = p;
@@ -382,6 +453,7 @@ fn act(
                 *panel = match *panel {
                     Panel::Keys => Panel::Settings,
                     Panel::Settings => menu.from,
+                    Panel::Lands | Panel::Raid => Panel::Title,
                     _ => Panel::None,
                 }
             }
@@ -404,6 +476,14 @@ fn act(
             Act::Numbers => settings.damage_numbers ^= true,
             Act::ClickToMove => settings.click_to_move ^= true,
             Act::Vsync => settings.vsync ^= true,
+            Act::Window => settings.borderless ^= true,
+            Act::FrameCap => settings.frame_cap = next(&CAPS, settings.frame_cap, back),
+            Act::Shadows => settings.shadows ^= true,
+            Act::Occlusion => settings.occlusion ^= true,
+            Act::Bloom => settings.bloom ^= true,
+            Act::Confine => settings.confine ^= true,
+            Act::Effects => settings.effects = notch(settings.effects, 0.0, 1.0, back),
+            Act::Hints => settings.hints ^= true,
             Act::Telemetry => settings.telemetry ^= true,
             Act::ReplayTutorial => settings.tutorial_done = false,
             Act::Rebind(a) => menu.rebinding = Some(a),
@@ -488,6 +568,9 @@ fn rebuild(
     session: Option<Res<Session>>,
     reign: Option<Res<Reign>>,
     emblems: Res<Emblems>,
+    campaign: Res<Campaign>,
+    rules: Res<Rules>,
+    views: Res<Views>,
     roots: Query<Entity, With<PanelRoot>>,
     mut shown: Local<Panel>,
 ) {
@@ -503,7 +586,7 @@ fn rebuild(
     if matches!(*panel, Panel::None | Panel::Reckoning) {
         return;
     }
-    let titled = *panel == Panel::Title;
+    let titled = matches!(*panel, Panel::Title | Panel::Lands | Panel::Raid);
     let mut root = commands.spawn((
         PanelRoot,
         Node {
@@ -522,7 +605,9 @@ fn rebuild(
     let art = &*art;
     let sheet = session.as_ref().and_then(|s| s.client.sheet.as_ref());
     root.with_children(|p| match (*panel, sheet) {
-        (Panel::Title, _) => title(p, art, &content, &settings, &menu, &emblems),
+        (Panel::Title, _) => title(p, art, &settings, &menu, &campaign, &rules.0),
+        (Panel::Lands, _) => lands(p, art, &content, &settings, &campaign, &rules.0, &views),
+        (Panel::Raid, _) => raid(p, art, &content, &settings, &menu, &emblems),
         (Panel::Pause, _) => pause_panel(p, art, session.as_deref(), reign.is_some()),
         (Panel::Settings, _) => settings_panel(p, art, &settings),
         (Panel::Keys, _) => keys_panel(p, art, &settings, &menu),
@@ -541,7 +626,211 @@ fn rebuild(
     });
 }
 
+/// Pictures of the lands, their Lords, and what one takes away from them.
+#[derive(Resource, Default)]
+struct Views {
+    lands: Vec<Handle<Image>>,
+    lords: Vec<Handle<Image>>,
+    boons: Vec<Handle<Image>>,
+}
+
+fn hang(mut views: ResMut<Views>, rules: Res<Rules>, library: Res<Library>, mut images: ResMut<Assets<Image>>) {
+    let mut all = |n: usize, f: &dyn Fn(usize) -> String| -> Vec<_> {
+        (0..n).map(|i| images.add(picture(&library.pack, &f(i)))).collect()
+    };
+    views.lands = all(rules.0.lands.len(), &|i| format!("land/{i}"));
+    views.lords = all(rules.0.lands.len(), &|i| format!("lord/{i}"));
+    views.boons = all(rules.0.boons.len(), &|i| boon_still(i).to_owned());
+}
+
 fn title(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    settings: &Settings,
+    menu: &Menu,
+    campaign: &Campaign,
+    rules: &KeepDef,
+) {
+    let whole = Node {
+        width: percent(100),
+        height: percent(100),
+        padding: UiRect::axes(px(84), px(70)),
+        justify_content: JustifyContent::Center,
+        ..stack(FlexDirection::Column, 8.0)
+    };
+    let shade = LinearGradient::new(
+        LinearGradient::TO_RIGHT,
+        vec![
+            ColorStop::new(Color::BLACK.with_alpha(0.88), percent(0)),
+            ColorStop::new(Color::BLACK.with_alpha(0.0), percent(52)),
+        ],
+    );
+    p.spawn((whole, BackgroundGradient::from(shade), Pickable::IGNORE)).with_children(|p| {
+        p.spawn((label(&art.display_font, "Dungeons\nand Shit", 104.0, GOLD), LineHeight::RelativeToFont(0.88)));
+        p.spawn(label(&art.text_font, "Somebody has to live down here.", 24.0, BONE));
+        p.spawn(Node { height: px(22), ..default() });
+        let mut entry = |text: String, note: String, act: Act, first: bool| {
+            let node = Node {
+                width: px(430),
+                padding: UiRect::axes(px(20), px(if first { 13 } else { 9 })),
+                ..stack(FlexDirection::Column, 1.0)
+            };
+            let mut e = p.spawn(pressable(act, node));
+            if first {
+                e.insert(Chosen);
+            }
+            e.with_children(|p| {
+                let size = if first { 33.0 } else { 24.0 };
+                p.spawn(label(&art.display_font, text, size, if first { GOLD } else { BONE }));
+                if !note.is_empty() {
+                    p.spawn(label(&art.text_font, note, 16.0, DIM));
+                }
+            });
+        };
+        let going = campaign.waiting.filter(|w| w.land < rules.lands.len());
+        if let Some(w) = going {
+            let note = format!(
+                "{}, attack {}, {} minutes in",
+                rules.lands[w.land].name,
+                w.wave + 1,
+                (w.time / 60.0).ceil()
+            );
+            entry("Go on digging".into(), note, Act::Resume, true);
+        }
+        let fallen = campaign.won.iter().filter(|l| !rules.lands[**l].endless).count();
+        let note = match fallen {
+            0 => "Five lands, five Lords, one heart".to_owned(),
+            5 => "Every land is yours. Take them again".into(),
+            n => format!("{n} of 5 lands are yours"),
+        };
+        entry("Be the Keeper".into(), note, Act::Open(Panel::Lands), going.is_none());
+        entry("Raid as a hero".into(), "Alone, or up to four of you".into(), Act::Open(Panel::Raid), false);
+        entry("Settings".into(), String::new(), Act::Open(Panel::Settings), false);
+        entry("Quit".into(), String::new(), Act::Quit, false);
+        let line = menu.notice.clone().unwrap_or_else(|| match (campaign.longest, settings.victories) {
+            (0, 0) => String::new(),
+            (0, v) => format!("Kings unmade: {v}"),
+            (l, _) => format!("Attacks survived in the Long Night: {l}"),
+        });
+        p.spawn(label(&art.text_font, line, 17.0, if menu.notice.is_some() { BAD } else { DIM }));
+        p.spawn(label(&art.text_font, concat!("Version ", env!("CARGO_PKG_VERSION")), 14.0, DIM.with_alpha(0.6)));
+    });
+}
+
+/// The map of what is up there.
+fn lands(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    db: &ContentDb,
+    settings: &Settings,
+    campaign: &Campaign,
+    rules: &KeepDef,
+    views: &Views,
+) {
+    let picture = |p: &mut ChildSpawnerCommands, h: &Handle<Image>, size: f32, tint: Color| {
+        p.spawn((
+            Node { width: px(size), height: px(size), flex_shrink: 0.0, border: px(1).into(), ..default() },
+            BorderColor::all(BRASS),
+            ImageNode::new(h.clone()).with_color(tint),
+            Pickable::IGNORE,
+        ));
+    };
+    let chosen = campaign.chosen.min(rules.lands.len() - 1);
+    p.spawn(panel(Node { width: px(1330), max_width: percent(98), ..stack(FlexDirection::Column, 16.0) }))
+        .with_children(|p| {
+            heading(p, art, "Which land is yours next?");
+            p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
+                for (i, land) in rules.lands.iter().enumerate() {
+                    let open = campaign.open(rules, i);
+                    let node = Node {
+                        width: px(206),
+                        padding: px(8).into(),
+                        align_items: AlignItems::Center,
+                        ..stack(FlexDirection::Column, 5.0)
+                    };
+                    let mut e = p.spawn(pressable(Act::Land(i), node));
+                    if i == chosen {
+                        e.insert(Chosen);
+                    }
+                    e.with_children(|p| {
+                        let tint = if open { Color::WHITE } else { Color::srgb(0.20, 0.20, 0.23) };
+                        picture(p, &views.lands[i], 188.0, tint);
+                        let color = if open { GOLD } else { DIM };
+                        p.spawn(label(&art.display_font, &land.name, 20.0, color));
+                        let state = match (campaign.won.contains(&i), open) {
+                            (true, _) => ("Yours", GOOD),
+                            (_, true) if land.endless => ("It does not end", BONE),
+                            (_, true) => ("Waiting", BONE),
+                            _ => ("Out of reach", DIM),
+                        };
+                        p.spawn(label(&art.text_font, state.0, 15.0, state.1));
+                    });
+                }
+            });
+            let land = &rules.lands[chosen];
+            p.spawn(stack(FlexDirection::Row, 22.0)).with_children(|p| {
+                picture(p, &views.lords[chosen], 214.0, Color::WHITE);
+                p.spawn(Node { width: px(500), ..stack(FlexDirection::Column, 7.0) }).with_children(|p| {
+                    p.spawn(label(&art.display_font, &land.lord.name, 30.0, GOLD));
+                    p.spawn(label(&art.text_font, &land.lord.title, 17.0, DIM));
+                    p.spawn(label(&art.text_font, &land.text, 19.0, BONE));
+                    let long = if land.endless {
+                        "Attacks: as many as you can stand".to_owned()
+                    } else {
+                        let minutes = land.waves.last().map_or(0.0, |w| w.at / 60.0);
+                        format!("Attacks: {}, over {minutes:.0} minutes", land.waves.len())
+                    };
+                    p.spawn(label(&art.text_font, long, 16.0, DIM));
+                });
+                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..stack(FlexDirection::Column, 9.0) }).with_children(|p| {
+                    p.spawn(stack(FlexDirection::Row, 6.0)).with_children(|p| {
+                        // The heroes' names for how hard it is would be the wrong way round.
+                        for (i, name) in ["Gentle", "Fair", "Cruel"].iter().enumerate().take(db.tuning.difficulties.len()) {
+                            let on = usize::from(settings.difficulty) == i;
+                            button(p, art, *name, Act::Difficulty(i as u8), on);
+                        }
+                    });
+                    let line = if campaign.boons.is_empty() {
+                        "The first victory over each Lord is worth a gift that lasts.".to_owned()
+                    } else {
+                        "What you have brought away:".into()
+                    };
+                    p.spawn(label(&art.text_font, line, 16.0, DIM));
+                    p.spawn(Node { flex_wrap: FlexWrap::Wrap, ..stack(FlexDirection::Row, 6.0) }).with_children(|p| {
+                        for b in campaign.boons.iter().filter(|b| **b < rules.boons.len()) {
+                            let node = Node { width: px(76), align_items: AlignItems::Center, ..stack(FlexDirection::Column, 2.0) };
+                            p.spawn(node).with_children(|p| {
+                                picture(p, &views.boons[*b], 58.0, Color::WHITE);
+                                let name = label(&art.text_font, &rules.boons[*b].name, 12.0, BONE);
+                                p.spawn((name, TextLayout::justify(Justify::Center)));
+                            });
+                        }
+                    });
+                    if !campaign.captives.is_empty() {
+                        let line = format!("In your service: {}", campaign.captives.join(", "));
+                        p.spawn(label(&art.text_font, line, 16.0, GOLD));
+                    }
+                });
+            });
+            p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
+                if campaign.open(rules, chosen) {
+                    let node = Node { padding: UiRect::axes(px(44), px(10)), ..default() };
+                    p.spawn((pressable(Act::Begin(chosen), node), Chosen)).with_child(label(
+                        &art.display_font,
+                        format!("Dig under {}", land.name),
+                        28.0,
+                        GOLD,
+                    ));
+                } else {
+                    p.spawn(label(&art.text_font, "Take the land before it first.", 18.0, DIM));
+                }
+                p.spawn(Node { flex_grow: 1.0, ..default() });
+                button(p, art, "Back", Act::Back, false);
+            });
+        });
+}
+
+fn raid(
     p: &mut ChildSpawnerCommands,
     art: &Art,
     db: &ContentDb,
@@ -561,8 +850,8 @@ fn title(
     .with_children(|p| {
         p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 2.0) }).with_children(
             |p| {
-                p.spawn(label(&art.display_font, "Dungeons and Shit", 78.0, GOLD));
-                p.spawn(label(&art.text_font, "The dungeon has standards. You will do.", 23.0, DIM));
+                p.spawn(label(&art.display_font, "Who goes down first?", 58.0, GOLD));
+                p.spawn(label(&art.text_font, "The other way in. The dungeon has standards. You will do.", 23.0, DIM));
             },
         );
 
@@ -612,24 +901,10 @@ fn title(
                         }
                         field.with_child(label(&art.text_font, shown, 18.0, if typing { GOLD } else { DIM }));
                     });
-                // Or be what they are up against.
-                p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Row, 14.0) })
-                    .with_children(|p| {
-                        button(p, art, "Settings", Act::Open(Panel::Settings), false);
-                        let node = Node { padding: UiRect::axes(px(56), px(12)), ..default() };
-                        p.spawn((pressable(Act::Keeper, node), Chosen)).with_child(label(
-                            &art.display_font,
-                            "Be the Keeper",
-                            36.0,
-                            GOLD,
-                        ));
-                        button(p, art, "Quit", Act::Quit, false);
-                    });
+                button(p, art, "Back", Act::Back, false);
                 let line =
                     menu.notice.clone().unwrap_or_else(|| match (settings.victories, settings.best_floor) {
-                        (0, 0) => {
-                            "Dig it, furnish it, fill it with monsters, and wait for the heroes.".into()
-                        }
+                        (0, 0) => String::new(),
                         (0, f) => format!("Deepest floor reached: {f}"),
                         (v, _) => format!("Kings unmade: {v}"),
                     });
@@ -651,7 +926,7 @@ fn pause_panel(p: &mut ChildSpawnerCommands, art: &Art, session: Option<&Session
     p.spawn(panel(Node { align_items: AlignItems::Stretch, ..column(360.0) })).with_children(|p| {
         heading(p, art, "A moment's rest");
         let line = match session {
-            _ if keeper => "The imps have noticed that you are not looking.".into(),
+            _ if keeper => "The imps have noticed that you are not looking. Everything is written down when you leave.".into(),
             Some(s) if s.hosting => {
                 format!("Others can join you on port {}. The dungeon does not wait.", das_net::DEFAULT_PORT)
             }
@@ -661,10 +936,10 @@ fn pause_panel(p: &mut ChildSpawnerCommands, art: &Art, session: Option<&Session
         p.spawn(label(&art.text_font, line, 18.0, DIM));
         button(p, art, "Back to the dark", Act::Back, false);
         if keeper {
-            button(p, art, "Dig another dungeon", Act::Keeper, false);
+            button(p, art, "Start this land again", Act::Again, false);
         }
         button(p, art, "Settings", Act::Open(Panel::Settings), false);
-        button(p, art, if keeper { "Abandon the heart" } else { "Abandon the run" }, Act::Leave, false);
+        button(p, art, if keeper { "Leave it for later" } else { "Abandon the run" }, Act::Leave, false);
         button(p, art, "Quit the game", Act::Quit, false);
     });
 }
@@ -672,8 +947,9 @@ fn pause_panel(p: &mut ChildSpawnerCommands, art: &Art, session: Option<&Session
 fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
     let on = |v: bool| if v { "On" } else { "Off" }.to_owned();
     let tenth = |v: f32| format!("{:.0}%", v * 100.0);
-    p.spawn(panel(column(720.0))).with_children(|p| {
+    p.spawn(panel(column(1240.0))).with_children(|p| {
         heading(p, art, "Settings");
+        p.spawn(Node { flex_wrap: FlexWrap::Wrap, ..stack(FlexDirection::Row, 10.0) }).with_children(|p| {
         for (name, value, note, act) in [
             (
                 "Graphics quality",
@@ -681,6 +957,9 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
                 "Shadows, bloom and particle density",
                 Act::Quality,
             ),
+            ("Shadows", on(s.shadows), "", Act::Shadows),
+            ("Dark corners", on(s.occlusion), "Ambient occlusion, on High only", Act::Occlusion),
+            ("Glow", on(s.bloom), "Bloom round anything bright", Act::Bloom),
             (
                 "Colour vision",
                 s.vision.label().to_owned(),
@@ -691,6 +970,7 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
             ("Screen shake", tenth(s.screen_shake), "", Act::Shake),
             ("Damage numbers", on(s.damage_numbers), "", Act::Numbers),
             ("Volume", tenth(s.volume), "", Act::Volume),
+            ("Effects", tenth(s.effects), "Blows, spells and voices", Act::Effects),
             (
                 "Music and moans",
                 tenth(s.ambience),
@@ -703,7 +983,21 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
                 "Left click walks and attacks. Shift stands still.",
                 Act::ClickToMove,
             ),
+            (
+                "Window",
+                if s.borderless { "Whole screen" } else { "In a window" }.to_owned(),
+                "",
+                Act::Window,
+            ),
             ("Vertical sync", on(s.vsync), "", Act::Vsync),
+            (
+                "Frame limit",
+                if s.frame_cap == 0 { "None".to_owned() } else { format!("{} fps", s.frame_cap) },
+                "",
+                Act::FrameCap,
+            ),
+            ("Keep the cursor in", on(s.confine), "For more than one screen", Act::Confine),
+            ("Keeper's hints", on(s.hints), "", Act::Hints),
             (
                 "Play diary",
                 on(s.telemetry),
@@ -711,7 +1005,7 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
                 Act::Telemetry,
             ),
         ] {
-            p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Row, 14.0) })
+            p.spawn(Node { width: px(590), align_items: AlignItems::Center, ..stack(FlexDirection::Row, 14.0) })
                 .with_children(|p| {
                     p.spawn(Node { width: px(180), ..default() }).with_child(label(
                         &art.bold_font,
@@ -728,14 +1022,15 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
                         };
                         p.spawn(pressable(act, node)).with_child(label(&art.bold_font, value, 18.0, GOLD));
                     });
-                    p.spawn(Node { max_width: px(320), ..default() }).with_child(label(
+                    p.spawn(Node { max_width: px(215), ..default() }).with_child(label(
                         &art.text_font,
                         note,
-                        16.0,
+                        15.0,
                         DIM,
                     ));
                 });
         }
+        });
         p.spawn(label(
             &art.text_font,
             "Left click for the next value, right click for the previous one.",
@@ -752,10 +1047,14 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
 }
 
 fn keys_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings, menu: &Menu) {
-    p.spawn(panel(column(620.0))).with_children(|p| {
+    p.spawn(panel(column(900.0))).with_children(|p| {
         heading(p, art, "Controls");
         p.spawn(Node { flex_wrap: FlexWrap::Wrap, ..stack(FlexDirection::Row, 10.0) }).with_children(|p| {
             for a in Action::ALL {
+                if a == Action::Primary || a == Action::Halt {
+                    let text = if a.keeps() { "Only for Keepers" } else { "Only for heroes" };
+                    p.spawn(Node { width: percent(100), ..default() }).with_child(label(&art.bold_font, text, 17.0, DIM));
+                }
                 p.spawn(Node {
                     width: px(275),
                     align_items: AlignItems::Center,

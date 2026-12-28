@@ -25,6 +25,8 @@ pub struct StoneLook {
     pub look: Vec4,
     /// Light it gives off by itself, and how much.
     pub tint: Vec4,
+    /// What its paint is multiplied by, and how much of that is left on top of walls.
+    pub cast: Vec4,
 }
 
 /// Weathers architecture: grain, moss, puddles and darkness below.

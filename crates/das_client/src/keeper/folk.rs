@@ -1,6 +1,6 @@
 //! Imps, minions and heroes, alive and otherwise.
 
-use super::{Happening, Reign, hand::Grasp, place, reigning};
+use super::{Happening, Reign, centre, hand::Grasp, place, reigning};
 use crate::{
     Screen,
     actors::{Actor, Remains, Stage, Workshop, pose_recruit, spawn_kept},
@@ -10,7 +10,11 @@ use crate::{
     settings::Settings,
 };
 use bevy::{light::NotShadowCaster, mesh::MeshTag, prelude::*};
-use das_keep::{Doing, Event, Kind, Side, Unit, world::Missile};
+use das_keep::{
+    Doing, Event, Keep, Kind, Side, Unit,
+    map::{square, tile},
+    world::{Blaze, Field, Missile},
+};
 use das_rules::effects::Status;
 use das_sim::{EntityKind, EntitySnap, Pose};
 use std::collections::HashMap;
@@ -22,6 +26,9 @@ struct Folk {
     fallen: HashMap<u32, Entity>,
     boulders: HashMap<u32, Entity>,
     banner: Option<Entity>,
+    standard: Option<Entity>,
+    /// What came up out of the ground, by where.
+    mouths: HashMap<IVec2, Vec<Entity>>,
 }
 
 /// Belongs to the dungeon, but is nobody.
@@ -139,7 +146,7 @@ fn walk(
     mut joints: Query<&mut Transform, Without<Actor>>,
     mut tags: Query<&mut MeshTag>,
 ) {
-    let dt = if reign.paused { 0.0 } else { time.delta_secs().min(0.05) };
+    let dt = if reign.frozen() { 0.0 } else { time.delta_secs().min(0.05) * reign.speed * reign.slowed };
     let k = &reign.keep;
     for u in &k.units {
         let mut pos = reign.at(u.id, u.pos);
@@ -147,9 +154,10 @@ fn walk(
         if held.is_some() {
             pos = grasp.cursor;
         }
+        let foe = u.side == Side::Heroes;
         let cue = cue(u, pos, k.time + reign.blend * das_keep::DT);
         let Some(e) = folk.live.get(&u.id) else {
-            let e = spawn_kept(&mut commands, &mut stage, &mut shop, &content, u.kind, &cue);
+            let e = spawn_kept(&mut commands, &mut stage, &mut shop, &content, u.kind, foe, k.charter.land, &cue);
             folk.live.insert(u.id, e);
             continue;
         };
@@ -173,21 +181,28 @@ fn walk(
         let black = LinearRgba::new(0.0, 0.0, 0.0, 0.62);
         fx.ground.ring(feet, 0.0, 0.62, black, black.with_alpha(0.0));
         let hovered = grasp.unit == Some(u.id);
-        let side = if u.side == Side::Heroes {
+        // Cold light under whoever came down here, warm under whoever lives here.
+        let side = if foe {
             Some(LinearRgba::new(0.30, 0.62, 1.0, 0.85))
-        } else if hovered {
-            Some(LinearRgba::new(1.0, 0.62, 0.16, 0.95))
+        } else if hovered || k.ridden == Some(u.id) {
+            Some(LinearRgba::new(1.3, 0.80, 0.24, 0.95))
         } else if u.kind != Kind::Imp {
-            Some(settings.vision.hostile() * 0.55)
+            Some(LinearRgba::new(0.95, 0.42, 0.10, 0.42))
         } else {
             None
         };
+        let wide = das_keep::world::girth(u.kind) * super::TILE;
         if let Some(c) = side {
-            fx.light.ring(place(pos, 0.12), 0.50, 0.60, c.with_alpha(0.0), c.with_alpha(0.75));
-            fx.light.ring(place(pos, 0.12), 0.60, 0.70, c.with_alpha(0.75), c.with_alpha(0.0));
+            let r = wide.max(0.55);
+            fx.light.ring(place(pos, 0.12), r - 0.10, r, c.with_alpha(0.0), c.with_alpha(c.alpha * 0.8));
+            fx.light.ring(place(pos, 0.12), r, r + 0.09, c.with_alpha(c.alpha * 0.8), c.with_alpha(0.0));
         }
-        if u.health < u.max_health - 0.5 || hovered {
-            bar(&mut fx, place(pos, high + 0.35), u);
+        let share = u.health / u.max_health;
+        let hurt = if foe { share < 0.98 } else { share < 0.55 && u.kind != Kind::Imp };
+        // The Lord has one at the top of the screen.
+        if u.kind != Kind::Lord && (hovered || hurt) {
+            let c = if foe { LinearRgba::new(0.10, 0.36, 0.85, 1.0) } else { settings.vision.health().to_linear() };
+            bar(&mut fx, place(pos, high + 0.35), u, c);
         }
         if u.load > 0 && fx.chance(dt * 5.0) {
             fx.glow(Particle::glint(place(pos, 0.9), LinearRgba::new(3.2, 2.2, 0.7, 0.9), 0.07));
@@ -205,25 +220,44 @@ fn walk(
     }
 }
 
-/// Health, with a dot for every level above the first.
-fn bar(fx: &mut Fx, at: Vec3, u: &Unit) {
+/// Which of the fifteen squares of a numeral are filled, a row at a time.
+const DIGITS: [u16; 10] = [
+    0b111_101_101_101_111,
+    0b010_110_010_010_111,
+    0b111_001_111_100_111,
+    0b111_001_111_001_111,
+    0b101_101_111_001_001,
+    0b111_100_111_001_111,
+    0b111_100_111_101_111,
+    0b111_001_010_010_010,
+    0b111_101_111_101_111,
+    0b111_101_111_001_111,
+];
+
+/// Health, with the level beside it.
+fn bar(fx: &mut Fx, at: Vec3, u: &Unit, c: LinearRgba) {
     let (right, up) = (fx.right, fx.up);
     let share = (u.health / u.max_health).clamp(0.0, 1.0);
     let mut slab = |x0: f32, x1: f32, y0: f32, y1: f32, c: LinearRgba| {
         let p = |x: f32, y: f32| at + right * x + up * y;
         fx.overlay.quad([p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)], [c; 4]);
     };
-    let half = if u.kind == Kind::Lord { 0.95 } else { 0.48 };
-    slab(-half - 0.03, half + 0.03, -0.03, 0.13, LinearRgba::new(0.0, 0.0, 0.0, 0.85));
-    let c = if u.side == Side::Heroes {
-        LinearRgba::new(0.10, 0.36, 0.85, 1.0)
-    } else {
-        LinearRgba::new(0.72, 0.09, 0.04, 1.0)
-    };
-    slab(-half, -half + half * 2.0 * share, 0.0, 0.10, c);
-    for i in 1..u.level {
-        let x = -half + f32::from(i - 1) * 0.12;
-        slab(x, x + 0.075, 0.17, 0.245, LinearRgba::new(1.0, 0.72, 0.25, 1.0));
+    let half = 0.44;
+    let black = LinearRgba::new(0.0, 0.0, 0.0, 0.85);
+    slab(-half - 0.03, half + 0.03, -0.03, 0.12, black);
+    slab(-half - 0.29, -half - 0.03, -0.09, 0.18, black);
+    slab(-half, -half + half * 2.0 * share, 0.0, 0.09, c.with_alpha(1.0));
+    let level = usize::from(u.level);
+    let digits: &[usize] = if level > 9 { &[level / 10 % 10, level % 10] } else { &[level] };
+    let dot = 0.036;
+    let wide = digits.len() as f32 * 4.0 - 1.0;
+    let left = -half - 0.16 - wide * dot * 0.5;
+    for (n, d) in digits.iter().enumerate() {
+        for i in (0..15).filter(|i| DIGITS[*d] & (1 << (14 - i)) != 0) {
+            let x = left + ((i % 3) + n * 4) as f32 * dot;
+            let y = 0.045 + (2.0 - (i / 3) as f32) * dot;
+            slab(x, x + dot, y - dot * 0.5, y + dot * 0.5, LinearRgba::new(1.0, 0.78, 0.36, 1.0));
+        }
     }
 }
 
@@ -293,21 +327,9 @@ fn fly(
         }
     }
     for f in &k.fields {
-        let r = f.radius * super::TILE;
-        let at = place(f.pos, 0.10);
-        let fade = (f.left / 0.6).min(1.0) * ((f.total - f.left) / 0.25).min(1.0);
-        let c = LinearRgba::new(1.0, 0.28, 0.05, 0.85 * fade);
-        fx.ground.brush(Style::Fire, 7.0).patch(at, r, fx_turn(f.pos), c);
-        fx.ground.brush(Style::Flat, 0.0);
-        fx.light.ring(at, r * 0.88, r, c.with_alpha(0.0), LinearRgba::new(1.6, 0.42, 0.06, 0.7 * fade));
-        for _ in 0..(r * dt * 80.0).ceil() as usize {
-            let off = fx.random_in_disc(r * 0.9);
-            let mut flame = Particle::flame(at + off);
-            flame.velocity *= 1.5;
-            flame.size *= 0.62;
-            fx.glow(flame);
-        }
+        blaze(&mut fx, k, f, dt);
     }
+    mouths(&mut commands, k, &mut folk, &mut shop, &mut props);
     folk.boulders.retain(|id, e| {
         let there = k.boulders.iter().any(|b| b.id == *id);
         if !there {
@@ -367,6 +389,135 @@ fn fly(
             fx.light.ring(place(b.pos, 0.12), t * 3.0, t * 3.0 + 0.25, c, c.with_alpha(0.0));
         }
         _ => {}
+    }
+    match (&k.standard, folk.standard) {
+        (Some(b), None) => {
+            let mesh = shop.library.prop(&mut shop.meshes, "lord_standard");
+            let at = Transform::from_translation(place(b.pos, 0.0)).with_scale(Vec3::splat(1.35));
+            folk.standard = Some(raise(&mut commands, &shop, mesh, at));
+        }
+        (None, Some(e)) => {
+            commands.entity(e).despawn();
+            folk.standard = None;
+        }
+        (Some(b), Some(_)) => {
+            let t = (fx.clock * 0.8).fract();
+            let c = LinearRgba::new(1.5, 1.2, 0.55, 0.7 * (1.0 - t));
+            fx.light.ring(place(b.pos, 0.12), t * 5.0, t * 5.0 + 0.3, c, c.with_alpha(0.0));
+        }
+        _ => {}
+    }
+}
+
+fn raise(commands: &mut Commands, shop: &Workshop, mesh: Handle<Mesh>, at: Transform) -> Entity {
+    let look = MeshMaterial3d(shop.library.thing.clone());
+    commands.spawn((Effect, Mesh3d(mesh), look, MeshTag::default(), at)).id()
+}
+
+/// Ground that is on fire, or worse. It stops at the walls.
+fn blaze(fx: &mut Fx, k: &Keep, f: &Field, dt: f32) {
+    let r = f.radius * super::TILE;
+    let at = place(f.pos, 0.10);
+    let fade = (f.left / 0.6).min(1.0) * ((f.total - f.left) / 0.25).clamp(0.0, 1.0);
+    let gas = f.sort == Blaze::Gas;
+    let (c, style) = match f.sort {
+        Blaze::Gas => (LinearRgba::new(0.42, 0.72, 0.10, 0.62 * fade), Style::Venom),
+        Blaze::Hell(_) => (LinearRgba::new(0.62, 0.105, 0.016, 0.8 * fade), Style::Fire),
+        _ => (LinearRgba::new(1.0, 0.34, 0.07, 0.8 * fade), Style::Fire),
+    };
+    let open = |t: IVec2| !k.map.ground(t).solid();
+    fx.ground.brush(style, 7.0);
+    let reach = f.radius.ceil() as i32;
+    for t in square(tile(f.pos), reach).filter(|t| open(*t)) {
+        let far = (t.as_vec2() + 0.5).distance(f.pos) / f.radius;
+        if far < 1.05 {
+            let c = c.with_alpha(c.alpha * (1.25 - far).min(1.0));
+            fx.ground.patch(centre(t, 0.10), 1.35, fx_turn(t.as_vec2()), c);
+        }
+    }
+    fx.ground.brush(Style::Flat, 0.0);
+    if !gas {
+        let edge = LinearRgba::new(1.6, 0.42, 0.06, 0.5 * fade);
+        fx.light.ring(at, r * 0.90, r, c.with_alpha(0.0), edge);
+    }
+    for _ in 0..(r * dt * if gas { 26.0 } else { 38.0 }).ceil() as usize {
+        let off = fx.random_in_disc(r * 0.95);
+        if !open(tile((at + off).xz() / super::TILE)) {
+            continue;
+        }
+        if gas {
+            let c = LinearRgba::new(0.13, 0.19, 0.03, 0.5 * fade);
+            fx.smoke(Particle { life: 1.5, ..Particle::puff(at + off + Vec3::Y * 0.3, 0.5, c, 0.6) });
+        } else {
+            let mut flame = Particle::flame(at + off);
+            flame.velocity *= 1.5;
+            flame.size *= 0.62;
+            fx.glow(flame);
+        }
+    }
+}
+
+/// The part of a Hellmouth that is not on fire.
+fn mouths(
+    commands: &mut Commands,
+    k: &Keep,
+    folk: &mut Folk,
+    shop: &mut Workshop,
+    props: &mut Query<&mut Transform, With<Effect>>,
+) {
+    folk.mouths.retain(|t, all| {
+        let there = k.fields.iter().any(|f| matches!(f.sort, Blaze::Hell(_)) && tile(f.pos) == *t);
+        if !there {
+            for e in all {
+                commands.entity(*e).despawn();
+            }
+        }
+        there
+    });
+    for f in &k.fields {
+        let Blaze::Hell(level) = f.sort else { continue };
+        let power = f32::from(level);
+        let age = f.total - f.left;
+        // Up like something that has been waiting, down like something that is full.
+        let up = (age * 3.2).min(1.0);
+        let up = 1.0 - (1.0 - up).powi(3);
+        let up = up.min((f.left * 1.8).clamp(0.0, 1.0));
+        let size = 0.95 + power * 0.42;
+        let chew = 1.0 + (age * 5.5).sin() * 0.05;
+        let middle = place(f.pos, -1.5 * (1.0 - up));
+        let mut poses =
+            vec![Transform::from_translation(middle).with_scale(Vec3::new(size * chew, size, size * chew))];
+        for i in 0..usize::from(level) * 3 {
+            let turn = i as f32 * 2.4 + f.pos.x;
+            let far = f.radius * if i % 2 == 0 { 0.62 } else { 0.86 };
+            let at = f.pos + Vec2::from_angle(turn) * far;
+            if k.map.ground(tile(at)).solid() {
+                continue;
+            }
+            // They grope about, each in its own time.
+            let t = age * 2.6 + i as f32 * 1.9;
+            let lean = Quat::from_rotation_y(-turn + t.sin() * 0.5)
+                * Quat::from_rotation_z(0.18 + (t * 1.3).sin() * 0.22)
+                * Quat::from_rotation_x((t * 0.9).cos() * 0.25);
+            let late = (up * 1.6 - i as f32 * 0.07).clamp(0.0, 1.0);
+            poses.push(
+                Transform::from_translation(place(at, -1.9 * (1.0 - late)))
+                    .with_rotation(lean)
+                    .with_scale(Vec3::splat(0.85 + power * 0.18)),
+            );
+        }
+        let all = folk.mouths.entry(tile(f.pos)).or_default();
+        for (i, pose) in poses.into_iter().enumerate() {
+            if let Some(e) = all.get(i) {
+                if let Ok(mut t) = props.get_mut(*e) {
+                    *t = pose;
+                }
+                continue;
+            }
+            let name = if i == 0 { "maw" } else { "hell_arm" };
+            let mesh = shop.library.prop(&mut shop.meshes, name);
+            all.push(raise(commands, shop, mesh, pose));
+        }
     }
 }
 

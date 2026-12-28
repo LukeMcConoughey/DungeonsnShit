@@ -4,7 +4,7 @@ use crate::{Screen, options::Options, palette::Vision};
 use bevy::{
     audio::{GlobalVolume, Volume},
     prelude::*,
-    window::PresentMode,
+    window::{CursorGrabMode, CursorOptions, MonitorSelection, PresentMode, WindowMode},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -12,6 +12,7 @@ use std::{
     fs,
     hash::{BuildHasher, Hasher},
     path::PathBuf,
+    time::{Duration, Instant},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -30,10 +31,20 @@ pub enum Action {
     Interact,
     Inventory,
     Boons,
+    /// From here on only a Keeper needs them.
+    Halt,
+    Faster,
+    Slower,
+    Heart,
+    Alert,
+    TurnLeft,
+    TurnRight,
+    Sell,
+    Possess,
 }
 
 impl Action {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 23] = [
         Self::Up,
         Self::Down,
         Self::Left,
@@ -48,7 +59,27 @@ impl Action {
         Self::Interact,
         Self::Inventory,
         Self::Boons,
+        Self::Halt,
+        Self::Faster,
+        Self::Slower,
+        Self::Heart,
+        Self::Alert,
+        Self::TurnLeft,
+        Self::TurnRight,
+        Self::Sell,
+        Self::Possess,
     ];
+
+    /// Whether only a Keeper needs it. Moving is for everybody.
+    pub fn keeps(self) -> bool {
+        self as u8 >= Self::Halt as u8
+    }
+
+    /// Whether two of them can never be meant at the same time.
+    fn apart(self, other: Self) -> bool {
+        let shared = |a: Self| (a as u8) < Self::Primary as u8;
+        !shared(self) && !shared(other) && self.keeps() != other.keeps()
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -66,6 +97,15 @@ impl Action {
             Self::Interact => "Interact",
             Self::Inventory => "Inventory",
             Self::Boons => "Choose boon",
+            Self::Halt => "Stop time",
+            Self::Faster => "Faster",
+            Self::Slower => "Slower",
+            Self::Heart => "Look at the heart",
+            Self::Alert => "Look at the last alarm",
+            Self::TurnLeft => "Turn left",
+            Self::TurnRight => "Turn right",
+            Self::Sell => "Sell",
+            Self::Possess => "Possess a minion",
         }
     }
 }
@@ -128,6 +168,19 @@ pub struct Settings {
     /// Left click moves and attacks, as in the classics.
     pub click_to_move: bool,
     pub vsync: bool,
+    /// Without a frame round it, as large as the screen.
+    pub borderless: bool,
+    /// Frames a second at most. 0 is as many as there are.
+    pub frame_cap: u32,
+    pub shadows: bool,
+    pub occlusion: bool,
+    pub bloom: bool,
+    /// Keeps the cursor inside the window.
+    pub confine: bool,
+    /// Advice for new Keepers.
+    pub hints: bool,
+    /// Blows, spells and voices. Half is as intended.
+    pub effects: f32,
     pub difficulty: u8,
     /// Writes anonymous play events to a local file. Never sent anywhere.
     pub telemetry: bool,
@@ -153,6 +206,14 @@ impl Default for Settings {
             damage_numbers: true,
             click_to_move: false,
             vsync: true,
+            borderless: false,
+            frame_cap: 0,
+            shadows: true,
+            occlusion: true,
+            bloom: true,
+            confine: false,
+            hints: true,
+            effects: 0.5,
             difficulty: 1,
             telemetry: false,
             tutorial_done: false,
@@ -182,6 +243,15 @@ pub fn default_binds() -> Vec<(Action, Bind)> {
         (Action::Interact, Key(K::KeyF)),
         (Action::Inventory, Key(K::KeyI)),
         (Action::Boons, Key(K::KeyB)),
+        (Action::Halt, Key(K::Space)),
+        (Action::Faster, Key(K::Period)),
+        (Action::Slower, Key(K::Comma)),
+        (Action::Heart, Key(K::KeyH)),
+        (Action::Alert, Key(K::KeyV)),
+        (Action::TurnLeft, Key(K::KeyQ)),
+        (Action::TurnRight, Key(K::KeyE)),
+        (Action::Sell, Key(K::KeyX)),
+        (Action::Possess, Key(K::KeyF)),
     ]
 }
 
@@ -238,7 +308,7 @@ impl Settings {
         for (a, b) in &mut self.binds {
             if *a == action {
                 *b = bind;
-            } else if *b == bind {
+            } else if *b == bind && !a.apart(action) {
                 *b = old;
             }
         }
@@ -246,7 +316,25 @@ impl Settings {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (apply_settings.run_if(resource_changed::<Settings>), fit_interface, ease_off));
+    app.add_systems(Update, (apply_settings.run_if(resource_changed::<Settings>), fit_interface, ease_off)).add_systems(Last, hold_back);
+}
+
+/// Waits out the rest of a frame when there is a limit.
+fn hold_back(settings: Res<Settings>, mut last: Local<Option<Instant>>) {
+    if settings.frame_cap > 0
+        && let Some(was) = *last
+    {
+        let whole = Duration::from_secs_f64(1.0 / f64::from(settings.frame_cap));
+        let left = whole.saturating_sub(was.elapsed());
+        // Sleeping is only good to a millisecond or so.
+        if left > Duration::from_micros(1500) {
+            std::thread::sleep(left - Duration::from_micros(1500));
+        }
+        while was.elapsed() < whole {
+            std::hint::spin_loop();
+        }
+    }
+    *last = Some(Instant::now());
 }
 
 /// Steps the quality down when this machine cannot keep up with it. Only until
@@ -305,14 +393,26 @@ fn fit_interface(settings: Res<Settings>, window: Query<&Window>, mut scale: Res
 fn apply_settings(
     settings: Res<Settings>,
     mut volume: ResMut<GlobalVolume>,
-    mut window: Query<&mut Window>,
+    mut window: Query<(&mut Window, &mut CursorOptions)>,
     mut first: Local<bool>,
 ) {
     volume.volume = Volume::Linear(settings.volume);
-    for mut w in &mut window {
+    for (mut w, mut cursor) in &mut window {
+        let grab = if settings.confine { CursorGrabMode::Confined } else { CursorGrabMode::None };
+        if cursor.grab_mode != grab {
+            cursor.grab_mode = grab;
+        }
         let mode = if settings.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
         if w.present_mode != mode {
             w.present_mode = mode;
+        }
+        let shape = if settings.borderless {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        } else {
+            WindowMode::Windowed
+        };
+        if w.mode != shape {
+            w.mode = shape;
         }
     }
     // The first change is the load itself.
@@ -333,6 +433,10 @@ mod tests {
         s.rebind(Action::Dodge, Bind::Key(KeyCode::KeyQ));
         assert_eq!(s.bind(Action::Dodge), Bind::Key(KeyCode::KeyQ));
         assert_eq!(s.bind(Action::Skill1), Bind::Key(KeyCode::Space));
+        // A Keeper stops time with the key a hero dodges with.
+        assert_eq!(s.bind(Action::Halt), Bind::Key(KeyCode::Space));
+        s.rebind(Action::Halt, Bind::Key(KeyCode::KeyW));
+        assert_eq!(s.bind(Action::Up), Bind::Key(KeyCode::Space));
     }
 
     #[test]

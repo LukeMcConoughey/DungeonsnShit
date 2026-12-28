@@ -347,6 +347,34 @@ pub fn kept(kind: das_keep::Kind) -> Outfit {
     }
 }
 
+/// A Lord looks like whatever his land is afraid of, and is a head taller.
+pub fn lord(land: usize) -> Outfit {
+    let of = match land {
+        0 => hero(0),
+        1 => monster(Figure::Necromancer),
+        2 => hero(1),
+        3 => hero(2),
+        5 => monster(Figure::Knight),
+        _ => monster(Figure::King),
+    };
+    let size = if matches!(land, 1 | 4 | 5) { 1.42 } else { 1.55 };
+    // They all swing something heavy, whatever they do for a living.
+    let blow = attacks("2H_Melee_Attack_Chop", 0.82, "2H_Melee_Attack_Spinning", 0.3);
+    let held = match land {
+        1 => vec![right("FuneralStaff", 1.1, 1.2)],
+        2 => vec![right("FuneralStaff", 1.1, 1.2)],
+        3 => vec![right("Headsman", 1.0, 1.1)],
+        _ => of.held.clone(),
+    };
+    Outfit {
+        scale: size * 1.18,
+        glow: of.glow.max(3.0),
+        held,
+        manner: Manner { attacks: vec![blow], ..of.manner },
+        ..of
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,7 +392,7 @@ mod tests {
             Figure::Knight,
             Figure::King,
         ];
-        for o in (0..3).map(hero).chain(monsters.map(monster)).chain(das_keep::Kind::ALL.map(kept)) {
+        for o in (0..3).map(hero).chain(monsters.map(monster)).chain(das_keep::Kind::ALL.map(kept)).chain((0..6).map(lord)) {
             assert!(pack.figure(o.figure).is_some(), "no figure {}", o.figure);
             for h in &o.held {
                 assert!(pack.prop(h.prop).is_some(), "no prop {}", h.prop);

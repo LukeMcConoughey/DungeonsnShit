@@ -1,0 +1,274 @@
+//! Player preferences, saved as RON in the user's config folder.
+
+use crate::palette::Vision;
+use bevy::{audio::{GlobalVolume, Volume}, prelude::*, window::PresentMode};
+use serde::{Deserialize, Serialize};
+use std::{collections::hash_map::RandomState, fs, hash::{BuildHasher, Hasher}, path::PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Action {
+    Up,
+    Down,
+    Left,
+    Right,
+    Primary,
+    Secondary,
+    Skill1,
+    Skill2,
+    Dodge,
+    Flask,
+    Interact,
+    Inventory,
+    Boons,
+}
+
+impl Action {
+    pub const ALL: [Self; 13] = [
+        Self::Up,
+        Self::Down,
+        Self::Left,
+        Self::Right,
+        Self::Primary,
+        Self::Secondary,
+        Self::Skill1,
+        Self::Skill2,
+        Self::Dodge,
+        Self::Flask,
+        Self::Interact,
+        Self::Inventory,
+        Self::Boons,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Up => "Move up",
+            Self::Down => "Move down",
+            Self::Left => "Move left",
+            Self::Right => "Move right",
+            Self::Primary => "Primary attack",
+            Self::Secondary => "Secondary attack",
+            Self::Skill1 => "First skill",
+            Self::Skill2 => "Second skill",
+            Self::Dodge => "Dodge",
+            Self::Flask => "Drink flask",
+            Self::Interact => "Interact",
+            Self::Inventory => "Inventory",
+            Self::Boons => "Choose boon",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bind {
+    Key(KeyCode),
+    Mouse(MouseButton),
+}
+
+impl Bind {
+    pub fn label(self) -> String {
+        match self {
+            Self::Mouse(MouseButton::Left) => "LMB".into(),
+            Self::Mouse(MouseButton::Right) => "RMB".into(),
+            Self::Mouse(MouseButton::Middle) => "MMB".into(),
+            Self::Mouse(b) => format!("{b:?}"),
+            Self::Key(k) => {
+                let text = format!("{k:?}");
+                let short = text.trim_start_matches("Key").trim_start_matches("Digit").to_owned();
+                short.replace("Left", " L").replace("Right", " R").trim().to_owned()
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Quality {
+    Low,
+    Medium,
+    High,
+}
+
+impl Quality {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Low => "Low",
+            Self::Medium => "Medium",
+            Self::High => "High",
+        }
+    }
+}
+
+#[derive(Resource, Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub quality: Quality,
+    pub vision: Vision,
+    /// 0 to 1.
+    pub screen_shake: f32,
+    pub ui_scale: f32,
+    pub volume: f32,
+    pub damage_numbers: bool,
+    /// Left click moves and attacks, as in the classics.
+    pub click_to_move: bool,
+    pub vsync: bool,
+    pub difficulty: u8,
+    /// Writes anonymous play events to a local file. Never sent anywhere.
+    pub telemetry: bool,
+    pub tutorial_done: bool,
+    pub last_address: String,
+    /// Identifies this player to servers when reconnecting.
+    pub token: u64,
+    pub binds: Vec<(Action, Bind)>,
+    pub best_floor: u32,
+    pub victories: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            quality: Quality::High,
+            vision: Vision::Standard,
+            screen_shake: 0.7,
+            ui_scale: 1.0,
+            volume: 0.7,
+            damage_numbers: true,
+            click_to_move: false,
+            vsync: true,
+            difficulty: 1,
+            telemetry: false,
+            tutorial_done: false,
+            last_address: "127.0.0.1".into(),
+            token: RandomState::new().build_hasher().finish(),
+            binds: default_binds(),
+            best_floor: 0,
+            victories: 0,
+        }
+    }
+}
+
+pub fn default_binds() -> Vec<(Action, Bind)> {
+    use {Bind::*, KeyCode as K};
+    vec![
+        (Action::Up, Key(K::KeyW)),
+        (Action::Down, Key(K::KeyS)),
+        (Action::Left, Key(K::KeyA)),
+        (Action::Right, Key(K::KeyD)),
+        (Action::Primary, Mouse(MouseButton::Left)),
+        (Action::Secondary, Mouse(MouseButton::Right)),
+        (Action::Skill1, Key(K::KeyQ)),
+        (Action::Skill2, Key(K::KeyE)),
+        (Action::Dodge, Key(K::Space)),
+        (Action::Flask, Key(K::KeyR)),
+        (Action::Interact, Key(K::KeyF)),
+        (Action::Inventory, Key(K::KeyI)),
+        (Action::Boons, Key(K::KeyB)),
+    ]
+}
+
+/// `%APPDATA%` on Windows, the XDG or macOS equivalent elsewhere.
+pub fn data_dir() -> PathBuf {
+    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    let base = if cfg!(windows) {
+        env("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))
+    };
+    base.unwrap_or_else(|| PathBuf::from(".")).join("DungeonsAndShit")
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        let path = data_dir().join("settings.ron");
+        let mut s: Self = match fs::read_to_string(&path) {
+            Ok(text) => ron::from_str(&text).unwrap_or_else(|e| {
+                eprintln!("ignoring unreadable {}: {e}", path.display());
+                Self::default()
+            }),
+            Err(_) => Self::default(),
+        };
+        // Actions added since the file was written get their default key.
+        for (a, b) in default_binds() {
+            if !s.binds.iter().any(|(x, _)| *x == a) {
+                s.binds.push((a, b));
+            }
+        }
+        s
+    }
+
+    fn save(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let dir = data_dir();
+        fs::create_dir_all(&dir)?;
+        let text = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())?;
+        // Written aside first, so a crash cannot leave half a file.
+        let temporary = dir.join("settings.ron.new");
+        fs::write(&temporary, text)?;
+        fs::rename(temporary, dir.join("settings.ron"))?;
+        Ok(())
+    }
+
+    pub fn bind(&self, action: Action) -> Bind {
+        self.binds.iter().find(|(a, _)| *a == action).map_or(Bind::Key(KeyCode::F24), |(_, b)| *b)
+    }
+
+    /// Assigns a key, swapping with whatever action used it before.
+    pub fn rebind(&mut self, action: Action, bind: Bind) {
+        let old = self.bind(action);
+        for (a, b) in &mut self.binds {
+            if *a == action {
+                *b = bind;
+            } else if *b == bind {
+                *b = old;
+            }
+        }
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Update, apply_settings.run_if(resource_changed::<Settings>));
+}
+
+fn apply_settings(
+    settings: Res<Settings>,
+    mut scale: ResMut<UiScale>,
+    mut volume: ResMut<GlobalVolume>,
+    mut window: Query<&mut Window>,
+    mut first: Local<bool>,
+) {
+    scale.0 = settings.ui_scale;
+    volume.volume = Volume::Linear(settings.volume);
+    for mut w in &mut window {
+        let mode = if settings.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
+        if w.present_mode != mode {
+            w.present_mode = mode;
+        }
+    }
+    // The first change is the load itself.
+    if std::mem::replace(&mut *first, true)
+        && let Err(e) = settings.save()
+    {
+        warn!("could not save settings: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rebinding_swaps_instead_of_doubling_up() {
+        let mut s = Settings::default();
+        s.rebind(Action::Dodge, Bind::Key(KeyCode::KeyQ));
+        assert_eq!(s.bind(Action::Dodge), Bind::Key(KeyCode::KeyQ));
+        assert_eq!(s.bind(Action::Skill1), Bind::Key(KeyCode::Space));
+    }
+
+    #[test]
+    fn settings_survive_a_round_trip() {
+        let text = ron::to_string(&Settings::default()).expect("serializes");
+        let back: Settings = ron::from_str(&text).expect("parses");
+        assert_eq!(back.binds, Settings::default().binds);
+    }
+}

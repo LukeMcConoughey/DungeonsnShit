@@ -24,6 +24,6 @@ serde_json.workspace = true
 bevy = { workspace = true, features = [
     "std", "default_app", "multi_threaded", "default_font", "sysinfo_plugin",
     "bevy_winit", "x11", "wayland", "keyboard", "mouse",
-    "3d_bevy_render", "ui_api", "ui_bevy_render",
-    "bevy_audio", "wav",
+    "3d_bevy_render", "ui_api", "ui_bevy_render", "bevy_picking", "ui_picking",
+    "bevy_audio", "wav", "serialize",
 ] }

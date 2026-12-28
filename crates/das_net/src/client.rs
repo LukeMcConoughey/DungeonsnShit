@@ -120,6 +120,11 @@ impl GameClient {
     }
 
     #[must_use]
+    pub fn db(&self) -> &ContentDb {
+        &self.db
+    }
+
+    #[must_use]
     pub fn state(&self) -> &LinkState {
         &self.state
     }

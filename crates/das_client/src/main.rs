@@ -1,1 +1,98 @@
-fn main(){}
+//! Dungeons and Shit: the game client.
+//!
+//! The client renders and predicts; it never decides. Each module is a plugin
+//! that reads [`session::Session`] and draws one aspect of it.
+
+// No console window behind the game in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod actors;
+mod art;
+mod camera;
+mod fx;
+mod hud;
+mod input;
+mod level;
+mod menus;
+mod options;
+mod palette;
+mod rigs;
+mod session;
+mod settings;
+mod sound;
+mod telemetry;
+mod widgets;
+
+use bevy::{
+    audio::{AudioPlugin, Volume},
+    prelude::*,
+    window::{PresentMode, WindowResolution},
+};
+
+/// What the player is looking at.
+#[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Screen {
+    #[default]
+    Menu,
+    Game,
+}
+
+fn main() -> AppExit {
+    let options = match options::parse() {
+        Ok(Some(o)) => o,
+        Ok(None) => return AppExit::Success,
+        Err(e) => {
+            eprintln!("{e}\n\n{}", options::USAGE);
+            return AppExit::error();
+        }
+    };
+    let content = match options::load_content(&options) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Could not load content: {e}");
+            return AppExit::error();
+        }
+    };
+    let settings = settings::Settings::load();
+    let (w, h) = options.size.unwrap_or((1600, 900));
+    let vsync = settings.vsync;
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Dungeons and Shit".into(),
+                    resolution: WindowResolution::new(w, h),
+                    present_mode: if vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync },
+                    ..default()
+                }),
+                ..default()
+            })
+            .set(AudioPlugin { global_volume: Volume::Linear(settings.volume).into(), ..default() }),
+    )
+    .insert_resource(ClearColor(Color::BLACK))
+    .insert_resource(Time::<Fixed>::from_hz(f64::from(das_rules::TICK_HZ)))
+    .insert_resource(content)
+    .insert_resource(settings)
+    .insert_resource(options)
+    .init_state::<Screen>()
+    .add_plugins((
+        art::plugin,
+        session::plugin,
+        input::plugin,
+        camera::plugin,
+        level::plugin,
+        actors::plugin,
+        fx::plugin,
+    ))
+    .add_plugins((
+        hud::plugin,
+        widgets::plugin,
+        menus::plugin,
+        settings::plugin,
+        sound::plugin,
+        telemetry::plugin,
+        options::plugin,
+    ));
+    app.run()
+}

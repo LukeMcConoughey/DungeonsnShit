@@ -14,7 +14,7 @@ pub const FOCUS_MAX: f32 = 100.0;
 const FOCUS_REGEN: f32 = 5.0;
 const DODGE_TIME: f32 = 0.34;
 const DODGE_SPEED: f32 = 13.5;
-const DODGE_COOLDOWN: f32 = 1.1;
+pub const DODGE_COOLDOWN: f32 = 1.1;
 const DASH_SPEED: f32 = 21.0;
 const ACCELERATION: f32 = 16.0;
 /// A press this long before it becomes possible still counts.

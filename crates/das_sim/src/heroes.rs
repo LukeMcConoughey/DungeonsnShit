@@ -25,7 +25,8 @@ const BASE_SPEED: f32 = 5.2;
 const BUDGET_CAP: f32 = 12.0;
 const BLEED_OUT: f32 = 30.0;
 const RESCUE_TIME: f32 = 2.5;
-const REACH: f32 = 1.9;
+/// How close a hero must be to use something.
+pub const REACH: f32 = 1.9;
 
 /// Runs queued inputs through the motor. Each hero advances exactly one step
 /// per input, so client prediction matches whatever the network does.

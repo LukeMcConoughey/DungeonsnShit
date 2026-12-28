@@ -39,8 +39,13 @@ more monsters cost almost nothing to path.
 
 ## Looks
 
-Figures and props come from `assets/art.pack`. Put glTF files in a folder and run `das-tools bake-art <folder>
-assets/art.pack`. `outfits.rs` dresses a figure: body, weapons, colours. `animate.rs` picks its clips.
+Figures, props and icons come from `assets/art.pack`, which `das-tools forge-art assets/art.pack` writes in about
+twenty seconds. `das_forge` describes each as solid shapes joined, cut and worn away, with a paint: see `arms.rs` for the
+shortest examples. Dirt, edge wear and creases are worked out from the shape. A skill, boon or item needs a still
+life in `stills.rs` with the same id (`item/` in front for items), and a test says so if it is missing.
+`cargo run --release -p das_forge --example stills out.ppm` lays all the pictures on one sheet.
+
+`outfits.rs` dresses a figure: body, weapons, colours. `animate.rs` picks its clips.
 `masonry.rs` builds rooms from pieces. `spell.wesl` draws every effect from a `Style`.
 
 To look at an effect without playing: `dungeons --autoplay --class 1 --floor 3 --slow 5 --shots out 30,31,32`.

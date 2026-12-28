@@ -61,7 +61,7 @@ fn unpack(
         rest: Pose::rest(&pack),
         binds: binds.add(SkinnedMeshInverseBindposes::from(bound)),
         stone,
-        thing: figures.add(figure_material(&detail, LinearRgba::new(0.35, 0.5, 0.8, 0.10), 5.0)),
+        thing: figures.add(figure_material(&detail, LinearRgba::new(0.35, 0.45, 0.55, 0.10), 2.4)),
         detail,
         props: HashMap::new(),
         clips: HashMap::new(),

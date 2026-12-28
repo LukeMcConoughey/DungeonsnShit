@@ -13,8 +13,11 @@ pub mod heroes;
 pub mod look;
 pub mod mesh;
 pub mod paint;
+pub mod rites;
 pub mod rooms;
 pub mod skeleton;
+pub mod spoils;
+pub mod stills;
 pub mod things;
 
 use das_art::{Figure, Matter, Pack, Packed, Prop, Shape};
@@ -22,7 +25,10 @@ use form::Form;
 use glam::Vec3;
 use paint::Paint;
 use skeleton::SKELETON;
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 
 /// Which bones a piece hangs from.
 #[derive(Clone)]
@@ -152,23 +158,26 @@ pub fn models() -> Vec<Model> {
     );
     all.extend(arms::all());
     all.extend(rooms::all());
+    all.extend(rites::all());
     all.extend(things::all());
     all
 }
 
-/// Casts models on every core, in the order given.
-pub fn cast(models: Vec<Model>) -> Vec<(Model, Shape)> {
-    let queue = Mutex::new(models.into_iter().enumerate().collect::<Vec<_>>());
-    let done = Mutex::new(Vec::new());
+/// Does something to each item on every core, and answers in the order given.
+pub(crate) fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(Vec::with_capacity(items.len()));
     let cores = std::thread::available_parallelism().map_or(4, usize::from);
     std::thread::scope(|s| {
         for _ in 0..cores {
             s.spawn(|| {
-                loop {
-                    let Some((i, model)) = queue.lock().ok().and_then(|mut q| q.pop()) else { break };
-                    let shape = model.cast();
+                while let Some((i, item)) = {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    items.get(i).map(|item| (i, item))
+                } {
+                    let made = f(item);
                     if let Ok(mut d) = done.lock() {
-                        d.push((i, model, shape));
+                        d.push((i, made));
                     }
                 }
             });
@@ -176,7 +185,12 @@ pub fn cast(models: Vec<Model>) -> Vec<(Model, Shape)> {
     });
     let mut done = done.into_inner().unwrap_or_default();
     done.sort_by_key(|d| d.0);
-    done.into_iter().map(|(_, m, s)| (m, s)).collect()
+    done.into_iter().map(|d| d.1).collect()
+}
+
+pub fn cast(models: Vec<Model>) -> Vec<(Model, Shape)> {
+    let shapes = map(&models, Model::cast);
+    models.into_iter().zip(shapes).collect()
 }
 
 pub fn forge() -> Pack {
@@ -190,5 +204,6 @@ pub fn forge() -> Pack {
             pack.props.push(Prop { name: model.name, shape: packed });
         }
     }
+    pack.pictures = stills::all();
     pack
 }

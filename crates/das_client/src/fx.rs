@@ -48,6 +48,8 @@ pub enum Style {
     Seal = 15,
     /// Something burning that flies: hot at the head, torn behind.
     Comet = 16,
+    /// A blade hanging point down: this one is ready.
+    Doom = 17,
 }
 
 const MAX_MARKS: usize = 160;
@@ -96,7 +98,7 @@ impl Particle {
             scatter: 0.28,
             grow: -0.2,
             style: Style::Flame,
-            ..Self::new(pos, LinearRgba::new(3.4, 1.0, 0.16, 0.8), 0.3, 0.6)
+            ..Self::new(pos, LinearRgba::new(2.7, 0.66, 0.08, 0.7), 0.3, 0.6)
         }
     }
 
@@ -391,67 +393,111 @@ impl Fx {
     fn burst(&mut self, pos: Vec3, radius: f32, kind: DamageKind) {
         let c = palette::damage(kind);
         let hot = |k: f32, a: f32| LinearRgba::new(c.red * k, c.green * k, c.blue * k, a);
-        let n = (radius * 22.0) as i32;
-        for _ in 0..n {
+        // Mostly dirt. The light is only what the dirt is lit by.
+        let n = (radius * 13.0) as i32;
+        for i in 0..n {
             let off = self.random_in_disc(radius * 0.8);
             let out = off.normalize_or_zero();
             match kind {
                 DamageKind::Fire => {
                     self.glow(Particle {
-                        velocity: Vec3::Y * 1.8 + out * 1.6,
-                        scatter: 1.2,
+                        velocity: Vec3::Y * 2.4 + out * 2.2,
+                        scatter: 1.0,
                         style: Style::Flame,
-                        grow: -0.4,
-                        ..Particle::new(pos + off * 0.6, hot(2.1, 0.6), 0.62, 0.55)
+                        grow: -0.5,
+                        ..Particle::new(pos + off * 0.5, hot(2.0, 0.5), 0.5, 0.5)
                     });
-                    if self.chance(0.4) {
-                        self.smoke(Particle::puff(
-                            pos + off,
-                            1.2,
-                            LinearRgba::new(0.05, 0.04, 0.04, 0.4),
-                            0.7,
-                        ));
-                    }
+                    self.smoke(Particle {
+                        velocity: Vec3::Y * 1.7 + out * 1.1,
+                        life: 1.7,
+                        ..Particle::puff(
+                            pos + off * 0.8,
+                            0.8,
+                            LinearRgba::new(0.016, 0.012, 0.011, 0.62),
+                            0.62,
+                        )
+                    });
+                    self.glow(Particle {
+                        gravity: 2.2,
+                        life: 1.3,
+                        size: 0.045,
+                        ..Particle::spark(pos + off * 0.3, Vec3::Y * 4.2 + out * 2.6, 1.8, hot(3.6, 1.0))
+                    });
                 }
                 DamageKind::Cold => {
-                    self.glow(Particle {
-                        velocity: out * 4.0,
-                        drag: 5.0,
-                        ..Particle::new(pos + off * 0.3, hot(2.2, 0.8), 0.085, 0.7)
+                    self.smoke(Particle {
+                        velocity: out * 2.6,
+                        life: 1.5,
+                        ..Particle::puff(
+                            pos + off * 0.6,
+                            0.5,
+                            LinearRgba::new(0.05, 0.066, 0.072, 0.32),
+                            0.55,
+                        )
+                    });
+                    self.smoke(Particle {
+                        gravity: 11.0,
+                        life: 0.7,
+                        size: 0.05,
+                        ..Particle::spark(
+                            pos + off * 0.3,
+                            out * 4.5 + Vec3::Y * 2.6,
+                            1.4,
+                            LinearRgba::new(0.16, 0.21, 0.23, 0.95),
+                        )
                     });
                 }
                 DamageKind::Storm => {
                     self.glow(Particle {
-                        scatter: 3.0,
+                        gravity: 0.5,
                         drag: 6.0,
-                        ..Particle::new(pos + off, hot(3.4, 0.9), 0.07, 0.3)
+                        life: 0.28,
+                        ..Particle::spark(pos + off, out * 3.0, 4.0, hot(3.2, 0.9))
                     });
+                    if i % 2 == 0 {
+                        self.smoke(Particle::puff(
+                            pos + off,
+                            0.9,
+                            LinearRgba::new(0.03, 0.028, 0.036, 0.45),
+                            0.5,
+                        ));
+                    }
                 }
                 DamageKind::Venom => {
-                    self.smoke(Particle::puff(
-                        pos + off * 0.8,
-                        0.7,
-                        LinearRgba::new(0.16, 0.36, 0.05, 0.42),
-                        0.6,
-                    ));
-                    self.glow(Particle {
-                        scatter: 0.8,
-                        ..Particle::new(pos + off, hot(0.8, 0.6), 0.12, 0.8)
+                    self.smoke(Particle {
+                        life: 1.6,
+                        ..Particle::puff(pos + off * 0.8, 0.7, LinearRgba::new(0.036, 0.048, 0.008, 0.5), 0.6)
+                    });
+                    self.smoke(Particle {
+                        gravity: 10.0,
+                        life: 0.7,
+                        size: 0.06,
+                        ..Particle::spark(
+                            pos + off * 0.3,
+                            out * 2.6 + Vec3::Y * 3.4,
+                            1.0,
+                            LinearRgba::new(0.17, 0.21, 0.025, 0.95),
+                        )
                     });
                 }
                 DamageKind::Physical => {
                     self.smoke(Particle::puff(
                         pos + off * 0.9,
                         1.6,
-                        LinearRgba::new(0.13, 0.12, 0.11, 0.3),
-                        0.45,
+                        LinearRgba::new(0.034, 0.029, 0.025, 0.42),
+                        0.5,
                     ));
-                    self.glow(Particle::spark(
-                        pos + off * 0.3,
-                        out * 5.0 + Vec3::Y * 2.0,
-                        1.0,
-                        hot(1.4, 0.9),
-                    ));
+                    self.smoke(Particle {
+                        gravity: 12.0,
+                        life: 0.8,
+                        size: 0.055,
+                        ..Particle::spark(
+                            pos + off * 0.3,
+                            out * 4.4 + Vec3::Y * 3.4,
+                            1.2,
+                            LinearRgba::new(0.11, 0.095, 0.08, 1.0),
+                        )
+                    });
                 }
             }
         }
@@ -607,7 +653,8 @@ fn react(
     let mut say =
         |commands: &mut Commands, mut at: Vec3, text: String, color: Color, size: f32, life: f32| {
             let near = |f: &Vec3| f.xz().distance(at.xz()) < 2.2;
-            if room == 0 || (text == "Dodged" && fresh.iter().any(near)) {
+            let once = matches!(text.as_str(), "Dodged" | "STAGGERED");
+            if room == 0 || (once && fresh.iter().any(near)) {
                 return;
             }
             room -= 1;
@@ -684,15 +731,39 @@ fn react(
                 let at = ground(*pos, 0.6);
                 if *blast > 0.0 && def.damage.is_some() {
                     fx.burst(ground(*pos, 0.3), *blast, kind);
+                    if kind == DamageKind::Fire {
+                        // The bulk of it, behind the tongues.
+                        for _ in 0..5 {
+                            let off = fx.random_in_disc(*blast * 0.45);
+                            fx.glow(Particle {
+                                grow: 1.2,
+                                ..Particle::new(
+                                    ground(*pos, 0.7) + off,
+                                    LinearRgba::new(0.55, 0.085, 0.008, 0.5),
+                                    *blast * 0.55,
+                                    0.45,
+                                )
+                            });
+                        }
+                    }
                     fx.ring(ground(*pos, 0.12), *blast, palette::damage(kind), 0.35);
-                    fx.glow(Particle::glint(ground(*pos, 0.8), palette::damage(kind) * 3.0, *blast * 0.9));
+                    fx.glow(Particle::glint(ground(*pos, 0.6), palette::damage(kind) * 1.6, *blast * 0.4));
                     scorch(&mut fx, *pos, *blast, kind);
-                    flash(&mut commands, ground(*pos, 1.6), palette::damage(kind), blast * 190_000.0);
+                    flash(&mut commands, ground(*pos, 1.6), palette::damage(kind), blast * 150_000.0);
                     let gap = pos.distance(session.hero_pos());
                     shake.add((blast * 0.13 * (1.0 - gap / 14.0)).max(0.0));
                 } else {
                     for _ in 0..5 {
-                        fx.glow(Particle::spark(at, Vec3::Y, 2.2, palette::damage(kind) * 1.5));
+                        if kind == DamageKind::Physical {
+                            let chip = LinearRgba::new(0.10, 0.08, 0.06, 1.0);
+                            fx.smoke(Particle {
+                                gravity: 9.0,
+                                size: 0.05,
+                                ..Particle::spark(at, Vec3::Y, 2.2, chip)
+                            });
+                        } else {
+                            fx.glow(Particle::spark(at, Vec3::Y, 2.2, palette::damage(kind) * 1.2));
+                        }
                     }
                 }
             }
@@ -713,9 +784,9 @@ fn react(
                 if *grade != HitGrade::Tick {
                     let c = palette::damage(*kind);
                     let crit = *grade == HitGrade::Critical;
-                    let n = if crit { 24 } else { 10 };
-                    let bright = LinearRgba::new(c.red * 3.0, c.green * 3.0, c.blue * 3.0, 1.0);
-                    fx.glow(Particle::glint(at, bright, if crit { 1.0 } else { 0.55 }));
+                    let n = if crit { 11 } else { 4 };
+                    let bright = LinearRgba::new(c.red * 1.7, c.green * 1.5, c.blue * 1.4, 0.9);
+                    fx.glow(Particle::glint(at, bright, if crit { 0.55 } else { 0.3 }));
                     for _ in 0..n {
                         fx.glow(Particle::spark(
                             at,
@@ -728,16 +799,27 @@ fn react(
                         fx.mark(*pos + *dir * 0.5, 0.4, LinearRgba::new(0.055, 0.002, 0.002, 0.85));
                     }
                     if *on_hero || *kind == DamageKind::Physical {
-                        for _ in 0..n / 2 {
-                            let blood = if *on_hero {
-                                LinearRgba::new(0.35, 0.0, 0.0, 0.9)
-                            } else {
-                                LinearRgba::new(0.45, 0.42, 0.36, 0.8)
+                        for i in 0..if crit { 22 } else { 11 } {
+                            // The dead bleed too. It has just gone off.
+                            let blood = match (*on_hero, i % 3) {
+                                (true, _) => LinearRgba::new(0.20, 0.004, 0.004, 0.95),
+                                (_, 0) => LinearRgba::new(0.15, 0.125, 0.095, 0.95),
+                                _ => LinearRgba::new(0.075, 0.010, 0.012, 0.95),
                             };
                             fx.smoke(Particle {
-                                gravity: 10.0,
-                                ..Particle::spark(at, away * 4.0, 1.8, blood)
+                                gravity: 11.0,
+                                life: 0.6,
+                                size: 0.075,
+                                ..Particle::spark(at, away * 5.0 + Vec3::Y * 1.6, 2.2, blood)
                             });
+                        }
+                        if !*on_hero && (crit || fx.chance(0.3)) {
+                            let at = *pos + *dir * 0.7;
+                            fx.mark(
+                                at,
+                                if crit { 0.5 } else { 0.3 },
+                                LinearRgba::new(0.026, 0.006, 0.006, 0.8),
+                            );
                         }
                     }
                 }
@@ -746,15 +828,15 @@ fn react(
                     shake.add((share * 2.6).clamp(0.08, 0.6));
                 } else if *source == me && *grade == HitGrade::Critical {
                     shake.add(0.22);
-                    fx.ring(ground(*pos, 0.9), 1.1, LinearRgba::rgb(1.0, 0.75, 0.25), 0.2);
+                    fx.ring(ground(*pos, 0.9), 1.1, LinearRgba::rgb(0.7, 0.32, 0.12), 0.2);
                 }
                 if settings.damage_numbers
                     && (*source == me || mine || *grade == HitGrade::Tick || reaction.is_some())
                 {
                     let (color, size) = match (mine, grade) {
-                        (true, _) => (Color::srgb(1.0, 0.25, 0.2), 25.0),
-                        (_, HitGrade::Critical) => (Color::srgb(1.0, 0.82, 0.2), 38.0),
-                        (_, HitGrade::Solid) => (Color::srgb(0.97, 0.95, 0.9), 24.0),
+                        (true, _) => (Color::srgb(0.88, 0.16, 0.12), 25.0),
+                        (_, HitGrade::Critical) => (Color::srgb(0.93, 0.62, 0.26), 38.0),
+                        (_, HitGrade::Solid) => (Color::srgb(0.86, 0.81, 0.72), 23.0),
                         (_, HitGrade::Graze) => (Color::srgb(0.62, 0.62, 0.62), 18.0),
                         (_, HitGrade::Tick) => (Color::LinearRgba(palette::damage(*kind)), 17.0),
                     };
@@ -776,11 +858,11 @@ fn react(
                 say(&mut commands, ground(*pos, 2.0), "Dodged".into(), c, 20.0, 0.7);
             }
             GameEvent::Sim(SimEvent::Perfect { target, pos }) => {
-                let c = LinearRgba::rgb(1.3, 1.5, 2.2);
+                let c = LinearRgba::rgb(0.9, 1.0, 1.15);
                 fx.ring(ground(*pos, 0.1), 2.6, c, 0.35);
-                fx.glow(Particle::glint(ground(*pos, 1.1), c * 3.0, 1.6));
-                for _ in 0..26 {
-                    fx.glow(Particle::spark(ground(*pos, 1.0), Vec3::ZERO, 6.0, c * 1.8));
+                fx.glow(Particle::glint(ground(*pos, 1.1), c * 1.6, 0.9));
+                for _ in 0..12 {
+                    fx.glow(Particle::spark(ground(*pos, 1.0), Vec3::ZERO, 6.0, c * 1.4));
                 }
                 flash(&mut commands, ground(*pos, 1.6), LinearRgba::rgb(0.8, 0.9, 1.0), 350_000.0);
                 if *target == me {
@@ -790,26 +872,26 @@ fn react(
                 }
             }
             GameEvent::Sim(SimEvent::Staggered { pos, .. }) => {
-                let c = LinearRgba::rgb(1.6, 1.1, 0.35);
+                let c = LinearRgba::rgb(1.1, 0.42, 0.13);
                 fx.ring(ground(*pos, 0.9), 1.6, c, 0.3);
-                for _ in 0..18 {
+                for _ in 0..9 {
                     fx.glow(Particle::spark(ground(*pos, 1.4), Vec3::Y * 2.0, 3.4, c * 2.0));
                 }
                 say(
                     &mut commands,
                     ground(*pos, 2.5),
                     "STAGGERED".into(),
-                    Color::srgb(1.0, 0.78, 0.3),
+                    Color::srgb(0.90, 0.52, 0.25),
                     22.0,
                     0.9,
                 );
             }
             GameEvent::Sim(SimEvent::Executed { source, pos, dir }) => {
-                let gold = LinearRgba::rgb(2.2, 1.3, 0.35);
+                let gold = LinearRgba::rgb(1.7, 0.5, 0.16);
                 let at = ground(*pos, 1.0);
                 fx.ring(ground(*pos, 0.1), 3.4, gold, 0.4);
                 fx.ring(at, 2.0, LinearRgba::rgb(2.4, 0.4, 0.2), 0.25);
-                fx.glow(Particle { life: 0.24, ..Particle::glint(at, gold * 4.0, 2.4) });
+                fx.glow(Particle { life: 0.24, ..Particle::glint(at, gold * 1.8, 1.2) });
                 fx.slashes.push(Slash {
                     pos: at,
                     dir: -*dir,
@@ -819,8 +901,20 @@ fn react(
                     age: 0.0,
                     grand: true,
                 });
-                for _ in 0..48 {
+                for _ in 0..14 {
                     fx.glow(Particle::spark(at, ground(*dir, 0.3) * 6.5, 5.0, gold * 1.7));
+                }
+                for i in 0..46 {
+                    let gore = if i % 4 == 0 {
+                        LinearRgba::new(0.15, 0.125, 0.095, 1.0)
+                    } else {
+                        LinearRgba::new(0.13, 0.006, 0.008, 1.0)
+                    };
+                    fx.smoke(Particle {
+                        gravity: 11.0,
+                        life: 0.9,
+                        ..Particle::spark(at, ground(*dir, 0.5) * 6.0 + Vec3::Y * 2.0, 3.6, gore)
+                    });
                 }
                 for i in 0..3 {
                     let p = *pos + *dir * (0.5 + i as f32 * 0.7);
@@ -833,7 +927,7 @@ fn react(
                     &mut commands,
                     ground(*pos, 2.7),
                     "EXECUTED".into(),
-                    Color::srgb(1.0, 0.5, 0.2),
+                    Color::srgb(0.86, 0.20, 0.10),
                     36.0,
                     1.1,
                 );
@@ -843,7 +937,7 @@ fn react(
                     fx.smoke(Particle::puff(
                         ground(*pos, 0.6),
                         1.5,
-                        LinearRgba::new(0.14, 0.13, 0.15, 0.45),
+                        LinearRgba::new(0.06, 0.054, 0.052, 0.55),
                         0.55,
                     ));
                 }
@@ -855,41 +949,57 @@ fn react(
                 }
             }
             GameEvent::Sim(SimEvent::Raised { pos }) => {
-                fx.ring(ground(*pos, 0.1), 1.4, LinearRgba::rgb(0.3, 0.6, 1.4), 0.6);
-                for _ in 0..24 {
+                fx.ring(ground(*pos, 0.1), 1.4, LinearRgba::rgb(0.25, 0.40, 0.30), 0.6);
+                for _ in 0..26 {
                     let off = fx.random_in_disc(0.8);
-                    fx.glow(Particle {
-                        velocity: Vec3::Y * 2.2,
-                        ..Particle::new(
+                    fx.smoke(Particle {
+                        velocity: Vec3::Y * 1.8,
+                        ..Particle::puff(
                             ground(*pos, 0.1) + off,
-                            LinearRgba::new(0.4, 0.9, 2.4, 0.8),
-                            0.18,
-                            0.8,
+                            0.3,
+                            LinearRgba::new(0.035, 0.055, 0.04, 0.45),
+                            0.35,
                         )
                     });
                 }
             }
             GameEvent::Sim(SimEvent::Opened { pos, .. }) => {
                 shake.add(0.12);
-                for _ in 0..50 {
+                for _ in 0..20 {
                     fx.glow(Particle::spark(
                         ground(*pos, 0.7),
                         Vec3::Y * 4.5,
                         2.0,
-                        LinearRgba::new(3.0, 2.1, 0.7, 1.0),
+                        LinearRgba::new(2.2, 1.1, 0.35, 1.0),
                     ));
                 }
                 flash(&mut commands, ground(*pos, 1.2), LinearRgba::rgb(1.0, 0.8, 0.35), 350_000.0);
             }
             GameEvent::Sim(SimEvent::LevelUp { player, .. }) if Some(*player) == session.client.player => {
                 let p = session.hero_pos();
-                fx.ring(ground(p, 0.1), 3.2, LinearRgba::rgb(1.4, 1.0, 0.35), 0.8);
-                for _ in 0..90 {
+                fx.ring(ground(p, 0.1), 3.2, LinearRgba::rgb(0.9, 0.34, 0.10), 0.8);
+                for i in 0..56 {
                     let off = fx.random_in_disc(1.0);
+                    if i % 2 == 0 {
+                        fx.smoke(Particle {
+                            velocity: Vec3::Y * 2.6,
+                            ..Particle::puff(
+                                ground(p, 0.1) + off,
+                                0.5,
+                                LinearRgba::new(0.02, 0.016, 0.015, 0.6),
+                                0.4,
+                            )
+                        });
+                    }
                     fx.glow(Particle {
                         velocity: Vec3::Y * 3.4,
                         drag: 1.0,
-                        ..Particle::new(ground(p, 0.1) + off, LinearRgba::new(3.2, 2.2, 0.7, 0.9), 0.1, 1.1)
+                        ..Particle::new(
+                            ground(p, 0.1) + off,
+                            LinearRgba::new(3.0, 0.8, 0.12, 0.9),
+                            0.055,
+                            1.2,
+                        )
                     });
                 }
                 flash(&mut commands, ground(p, 1.8), LinearRgba::rgb(1.0, 0.8, 0.4), 500_000.0);
@@ -900,7 +1010,7 @@ fn react(
                     &mut commands,
                     ground(p, 2.2),
                     format!("+{amount}"),
-                    Color::srgb(0.45, 0.95, 0.5),
+                    Color::srgb(0.55, 0.76, 0.48),
                     22.0,
                     0.9,
                 );
@@ -908,7 +1018,12 @@ fn react(
                     let off = fx.random_in_disc(0.6);
                     fx.glow(Particle {
                         velocity: Vec3::Y * 1.6,
-                        ..Particle::new(ground(p, 0.3) + off, LinearRgba::new(0.5, 2.0, 0.6, 0.8), 0.14, 0.8)
+                        ..Particle::new(
+                            ground(p, 0.3) + off,
+                            LinearRgba::new(0.9, 0.05, 0.04, 0.7),
+                            0.09,
+                            0.9,
+                        )
                     });
                 }
             }
@@ -941,9 +1056,9 @@ fn cast_effect(fx: &mut Fx, ability: &AbilityDef, pos: Vec2, dir: Vec2, area: f3
             range: range * area,
             half: degrees.to_radians() * 0.5,
             color: match (own, ability.finisher) {
-                (_, true) => LinearRgba::rgb(2.0, 1.25, 0.45),
-                (true, _) => color * 1.3,
-                _ => LinearRgba::rgb(1.0, 0.5, 0.35),
+                (_, true) => LinearRgba::rgb(1.35, 0.42, 0.14),
+                (true, _) => color * 0.9,
+                _ => LinearRgba::rgb(0.75, 0.20, 0.13),
             },
             age: 0.0,
             grand: ability.finisher,
@@ -955,7 +1070,7 @@ fn cast_effect(fx: &mut Fx, ability: &AbilityDef, pos: Vec2, dir: Vec2, area: f3
                 dir,
                 range: radius * area,
                 half: std::f32::consts::PI,
-                color: LinearRgba::rgb(2.0, 1.25, 0.45),
+                color: LinearRgba::rgb(1.35, 0.42, 0.14),
                 age: 0.0,
                 grand: true,
             });
@@ -965,6 +1080,10 @@ fn cast_effect(fx: &mut Fx, ability: &AbilityDef, pos: Vec2, dir: Vec2, area: f3
             fx.burst(ground(pos, 0.3), radius * area, kind);
             scorch(fx, pos, radius * area, kind);
             fx.ring(ground(pos, 0.12), radius * area, color, 0.4);
+        }
+        Shape::Projectile { .. } if kind == DamageKind::Physical => {
+            let dust = LinearRgba::new(0.04, 0.035, 0.03, 0.4);
+            fx.smoke(Particle::puff(ground(pos + dir * 0.6, 1.0), 0.6, dust, 0.2));
         }
         Shape::Projectile { .. } => {
             for _ in 0..6 {
@@ -979,7 +1098,7 @@ fn cast_effect(fx: &mut Fx, ability: &AbilityDef, pos: Vec2, dir: Vec2, area: f3
         Shape::Dash { .. } => {
             for i in 0..14 {
                 let p = ground(pos + dir * i as f32 * 0.12, 0.5);
-                fx.smoke(Particle::puff(p, 0.8, LinearRgba::new(0.2, 0.2, 0.22, 0.4), 0.4));
+                fx.smoke(Particle::puff(p, 0.8, LinearRgba::new(0.07, 0.065, 0.06, 0.5), 0.45));
             }
         }
         Shape::Zone { .. } => {}
@@ -1037,8 +1156,8 @@ fn draw_swings(time: Res<Time>, mut fx: ResMut<Fx>) {
         }
         let ease = 1.0 - (1.0 - t).powi(3);
         let outer = r.radius * ease;
-        let c = r.color * 2.4 * (1.0 - t);
-        let fade = c.with_alpha(0.55 * (1.0 - t));
+        let c = r.color * 0.8 * (1.0 - t);
+        let fade = c.with_alpha(0.45 * (1.0 - t));
         fx.light.brush(Style::Shock, 0.0).ring(r.pos, outer * 0.68, outer, fade, fade);
         true
     });
@@ -1170,6 +1289,9 @@ fn submit(
                 c.green *= 1.25 - 0.8 * t;
             }
             let (mut r, mut u) = (fx.right * p.size, fx.up * p.size);
+            if p.style == Style::Flame {
+                (r, u) = (r * 1.45, u * 1.75);
+            }
             // Fast sparks smear along their path instead of flying as dots.
             let flat = Vec2::new(p.velocity.dot(fx.right), p.velocity.dot(fx.up));
             let speed = flat.length();
@@ -1197,28 +1319,31 @@ pub fn status_particles(fx: &mut Fx, mask: u16, at: Vec3, height: f32, rate: f32
         let off = fx.random_in_disc(0.35) + Vec3::Y * height * 0.5;
         let p = match s {
             Status::Burning => Particle { size: 0.3, ..Particle::flame(at + off * 0.9) },
-            Status::Poisoned => Particle {
-                velocity: Vec3::Y * 0.7,
-                ..Particle::new(at + off, LinearRgba::new(0.35, 0.9, 0.12, 0.6), 0.13, 0.9)
-            },
+            Status::Poisoned => {
+                fx.smoke(Particle::puff(at + off, 0.3, LinearRgba::new(0.075, 0.10, 0.018, 0.4), 0.22));
+                continue;
+            }
             Status::Shocked => Particle {
                 scatter: 2.0,
                 ..Particle::new(at + off, LinearRgba::new(2.0, 1.6, 3.6, 0.9), 0.1, 0.18)
             },
-            Status::Chilled | Status::Frozen => Particle {
-                velocity: Vec3::NEG_Y * 0.4,
-                ..Particle::new(at + off, LinearRgba::new(0.6, 1.1, 1.8, 0.6), 0.09, 0.8)
-            },
+            Status::Chilled | Status::Frozen => {
+                let mist = LinearRgba::new(0.06, 0.08, 0.09, 0.26);
+                fx.smoke(Particle { gravity: 0.5, ..Particle::puff(at + off, 0.25, mist, 0.26) });
+                continue;
+            }
             // Drawn whole, not as sparks. See `markers::dazed`.
             Status::Staggered => continue,
             Status::Stunned => {
-                let a = at.x + at.z + rate * 40.0;
-                Particle::new(
-                    at + Vec3::new(a.sin() * 0.4, height + 0.25, a.cos() * 0.4),
-                    LinearRgba::new(2.4, 1.9, 0.5, 0.9),
-                    0.1,
-                    0.3,
-                )
+                // Flies. They know before anybody.
+                let a = fx.clock * 9.0 + at.x * 3.0;
+                let around =
+                    Vec3::new(a.sin() * 0.35, height + 0.12 + (a * 1.7).sin() * 0.12, (a * 1.3).cos() * 0.35);
+                fx.smoke(Particle {
+                    scatter: 0.8,
+                    ..Particle::new(at + around, LinearRgba::new(0.004, 0.004, 0.005, 1.0), 0.035, 0.35)
+                });
+                continue;
             }
             Status::Soaked | Status::Oiled | Status::Bleeding => {
                 let drip = Particle {

@@ -544,7 +544,7 @@ fn post() -> Model {
         let s = half - 0.045 + h(1) * 0.03 - c + rough(p * 7.0, 2) * 0.018;
         let q = Vec2::new(p.x - (h(2) - 0.5) * 0.03, p.z - (h(3) - 0.5) * 0.03).abs();
         // Knocked-off corners.
-        let corner = (q.x + q.y) * 0.7071 - s * 1.27;
+        let corner = (q.x + q.y) * std::f32::consts::FRAC_1_SQRT_2 - s * 1.27;
         (q.x.max(q.y) - s).max(corner).max(p.y - 2.86 + c).max(-p.y) * 0.7
     });
     let cap = block(v(0.0, 2.88, 0.0), v(0.32, 0.06, 0.32), 0.02)

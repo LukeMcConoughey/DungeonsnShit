@@ -30,11 +30,33 @@ pub fn pose(shape: &mut Shape, clip: &str, seconds: f32) {
 
 /// Draws a shape seen from `yaw` and `pitch`. Returns rgb rows.
 pub fn draw(shape: &Shape, yaw: f32, pitch: f32, size: usize, centre: Vec3, span: f32) -> Vec<u8> {
+    let (lit, solid) = photograph(shape, yaw, pitch, size, centre, span);
+    lit.iter()
+        .zip(solid)
+        .flat_map(|(c, solid)| {
+            if !solid {
+                return [22; 3];
+            }
+            let c = (*c / (*c + 0.75) * 1.25).powf(1.0 / 2.2);
+            c.to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8)
+        })
+        .collect()
+}
+
+/// The light that arrives at each pixel, and whether anything is there.
+pub fn photograph(
+    shape: &Shape,
+    yaw: f32,
+    pitch: f32,
+    size: usize,
+    centre: Vec3,
+    span: f32,
+) -> (Vec<Vec3>, Vec<bool>) {
     let view = Mat4::from_rotation_x(pitch) * Mat4::from_rotation_y(yaw) * Mat4::from_translation(-centre);
     let k = size as f32 / span;
     let mid = size as f32 * 0.5;
     let mut depth = vec![f32::MIN; size * size];
-    let mut out = vec![22u8; size * size * 3];
+    let mut out = vec![Vec3::ZERO; size * size];
     let lights = [
         (Vec3::new(-0.5, 0.8, 0.6).normalize(), Vec3::new(1.5, 1.15, 0.8) * 1.9),
         (Vec3::new(0.8, 0.3, -0.5).normalize(), Vec3::new(0.35, 0.5, 0.9) * 1.3),
@@ -75,18 +97,19 @@ pub fn draw(shape: &Shape, yaw: f32, pitch: f32, size: usize, centre: Vec3, span
                 let c = c.powf(2.2);
                 let open = f32::from(shape.surface[i[0]][1]) / 255.0;
                 let ember = shape.surface[i[0]][0] == Matter::Ember as u8;
-                let mut lit = if ember { c * 4.0 } else { Vec3::ZERO };
+                // Fire is hottest where it is thickest.
+                let heat = n.z.max(0.0).powi(3);
+                let hot = Vec3::new(1.0, 0.55, 0.16) * heat * heat * 0.9;
+                let mut lit = if ember { c * (0.5 + 2.6 * heat) + hot * c.max_element() } else { Vec3::ZERO };
                 let shiny = if shape.surface[i[0]][0] == Matter::Iron as u8 { 1.6 } else { 0.18 };
                 for (d, l) in lights {
                     let h = (d + Vec3::Z).normalize().dot(n).max(0.0).powf(24.0);
                     lit += c * l * (d.dot(n).max(0.0) + h * shiny * 2.0) * (0.25 + 0.75 * open);
                 }
-                let lit = (lit / (lit + 0.75) * 1.25).powf(1.0 / 2.2);
-                for (j, v) in lit.to_array().into_iter().enumerate() {
-                    out[at * 3 + j] = (v.clamp(0.0, 1.0) * 255.0) as u8;
-                }
+                out[at] = lit;
             }
         }
     }
-    out
+    let solid = depth.iter().map(|d| *d > f32::MIN).collect();
+    (out, solid)
 }

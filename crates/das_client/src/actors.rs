@@ -354,6 +354,7 @@ fn trails(
     if time.delta_secs() == 0.0 {
         return;
     }
+    fx.light.brush(fx::Style::Slash, 3.0);
     for mut a in &mut actors {
         let Some((blade, tip)) = a.blade else { continue };
         if a.motion.edge > 0.05
@@ -373,6 +374,7 @@ fn trails(
             fx.light.ribbon([a0, a1, b1, b0], [u(i - 1), u(i)], a.hot.with_alpha(0.45));
         }
     }
+    fx.light.brush(fx::Style::Flat, 0.0);
 }
 
 fn look_of(kind: EntityKind) -> Option<Look> {
@@ -465,7 +467,7 @@ fn stage(
                 animate::apply(&a.motion, &a.joints, &mut joints);
                 if let Some(d) = ability.and_then(|id| db.ability(id).damage) {
                     let c = palette::damage(d.kind);
-                    a.hot = if slow { LinearRgba::rgb(3.0, 0.9, 0.5) } else { c * 2.4 };
+                    a.hot = if slow { LinearRgba::rgb(1.1, 0.30, 0.13) } else { c * 1.3 };
                 }
                 refinish(a, cue, dt, &mut tags);
                 adorn(
@@ -595,7 +597,7 @@ fn spawn_actor(
         flash: 0.0,
         condition: Condition::default(),
         trail: VecDeque::new(),
-        hot: LinearRgba::rgb(2.0, 2.0, 2.2),
+        hot: LinearRgba::rgb(1.0, 0.95, 0.88),
         rig,
     });
     root
@@ -654,7 +656,7 @@ fn spawn_thing(
             .filter(|d| d.kind != DamageKind::Physical)
             .map(|d| (palette::damage(d.kind), 90_000.0, 0.9)),
         Look::Altar => Some((LinearRgba::rgb(1.0, 0.22, 0.1), 130_000.0, 1.5)),
-        Look::Stairs => Some((LinearRgba::rgb(0.3, 0.75, 1.0), 300_000.0, 1.6)),
+        Look::Stairs => Some((LinearRgba::rgb(0.40, 0.72, 0.66), 300_000.0, 1.6)),
         Look::Chest => Some((LinearRgba::rgb(1.0, 0.66, 0.2), 60_000.0, 1.1)),
         Look::Item(r) if r >= Rarity::Rare => Some((palette::rarity(r).to_linear(), 60_000.0, 0.8)),
         _ => None,
@@ -730,13 +732,13 @@ pub fn place_thing(fx: &mut Fx, thing: &Thing, at: &mut Transform, cue: &Cue, db
             let p = at.translation;
             if kind != DamageKind::Physical {
                 let r = cue.snap.radius();
-                let c = (c * 2.2).with_alpha(0.95);
+                let c = (c * 1.7).with_alpha(0.9);
                 fx.comet(p, ground(cue.dir, 0.0), r * 1.35, c, thing.seed * 10.0);
             }
             let tail = p - ground(cue.dir, 0.0) * 0.9;
             // A streak reads as speed even at low frame rates.
             let side = ground(cue.dir.perp(), 0.0) * cue.snap.radius() * 0.45;
-            let hot = (c * 1.7).with_alpha(0.55);
+            let hot = (c * if kind == DamageKind::Physical { 0.30 } else { 1.2 }).with_alpha(0.5);
             let cold = c.with_alpha(0.0);
             fx.light.quad([p - side, p + side, tail, tail], [hot, hot, cold, cold]);
             if kind == DamageKind::Fire {
@@ -758,12 +760,15 @@ pub fn place_thing(fx: &mut Fx, thing: &Thing, at: &mut Transform, cue: &Cue, db
             let tall = [0.9, 1.7, 3.2, 4.6, 6.5][r as usize];
             let half = fx.right * (0.05 + tall * 0.012);
             let top = base + Vec3::Y * tall;
-            let glow = (c * 1.5).with_alpha(0.6);
+            let glow = (c * 0.7).with_alpha(0.5);
             fx.light.quad(
                 [base - half, base + half, top + half, top - half],
                 [glow, glow, c.with_alpha(0.0), c.with_alpha(0.0)],
             );
-            fx.light.ring(ground(cue.pos, 0.06), 0.0, 0.55, (c * 0.8).with_alpha(0.5), c.with_alpha(0.0));
+            if r > Rarity::Common {
+                let pool = (c * 0.14).with_alpha(0.5);
+                fx.light.ring(ground(cue.pos, 0.06), 0.0, 0.55, pool, c.with_alpha(0.0));
+            }
             if r >= Rarity::Rare && fx.chance(dt * 12.0) {
                 let off = fx.random_in_disc(0.35);
                 fx.glow(Particle {
@@ -773,14 +778,28 @@ pub fn place_thing(fx: &mut Fx, thing: &Thing, at: &mut Transform, cue: &Cue, db
             }
         }
         Look::Embers | Look::HealthOrb => {
-            at.translation.y = 0.35 + wave * 0.06;
-            at.rotation = Quat::from_rotation_y(t * 2.0);
-            let c = if thing.look == Look::Embers {
-                LinearRgba::rgb(1.0, 0.5, 0.12)
+            let heart = thing.look == Look::HealthOrb;
+            at.rotation = Quat::from_rotation_y(thing.seed * 3.0 + if heart { t * 0.7 } else { 0.0 });
+            let c = if heart {
+                // It beats: twice, then a rest.
+                let beat = (t * 1.25).fract();
+                let kick =
+                    (-((beat - 0.10) * 16.0).powi(2)).exp() + 0.6 * (-((beat - 0.30) * 16.0).powi(2)).exp();
+                at.translation.y = 0.42 + wave * 0.04;
+                at.scale = Vec3::splat(1.25 + kick * 0.22);
+                LinearRgba::rgb(0.40, 0.012, 0.012) * (0.6 + kick)
             } else {
-                LinearRgba::rgb(1.0, 0.08, 0.1)
+                if fx.chance(dt * 5.0) {
+                    let off = fx.random_in_disc(0.12);
+                    let hot = LinearRgba::new(2.6, 0.6, 0.08, 0.9);
+                    fx.glow(Particle {
+                        velocity: Vec3::Y * 0.9,
+                        ..Particle::new(base + off, hot, 0.03, 0.9)
+                    });
+                }
+                LinearRgba::rgb(0.40, 0.10, 0.02)
             };
-            fx.light.ring(ground(cue.pos, 0.06), 0.0, 0.5, c.with_alpha(0.45), c.with_alpha(0.0));
+            fx.light.ring(ground(cue.pos, 0.06), 0.0, 0.5, c.with_alpha(0.25), c.with_alpha(0.0));
         }
         Look::Spikes => {
             // Out of the floor in the last moment of the warning.
@@ -797,7 +816,7 @@ pub fn place_thing(fx: &mut Fx, thing: &Thing, at: &mut Transform, cue: &Cue, db
                     let off = fx.random_in_disc(0.8);
                     fx.glow(Particle {
                         velocity: Vec3::Y * 1.1,
-                        ..Particle::new(base + off, LinearRgba::new(0.5, 1.7, 2.8, 0.6), 0.09, 1.8)
+                        ..Particle::new(base + off, LinearRgba::new(0.5, 1.0, 0.95, 0.5), 0.05, 1.8)
                     });
                 }
             }

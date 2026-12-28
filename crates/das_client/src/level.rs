@@ -288,7 +288,7 @@ fn spawn_lights(
         Lantern,
         PointLight {
             color: Color::srgb(1.0, 0.82, 0.62),
-            intensity: 400_000.0,
+            intensity: 520_000.0,
             range: 17.0,
             radius: 0.2,
             shadow_maps_enabled: settings.quality != Quality::Low,

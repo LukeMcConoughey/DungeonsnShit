@@ -78,7 +78,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let soaked = max(damp, smoothstep(-0.022, 0.0, line - p.y) * flat_ground * 0.7);
     color *= mix(1.0, 0.55, soaked);
     rough = mix(rough, 0.42, soaked * 0.7);
-    rough = mix(rough, 0.07, damp * 0.95);
+    rough = mix(rough, 0.17, damp * 0.95);
     pbr.N = normalize(mix(pbr.N, vec3(0.0, 1.0, 0.0), water * 0.97));
     if water > 0.3 {
         // The surface of a puddle is never quite still.
@@ -101,13 +101,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.base_color = vec4(color, 1.0);
     pbr.material.perceptual_roughness = rough;
     pbr.material.metallic = metal(kind, rough);
-    pbr.material.reflectance = vec3(mix(0.35, 0.65, soaked));
+    pbr.material.reflectance = vec3(mix(0.35, 0.50, soaked));
     let shade = open * (0.55 + 0.45 * smoothstep(0.1, 0.6, near.height));
     pbr.diffuse_occlusion *= shade;
     pbr.specular_occlusion *= shade;
 
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr);
+    // It is filthy water. It gives back only so much of the light.
+    let bright = max(out.color.r, max(out.color.g, out.color.b));
+    out.color = vec4(out.color.rgb / (1.0 + bright * damp * 9.0), out.color.a);
     // Torchlight does not reach into joints either.
     out.color = vec4(out.color.rgb * mix(0.22, 1.0, smoothstep(0.0, 0.7, open)) + glow, 1.0);
     out.color = main_pass_post_lighting_processing(pbr, out.color);

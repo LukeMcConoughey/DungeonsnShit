@@ -10,7 +10,7 @@ use bitcode::{Decode, Encode};
 use glam::{Mat4, Quat, Vec3};
 
 /// Bumped whenever the layout changes, so a stale pack fails loudly.
-const VERSION: u16 = 2;
+const VERSION: u16 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackError {
@@ -27,6 +27,7 @@ pub struct Pack {
     pub clips: Vec<Clip>,
     pub figures: Vec<Figure>,
     pub props: Vec<Prop>,
+    pub pictures: Vec<Picture>,
 }
 
 /// One bone. Parents always come before children.
@@ -65,6 +66,14 @@ pub struct Figure {
 pub struct Prop {
     pub name: String,
     pub shape: Packed,
+}
+
+/// A square picture of a skill or a boon, named after it. Rows of sRGB.
+#[derive(Debug, Clone, Default, Encode, Decode)]
+pub struct Picture {
+    pub name: String,
+    pub size: u16,
+    pub rgb: Vec<u8>,
 }
 
 /// What a surface is made of. The shaders know how each one takes light,
@@ -182,6 +191,10 @@ impl Pack {
 
     pub fn figure(&self, name: &str) -> Option<&Figure> {
         self.figures.iter().find(|f| f.name == name)
+    }
+
+    pub fn picture(&self, name: &str) -> Option<&Picture> {
+        self.pictures.iter().find(|p| p.name == name)
     }
 
     pub fn prop(&self, name: &str) -> Option<&Prop> {

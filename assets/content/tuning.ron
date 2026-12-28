@@ -10,7 +10,7 @@
     // Multipliers on the numbers in monsters.ron and abilities.ron.
     difficulties: [
         (name: "Tourist", text: "Monsters hit softly. For the sights and the loot.", monster_health: 1.1, monster_damage: 1.0, death_save_dc: 5),
-        (name: "Delver", text: "The intended experience. Careless heroes die.", monster_health: 1.6, monster_damage: 2.1, death_save_dc: 10),
+        (name: "Delver", text: "The intended experience. Careless heroes die.", monster_health: 1.75, monster_damage: 2.3, death_save_dc: 10),
         (name: "Doomed", text: "You asked for this. The dungeon agrees.", monster_health: 2.2, monster_damage: 3.0, death_save_dc: 14),
     ],
     floor_health_growth: 0.65,

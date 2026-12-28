@@ -21,9 +21,10 @@ das_worldgen  floors from a seed, collision, pathfinding         depends on rule
 das_sim       the authoritative game: combat, AI, loot, runs     adds bevy_ecs
 das_net       protocol, server, client, prediction               adds renet
 das_art       models and animation clips, packed and posed         no engine
+das_forge     sculpts every model and icon from distance fields  depends on art
 das_client    window, rendering, input, interface, sound         adds Bevy
 das_server    headless dedicated server
-das_tools     art baker, balance bots, benchmarks, content check, telemetry reports
+das_tools     art forge, balance bots, benchmarks, content check, telemetry reports
 ```
 
 Dependencies only point upwards in this list. That is what lets the balance tool play hundreds of full

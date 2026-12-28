@@ -1,6 +1,6 @@
 (
     bases: [
-        (id: "warhammer", name: "Warhammer", slot: Weapon, implicit: [(Power, 12)]),
+        (id: "warhammer", name: "Headsman's Axe", slot: Weapon, implicit: [(Power, 12)]),
         (id: "staff", name: "Ashwood Staff", slot: Weapon, implicit: [(Power, 8), (FocusGain, 10)]),
         (id: "bow", name: "Yew Bow", slot: Weapon, implicit: [(Power, 6), (Haste, 6)]),
         (id: "falchion", name: "Falchion", slot: Weapon, implicit: [(Haste, 12)]),

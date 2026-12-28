@@ -63,7 +63,7 @@
         shape: Nova(radius: 7.0), damage: (dice: "6d8+12", kind: Physical), inflicts: [(status: Stunned)], knockback: -1.0, force: 60),
     (id: "nine_pyres", name: "Nine Pyres", text: "Nine lines of fire walk away from you, and go on burning where they stood.",
         cooldown: 2.0, windup: 0.45, recover: 0.4, mobility: 0.0,
-        shape: Fissure(count: 4, step: 1.75, radius: 1.25, delay: 0.1, gap: 0.16, lanes: 9, duration: 3.0), damage: (dice: "2d6+5", kind: Fire), inflicts: [(status: Burning)], knockback: 1.0, force: 14),
+        shape: Fissure(count: 4, step: 1.75, radius: 1.25, delay: 0.1, gap: 0.16, lanes: 9, fan: 360, duration: 3.0), damage: (dice: "2d6+5", kind: Fire), inflicts: [(status: Burning)], knockback: 1.0, force: 14),
     (id: "crow_feast", name: "Feast of Crows", text: "They know him by now. Wherever he points, they eat.",
         cooldown: 2.0, windup: 0.3, recover: 0.3, mobility: 0.3,
         shape: Zone(range: 13, radius: 4.4, delay: 0.35, duration: 4.5, every: 0.3), damage: (dice: "2d6+4", kind: Physical), inflicts: [(status: Bleeding), (status: Poisoned, chance: 0.3)], force: 6),

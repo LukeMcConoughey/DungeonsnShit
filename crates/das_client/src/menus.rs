@@ -13,7 +13,8 @@ use crate::{
     settings::{Action, Bind, Quality, Settings, default_binds},
     telemetry::Diary,
     widgets::{
-        BAD, BONE, BRASS, Chosen, DIM, GOLD, GOOD, INK_LIGHT, Pressed, button, label, panel, pressable, stack,
+        BAD, BONE, BRASS, Chosen, DIM, GOLD, GOOD, INK, INK_LIGHT, Pressed, button, label, panel, pressable,
+        stack,
     },
 };
 use bevy::{
@@ -27,7 +28,7 @@ use bevy::{
 };
 use das_rules::{
     ContentDb,
-    content::RITE,
+    content::{ArchetypeDef, RITE},
     effects::{Damage, Effect, Shape},
     items::{Item, Rarity, Slot},
     stats::Stat,
@@ -132,7 +133,7 @@ fn open_from_options(
     let sheet = session.as_ref().and_then(|s| s.client.sheet.as_ref());
     let ready = match options.menu.as_deref() {
         Some("boons") => sheet.is_some_and(|s| s.offer.is_some()),
-        Some("inventory") if options.autoplay => sheet.is_some_and(|s| s.bag.len() > 3),
+        Some("inventory") if options.autoplay => sheet.is_some_and(|s| !s.bag.is_empty()),
         _ => !options.autoplay || (sheet.is_some() && time.elapsed_secs() > 6.0),
     };
     let wanted = match options.menu.as_deref() {
@@ -487,13 +488,13 @@ fn rebuild(
     let art = &*art;
     let sheet = session.as_ref().and_then(|s| s.client.sheet.as_ref());
     root.with_children(|p| match (*panel, sheet) {
-        (Panel::Title, _) => title(p, art, &content, &settings, &menu),
+        (Panel::Title, _) => title(p, art, &content, &settings, &menu, &emblems),
         (Panel::Pause, _) => pause_panel(p, art, session.as_deref()),
         (Panel::Settings, _) => settings_panel(p, art, &settings),
         (Panel::Keys, _) => keys_panel(p, art, &settings, &menu),
         (Panel::Inventory, Some(sheet)) => {
             let embers = session.as_ref().and_then(|s| s.me()).map_or(0, |m| m.embers);
-            inventory(p, art, &content, sheet, embers);
+            inventory(p, art, &emblems, &content, sheet, embers);
         }
         (Panel::Boons, Some(sheet)) => boons(p, art, &content, sheet, &emblems),
         (Panel::Summary, _) => {
@@ -506,7 +507,14 @@ fn rebuild(
     });
 }
 
-fn title(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, settings: &Settings, menu: &Menu) {
+fn title(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    db: &ContentDb,
+    settings: &Settings,
+    menu: &Menu,
+    emblems: &Emblems,
+) {
     p.spawn(Node {
         width: percent(100),
         height: percent(100),
@@ -526,34 +534,27 @@ fn title(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, settings: &Set
 
         p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 14.0) })
             .with_children(|p| {
-                // Who.
-                p.spawn(stack(FlexDirection::Row, 14.0)).with_children(|p| {
+                // Who. The names stand at their owners' feet.
+                p.spawn(stack(FlexDirection::Row, 26.0)).with_children(|p| {
                     for (i, a) in db.archetypes.iter().enumerate() {
                         let chosen = usize::from(menu.class) == i;
                         let node = Node {
-                            width: px(300),
-                            padding: px(14).into(),
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(4),
+                            width: px(262),
+                            padding: UiRect::axes(px(10), px(7)),
+                            justify_content: JustifyContent::Center,
                             ..default()
                         };
                         let mut e = p.spawn(pressable(Act::Class(i as u16), node));
                         if chosen {
                             e.insert(Chosen);
                         }
-                        e.with_children(|p| {
-                            let c = Color::srgb(a.color[0], a.color[1], a.color[2]);
-                            p.spawn(label(&art.display_font, &a.name, 26.0, if chosen { GOLD } else { c }));
-                            p.spawn(label(&art.text_font, &a.text, 17.0, BONE));
-                            p.spawn(label(&art.text_font, &a.tagline, 16.0, DIM));
-                            p.spawn(label(&art.bold_font, &a.gift.name, 16.0, GOLD));
-                            p.spawn(label(&art.text_font, &a.gift.text, 15.0, DIM));
-                            let rite = db.ability(a.abilities[RITE].id);
-                            p.spawn(label(&art.bold_font, format!("Rite: {}", rite.name), 16.0, GOLD));
-                            p.spawn(label(&art.text_font, &rite.text, 15.0, DIM));
-                        });
+                        let color = if chosen { GOLD } else { DIM };
+                        e.with_child(label(&art.display_font, &a.name, 27.0, color));
                     }
                 });
+                if let Some(a) = db.archetypes.get(usize::from(menu.class)) {
+                    recruit(p, art, db, a, emblems);
+                }
                 // How hard.
                 p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Row, 8.0) })
                     .with_children(|p| {
@@ -756,9 +757,20 @@ fn slot_name(s: Slot) -> &'static str {
     }
 }
 
+/// A framed photograph of an item, or an empty frame.
+fn portrait(p: &mut ChildSpawnerCommands, picture: Option<Handle<Image>>, size: f32, color: Color) {
+    let frame =
+        Node { width: px(size), height: px(size), flex_shrink: 0.0, border: px(1).into(), ..default() };
+    let mut frame = p.spawn((frame, BackgroundColor(INK), BorderColor::all(color)));
+    if let Some(picture) = picture {
+        frame.insert(ImageNode::new(picture));
+    }
+}
+
 fn item_row(
     p: &mut ChildSpawnerCommands,
     art: &Art,
+    emblems: &Emblems,
     db: &ContentDb,
     item: &Item,
     act: Act,
@@ -766,13 +778,20 @@ fn item_row(
 ) {
     let node = Node {
         width: percent(100),
-        padding: UiRect::axes(px(10), px(5)),
-        justify_content: JustifyContent::SpaceBetween,
-        column_gap: px(8),
+        padding: UiRect::new(px(3), px(10), px(3), px(3)),
+        align_items: AlignItems::Center,
+        column_gap: px(10),
         ..default()
     };
     p.spawn((pressable(act, node), Shows(item.clone()))).with_children(|p| {
-        p.spawn(label(&art.bold_font, item.name(db), 17.0, palette::rarity(item.rarity)));
+        let color = palette::rarity(item.rarity);
+        portrait(p, Some(emblems.item(item)), 50.0, color.with_alpha(0.55));
+        p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..default() }).with_child(label(
+            &art.bold_font,
+            item.name(db),
+            17.0,
+            color,
+        ));
         let better = worn.map_or(item.score(db), |w| item.score(db) - w.score(db));
         let (mark, color) = match better {
             i32::MIN..=-1 => ("-", DIM),
@@ -783,7 +802,58 @@ fn item_row(
     });
 }
 
-fn inventory(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &HeroSheet, embers: u32) {
+/// The chosen hero, in as few words as they would use themselves.
+fn recruit(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, a: &ArchetypeDef, emblems: &Emblems) {
+    let column = |wide: f32| Node { width: px(wide), ..stack(FlexDirection::Column, 3.0) };
+    p.spawn((
+        Node {
+            padding: UiRect::axes(px(22), px(14)),
+            border: px(1).into(),
+            ..stack(FlexDirection::Row, 28.0)
+        },
+        BackgroundColor(INK.with_alpha(0.86)),
+        BorderColor::all(BRASS),
+    ))
+    .with_children(|p| {
+        p.spawn(column(330.0)).with_children(|p| {
+            p.spawn(label(&art.text_font, &a.text, 17.0, BONE));
+            p.spawn(label(&art.text_font, &a.tagline, 16.0, DIM));
+        });
+        p.spawn(column(250.0)).with_children(|p| {
+            p.spawn(label(&art.bold_font, &a.gift.name, 18.0, GOLD));
+            p.spawn(label(&art.text_font, &a.gift.text, 16.0, BONE));
+        });
+        p.spawn(stack(FlexDirection::Row, 8.0)).with_children(|p| {
+            for (i, r) in a.abilities.iter().enumerate() {
+                let rite = i == RITE;
+                let node = Node {
+                    width: px(82),
+                    align_items: AlignItems::Center,
+                    ..stack(FlexDirection::Column, 4.0)
+                };
+                p.spawn(node).with_children(|p| {
+                    p.spawn((
+                        Node { width: px(62), height: px(62), border: px(2).into(), ..default() },
+                        BorderColor::all(if rite { BAD } else { BRASS }),
+                        ImageNode::new(emblems.skills.get(&r.id).cloned().unwrap_or_default()),
+                    ));
+                    let name =
+                        label(&art.text_font, &db.ability(r.id).name, 13.0, if rite { BAD } else { DIM });
+                    p.spawn((name, TextLayout::justify(Justify::Center)));
+                });
+            }
+        });
+    });
+}
+
+fn inventory(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    emblems: &Emblems,
+    db: &ContentDb,
+    sheet: &HeroSheet,
+    embers: u32,
+) {
     p.spawn(panel(Node {
         width: px(1180),
         max_width: percent(98),
@@ -795,25 +865,24 @@ fn inventory(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &He
         p.spawn(Node { width: px(330), ..stack(FlexDirection::Column, 7.0) }).with_children(|p| {
             heading(p, art, &db.archetypes[sheet.archetype as usize].name);
             for slot in Slot::ALL {
-                p.spawn(label(&art.text_font, slot_name(slot), 14.0, DIM));
                 match sheet.gear.get(slot) {
-                    Some(i) => item_row(p, art, db, i, Act::Worn(slot), Some(i)),
+                    Some(i) => item_row(p, art, emblems, db, i, Act::Worn(slot), Some(i)),
                     None => {
                         p.spawn((
                             Node {
                                 width: percent(100),
-                                padding: UiRect::axes(px(10), px(5)),
+                                padding: UiRect::all(px(3)),
                                 border: px(1).into(),
+                                align_items: AlignItems::Center,
+                                column_gap: px(10),
                                 ..default()
                             },
                             BorderColor::all(BRASS.with_alpha(0.3)),
                         ))
-                        .with_child(label(
-                            &art.text_font,
-                            "Nothing",
-                            17.0,
-                            DIM.with_alpha(0.6),
-                        ));
+                        .with_children(|p| {
+                            portrait(p, None, 50.0, BRASS.with_alpha(0.2));
+                            p.spawn(label(&art.text_font, slot_name(slot), 17.0, DIM.with_alpha(0.6)));
+                        });
                     }
                 }
             }
@@ -842,7 +911,7 @@ fn inventory(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &He
                 let mut bag: Vec<_> = sheet.bag.iter().collect();
                 bag.sort_by_key(|i| (i.slot(db) as u8, std::cmp::Reverse(i.score(db))));
                 for i in bag {
-                    item_row(p, art, db, i, Act::Bag(i.uid), sheet.gear.get(i.slot(db)));
+                    item_row(p, art, emblems, db, i, Act::Bag(i.uid), sheet.gear.get(i.slot(db)));
                 }
             });
             p.spawn(label(&art.text_font, format!("{embers} embers. Salvage everything up to:"), 16.0, DIM));
@@ -900,6 +969,7 @@ fn inspect(
     art: Res<Art>,
     content: Res<Content>,
     session: Option<Res<Session>>,
+    emblems: Res<Emblems>,
     items: Query<(&Hovered, &Shows)>,
     details: Query<Entity, With<Details>>,
 ) {
@@ -919,7 +989,7 @@ fn inspect(
             stat_sheet(p, art, db, sheet);
             return;
         };
-        describe(p, art, db, item, sheet);
+        describe(p, art, &emblems, db, item, sheet);
         let slot = item.slot(db);
         match sheet.gear.get(slot) {
             Some(worn) if worn.uid != item.uid => {
@@ -928,15 +998,31 @@ fn inspect(
                     BackgroundColor(BRASS),
                 ));
                 p.spawn(label(&art.text_font, "Wearing now", 15.0, DIM));
-                describe(p, art, db, worn, sheet);
+                describe(p, art, &emblems, db, worn, sheet);
             }
             _ => {}
         }
     });
 }
 
-fn describe(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, item: &Item, sheet: &HeroSheet) {
-    p.spawn(label(&art.display_font, item.name(db), 24.0, palette::rarity(item.rarity)));
+fn describe(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    emblems: &Emblems,
+    db: &ContentDb,
+    item: &Item,
+    sheet: &HeroSheet,
+) {
+    let color = palette::rarity(item.rarity);
+    p.spawn(Node { align_items: AlignItems::Center, column_gap: px(14), ..default() }).with_children(|p| {
+        portrait(p, Some(emblems.item(item)), 96.0, color);
+        p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..default() }).with_child(label(
+            &art.display_font,
+            item.name(db),
+            24.0,
+            color,
+        ));
+    });
     let line = format!(
         "{} {}, item level {}",
         palette::rarity_name(item.rarity),
@@ -1022,14 +1108,14 @@ fn boons(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &HeroSh
                                 ..default()
                             },
                             BorderColor::all(if changes.is_some() { GOLD } else { BRASS }),
-                            ImageNode::new(emblems.0[*id as usize].clone()),
+                            ImageNode::new(emblems.boons[*id as usize].clone()),
                             Pickable::IGNORE,
                         ));
                         let centred = TextLayout::justify(Justify::Center);
                         p.spawn((label(&art.display_font, &b.name, 26.0, GOLD), centred));
                         if let Some(name) = changes {
                             let line = format!("Changes {name}");
-                            p.spawn(label(&art.bold_font, line, 16.0, Color::srgb(1.0, 0.62, 0.26)));
+                            p.spawn(label(&art.bold_font, line, 16.0, Color::srgb(0.88, 0.42, 0.22)));
                         }
                         p.spawn((label(&art.text_font, &b.text, 20.0, BONE), centred));
                         let rank = if b.max_ranks > 1 {

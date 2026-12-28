@@ -103,20 +103,12 @@ fn tomb_box() -> Form {
         (0..4).flat_map(|i| {
             let z = -0.60 + i as f32 * 0.40;
             [-1.0f32, 1.0].map(|s| {
-                let f = Form::new(
-                    v(s * 0.37 - 0.05, 0.10, z - 0.16),
-                    v(s * 0.37 + 0.05, 0.56, z + 0.16),
-                    move |p| {
-                        let q = Vec2::new((p.z - z).abs(), p.y);
-                        let a = if q.y < 0.38 {
-                            q.x - 0.135
-                        } else {
-                            (q - Vec2::new(-0.07, 0.38)).length() - 0.205
-                        };
-                        a.max(0.14 - q.y).max((p.x - s * 0.37).abs() - 0.035)
-                    },
-                );
-                f
+                Form::new(v(s * 0.37 - 0.05, 0.10, z - 0.16), v(s * 0.37 + 0.05, 0.56, z + 0.16), move |p| {
+                    let q = Vec2::new((p.z - z).abs(), p.y);
+                    let a =
+                        if q.y < 0.38 { q.x - 0.135 } else { (q - Vec2::new(-0.07, 0.38)).length() - 0.205 };
+                    a.max(0.14 - q.y).max((p.x - s * 0.37).abs() - 0.035)
+                })
             })
         }),
         0.0,
@@ -690,7 +682,7 @@ fn barrel(name: &str, wood: Paint, foul: bool) -> Model {
         );
         m = m
             .with(run, Paint::new(Matter::Flesh, [0.13, 0.19, 0.03], [0.085, 0.12, 0.025], 0.10), 0.012, 1000)
-            .with(boil, ember([0.42, 0.75, 0.06]), 0.013, 900);
+            .with(boil, ember([0.19, 0.29, 0.02]), 0.013, 900);
     } else {
         // Branded, so nobody drinks it.
         let mark = skull().sized(1.25).stretched(v(1.0, 1.0, 0.35)).moved(v(0.0, 0.36, 0.365));
@@ -716,10 +708,18 @@ fn barrel(name: &str, wood: Paint, foul: bool) -> Model {
                 900,
             )
             .with(
-                egg(v(0.0, 0.90, 0.0), v(0.25, 0.030, 0.25)).lumpy(0.06, 0.02, 4),
-                ember([1.0, 0.24, 0.03]),
-                0.016,
-                300,
+                join(
+                    (0..9).map(|i| {
+                        let a = i as f32 * 2.4;
+                        let r = (i as f32 / 9.0).sqrt() * 0.20;
+                        ball(v(a.sin() * r, 0.905, a.cos() * r), 0.018 + hash(i, 4, 6) * 0.026)
+                    }),
+                    0.0,
+                )
+                .lumpy(0.03, 0.008, 4),
+                ember([0.80, 0.13, 0.015]),
+                0.010,
+                420,
             );
     }
     m
@@ -1257,10 +1257,7 @@ fn hanging(name: &str, dye: [f32; 3], seed: u32) -> Model {
         let side = p.x.abs() - 0.39 + drop * 0.05 + noise(v(0.0, p.y * 9.0, p.x.signum()), seed + 4) * 0.03;
         ((p.z - z).abs() - 0.009).max(end - p.y).max(p.y - 2.43).max(side).max(holes) * 0.6
     });
-    let badge = {
-        let s = skull().sized(2.1).stretched(v(1.0, 1.0, 0.10)).moved(v(0.0, 1.72, 0.318));
-        s
-    };
+    let badge = skull().sized(2.1).stretched(v(1.0, 1.0, 0.10)).moved(v(0.0, 1.72, 0.32));
     let rod = limb(v(-0.47, 2.43, 0.31), v(0.47, 2.45, 0.31), 0.018, 0.018)
         .and(&limb(v(-0.47, 2.43, 0.31), v(-0.56, 2.43, 0.31), 0.030, 0.002), 0.0)
         .and(&limb(v(0.47, 2.45, 0.31), v(0.56, 2.45, 0.31), 0.030, 0.002), 0.0)

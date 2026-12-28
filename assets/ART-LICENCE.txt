@@ -1,3 +1,12 @@
+The models, textures, icons and effects in Dungeons and Shit are made by the
+game's own code (crates/das_forge and crates/das_client).
+
+The movements of the figures (assets/motion.bin, and the clips inside
+assets/art.pack) are adapted from animation clips by Kay Lousberg, who gave
+them to everyone under CC0. The notice that came with the pack follows.
+
+----------------------------------------------------------------------
+
 
 	KayKit : Dungeon Remastered (1.0)
 

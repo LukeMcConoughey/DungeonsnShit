@@ -3,6 +3,27 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version may break
 content files and network compatibility. Clients and servers must match exactly.
 
+## 0.3.0 (28 December 2026)
+
+The dungeon stops being friendly. Not compatible with 0.2.
+
+**Looks**
+
+- Every figure, weapon, room piece and prop is new, sculpted by our own code. No stock models remain
+- Heroes: a gaoler with a headsman's axe and a coffin lid, a woman who was burned once, a gravedigger in a crow's hat
+- Monsters: bound skeletons, flayed ghouls, a drowned soldier, a bloated corpse and a king who towers over all of them
+- Gibbets, coffins, roots, chains, bone heaps, moss, rust, blood and standing water. Colder, darker light
+- Dirty effects: gore, flies, ash, chains through the floor, crows. Far fewer glowing outlines
+- 74 photographed still lifes for skills, boons and items. The bag shows what is in it
+- Rusted globes and skill plates, and a new title screen with each hero's gift and skills
+
+**Fighting**
+
+- Dread, a second resource that killing, executing and perfect dodging fill, and that floors do not reset
+- A rite for each hero, paid for with full dread: The Long Sentence, Nine Pyres and The Crows' Feast
+- A gift for each hero that rewards their own way of fighting
+- Classes and difficulty retuned around both
+
 ## 0.2.0 (28 December 2026)
 
 A new look and a deeper fight. Not compatible with 0.1.

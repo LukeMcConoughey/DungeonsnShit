@@ -168,8 +168,14 @@ impl Bot {
             }
             if slot == RITE {
                 // Saved for a crowd or somebody important.
-                let reach = threat_radius(a.shape).clamp(4.0, 6.0);
-                if me.motor.dread >= DREAD_MAX && gap < reach && (near(reach, pos) >= 4 || foe.elite) {
+                let (reach, crowd) = match a.shape {
+                    Shape::Zone { range, radius, .. } => (range, near(radius, foe.pos())),
+                    s => {
+                        let r = threat_radius(s).clamp(4.0, 6.5);
+                        (r, near(r, pos))
+                    }
+                };
+                if me.motor.dread >= DREAD_MAX && gap < reach && (crowd >= 3 || foe.elite) {
                     *buttons |= Buttons::RITE;
                     break;
                 }

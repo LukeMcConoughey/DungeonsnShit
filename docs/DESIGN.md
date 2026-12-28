@@ -52,18 +52,29 @@ Grazes, advantage, death saves, friendly fire and monster criticals are **rules 
 | --- | --- |
 | Combo | Hold the primary attack. The third blow is a different attack, with more reach and more force. |
 | Poise | Every hit has force. When it adds up to a monster's poise the monster staggers and loses its attack. |
-| Execution | The last blow of a combo, and the Warden's hammer, deal 2.2 times the damage to a staggered monster. |
+| Execution | The last blow of a combo, and the Warden's Skullsplitter, deal 2.2 times the damage to a staggered monster. |
 | Perfect dodge | Avoid a blow in the first moments of a roll. For three seconds the next hit is a critical, 25% stronger. |
+
+## Dread and rites
+
+Killing builds dread, and killing well builds more: executions, perfect dodges and elites. Full dread buys one
+rite. It carries between floors, so saving it for the King is a real choice.
+
+| Hero | Gift | Rite |
+| --- | --- | --- |
+| Warden | Hits the stunned and staggered harder, heals on an execution | **The Long Sentence** drags everyone near into reach and holds them |
+| Ashcaller | Hits the burning harder, kills return focus | **Nine Pyres** burn in lines around her |
+| Gravestalker | Hits the bleeding and poisoned harder, criticals build dread | **The Crows' Feast** strips whatever stands beneath it |
 
 ## Builds
 
-Three sources multiply each other. The class gives four skills. Boons, one of three at each level, bend
+Three sources multiply each other. The class gives four skills, a rite and a gift. Boons, one of three at each level, bend
 them. Gear supplies the numbers, and legendaries and sets supply the twist. All three are lists of the
 same effects, so any item idea can become a boon and the other way round.
 
 | Hero | Loop | Reaches for |
 | --- | --- | --- |
-| Warden | Frost ring twice, freeze, shatter with the hammer | Area, attack speed, thorns |
+| Warden | Frost ring twice, freeze, shatter with the axe | Area, attack speed, thorns |
 | Ashcaller | Oil, then anything that burns; storm on the wet | Area, focus, extra projectiles |
 | Gravestalker | Poison cloud, dash through the bleeding, critical arrows | Critical range, projectiles, dodge effects |
 
@@ -71,6 +82,12 @@ same effects, so any item idea can become a boon and the other way round.
 
 Altars take a third of your health for a good item. Elites glow gold from across a room. Cracked walls
 hide treasure behind an explosion. The stairs are always there, and never locked.
+
+## The look
+
+Grimy, grungy and haunted. People have adult proportions and have been dead, burned or underground. Iron is rusted,
+cloth is torn, and the only clean thing is a blade's edge. Light is scarce and comes from something burning. Bright
+colour is kept for what can kill you or what you came to steal.
 
 ## The voice
 

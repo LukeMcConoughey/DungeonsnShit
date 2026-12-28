@@ -28,10 +28,6 @@ fn ball(r: f32) -> Mesh {
     Sphere::new(r).mesh().uv(12, 8)
 }
 
-fn light(r: f32, g: f32, b: f32) -> Color {
-    Color::linear_rgb(r, g, b)
-}
-
 fn hazard(db: &ContentDb, k: u16) -> DamageKind {
     db.biomes[0]
         .hazards
@@ -64,6 +60,8 @@ pub fn pieces(look: Look, db: &ContentDb) -> Vec<Piece> {
         Look::Item(r) if r >= Rarity::Rare => one("loot_high"),
         Look::Item(r) if r >= Rarity::Magic => one("loot_mid"),
         Look::Item(_) => one("loot_low"),
+        Look::Embers => one("coals"),
+        Look::HealthOrb => one("heart"),
         _ => Vec::new(),
     }
 }
@@ -90,15 +88,6 @@ fn flying(db: &ContentDb, ability: u16) -> Flying {
 pub fn made(look: Look, db: &ContentDb) -> Sculpt {
     let glow = Sculpt::default();
     match look {
-        Look::Embers => (0..5).fold(glow, |g, i| {
-            let a = i as f32 * 1.26;
-            g.add(
-                ball(0.055),
-                at(a.sin() * 0.14, (i % 2) as f32 * 0.09, a.cos() * 0.14),
-                light(4.0, 1.9, 0.4),
-            )
-        }),
-        Look::HealthOrb => glow.add(ball(0.15), Transform::default(), light(4.0, 0.15, 0.18)),
         Look::Projectile(a) if matches!(flying(db, a), Flying::Spell) => {
             let def = db.ability(a);
             let radius = if let Shape::Projectile { radius, .. } = def.shape { radius } else { 0.3 };
@@ -106,7 +95,7 @@ pub fn made(look: Look, db: &ContentDb) -> Sculpt {
             glow.add(
                 ball(radius * 0.34),
                 Transform::default(),
-                Color::LinearRgba(palette::damage(kind) * 7.0),
+                Color::LinearRgba(palette::damage(kind) * 2.6),
             )
         }
         _ => glow,
@@ -135,6 +124,8 @@ mod tests {
             Look::Item(Rarity::Common),
             Look::Item(Rarity::Magic),
             Look::Item(Rarity::Rare),
+            Look::Embers,
+            Look::HealthOrb,
         ];
         for p in looks.into_iter().flat_map(|l| pieces(l, &db)) {
             assert!(pack.prop(p.prop).is_some(), "no prop {}", p.prop);

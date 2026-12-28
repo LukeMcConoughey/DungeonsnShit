@@ -116,6 +116,7 @@ pub fn hero(class: u8) -> Outfit {
                     attack("1H_Melee_Attack_Jump_Chop", 0.74),
                     attack("Block_Attack", 0.4),
                     attack("2H_Melee_Attack_Spinning", 0.3),
+                    attack("2H_Melee_Attack_Chop", 0.82),
                 ],
                 finish: Some(attack("1H_Melee_Attack_Chop", 0.6)),
                 ..HERO_MANNER
@@ -134,6 +135,7 @@ pub fn hero(class: u8) -> Outfit {
                     attack("Spellcast_Shoot", 0.3),
                     attack("2H_Melee_Attack_Chop", 0.82),
                     attack("Throw", 0.75),
+                    attack("Spellcast_Raise", 0.3),
                     attack("Spellcast_Raise", 0.3),
                 ],
                 finish: Some(attack("2H_Melee_Attack_Stab", 0.7)),
@@ -154,6 +156,7 @@ pub fn hero(class: u8) -> Outfit {
                     attack("2H_Ranged_Shoot", 0.1),
                     attack("Dodge_Forward", 0.1),
                     attack("Throw", 0.75),
+                    attack("Spellcast_Raise", 0.3),
                 ],
                 finish: Some(attack("2H_Ranged_Shoot", 0.1)),
                 charge: "Dodge_Forward",

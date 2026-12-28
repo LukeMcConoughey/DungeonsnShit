@@ -12,6 +12,7 @@ mod art;
 mod camera;
 mod eruptions;
 mod fx;
+mod haunts;
 mod hud;
 mod icons;
 mod input;
@@ -98,6 +99,7 @@ fn main() -> AppExit {
         title::plugin,
         fx::plugin,
         eruptions::plugin,
+        haunts::plugin,
     ))
     .add_plugins((
         hud::plugin,

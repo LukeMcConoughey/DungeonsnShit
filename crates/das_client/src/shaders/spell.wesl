@@ -38,20 +38,23 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             a *= f * f;
             color *= 1.0 + 1.8 * f * f * f;
         }
-        // Flame: licked away from below as it ages.
+        // Flame: a tongue, narrow at the tip, torn off as it ages.
         case 2: {
-            let n = cloud(vec3(q.x * 1.5 + seed * 3.7, q.y * 1.1 + now * 0.9 + seed, now * 0.7 + seed));
-            let body = 1.0 - r;
-            let f = smoothstep(0.0, 0.35, body * 1.25 + n * 0.9 - 0.62 - age * 0.72);
-            let heart = smoothstep(0.25, 0.85, body + n * 0.4 - age * 0.9);
-            a *= f;
-            color = mix(color * vec3(0.75, 0.4, 0.3), color * vec3(1.35, 1.75, 2.1), heart);
+            let up = in.uv.y * -1.0 + 1.0;
+            let sway = (cloud(vec3(up * 1.7 - now * 1.6, seed * 3.1, now * 0.5)) - 0.5) * up * 1.1;
+            let n = cloud(vec3(q.x * 2.1 + seed * 3.7, up * 2.6 - now * 2.4 + seed, now * 0.6 + seed));
+            let wide = 0.62 * smoothstep(0.0, 0.22, up) * pow(max(1.0 - up, 0.0), 0.65) * (1.15 - age * 0.55);
+            let body = wide - abs(q.x + sway);
+            let f = smoothstep(0.0, 0.26, body + (n - 0.62) * 0.55 - age * 0.10);
+            let heart = smoothstep(0.12, 0.42, body - up * 0.22 + (n - 0.5) * 0.3 - age * 0.25);
+            a *= f * smoothstep(0.0, 0.34, up);
+            color = mix(color * vec3(0.55, 0.20, 0.12), color * vec3(1.35, 1.6, 1.4), heart);
         }
         // Smoke, lit from above.
         case 3: {
             let n = cloud(vec3(q * 1.25 + seed * 2.3, seed * 1.7 + age * 0.9));
-            a *= smoothstep(0.0, 0.6, 1.0 - r + (n - 0.5) * 1.3 - age * 0.35);
-            color *= 0.55 + n * 0.7 - q.y * 0.25;
+            a *= smoothstep(0.05, 0.75, 1.0 - r + (n - 0.5) * 1.7 - age * 0.35) * smoothstep(1.0, 0.8, r);
+            color *= 0.40 + n * 0.75 - q.y * 0.30;
         }
         // A streak: bright at the front, tapering behind.
         case 4: {
@@ -60,16 +63,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             a *= max(1.0 - thin, 0.0) * smoothstep(0.0, 0.7, along) * smoothstep(1.0, 0.9, along);
             color *= 1.0 + 2.0 * along * max(1.0 - thin * 2.0, 0.0);
         }
-        // Four-pointed glint where a blow lands.
+        // A ragged tear of light where a blow lands.
         case 5: {
-            let spin = seed * 1.3;
-            let c = cos(spin);
-            let s = sin(spin);
-            let e = abs(vec2(q.x * c - q.y * s, q.x * s + q.y * c));
-            let arms = max(0.0, 1.0 - e.x * 1.0 - e.y * 11.0) + max(0.0, 1.0 - e.y * 1.25 - e.x * 11.0);
-            let heart = max(0.0, 1.0 - r * 2.6);
-            a *= clamp(arms + heart * heart * 1.5, 0.0, 1.0);
-            color *= 1.0 + 3.0 * heart;
+            let way = q / max(r, 0.001);
+            let torn = noise3(vec3(way * 3.6, seed * 1.7)) * 0.65 + noise3(vec3(way * 9.0, seed)) * 0.35;
+            let reach = 0.12 + 0.95 * pow(torn, 2.2);
+            let f = smoothstep(reach, reach * 0.35, r);
+            a *= f;
+            color *= 0.7 + 1.8 * smoothstep(0.35, 0.0, r);
         }
         // The path of a blade. u runs tail to head, v from hilt to tip.
         case 6: {
@@ -78,16 +79,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let grain = noise3(vec3(v * 26.0, u * 2.2 - seed, seed));
             let edge = smoothstep(0.0, 0.8, v) * smoothstep(1.0, 0.95, v);
             let tail = pow(u, 1.6);
-            a *= edge * tail * (0.35 + 0.9 * grain);
+            a *= edge * tail * (0.10 + 1.1 * grain * grain);
             let rim = smoothstep(0.78, 0.96, v) * smoothstep(1.0, 0.97, v);
-            color *= 1.0 + 3.2 * rim * tail;
+            color *= 0.8 + 2.4 * rim * tail;
             a = min(a + rim * tail * in.color.a * 0.6, 1.0);
         }
         // Shock wave. v runs outwards.
         case 7: {
             let v = in.uv.y;
             let n = noise3(vec3(p.xz * 3.4, now * 3.0));
-            a *= smoothstep(0.0, 0.85, v) * smoothstep(1.0, 0.93, v) * (0.5 + n * 0.8);
+            a *= smoothstep(0.0, 0.85, v) * smoothstep(1.0, 0.93, v) * smoothstep(0.35, 0.75, n) * 0.9;
             color *= 1.0 + 1.6 * smoothstep(0.8, 0.94, v);
         }
         // Where not to stand: slow chevrons and a crisp edge.
@@ -95,7 +96,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let hatch = abs(fract((p.x + p.z) * 1.1 - now * 0.35) - 0.5);
             let n = noise3(vec3(p.xz * 2.2, now * 0.6));
             a *= 0.42 + 0.22 * smoothstep(0.2, 0.34, hatch) + (n - 0.5) * 0.35;
-            color *= 0.8;
+            // Wet, and not evenly.
+            color *= 0.10 + 0.34 * n;
         }
         // Venom: a slow boil.
         case 9: {
@@ -104,7 +106,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let ragged = smoothstep(1.0, 0.86, v + (n - 0.5) * 0.35);
             let cell = noise3(vec3(p.xz * 5.0, now * 0.8));
             let bubble = smoothstep(0.76, 0.8, cell) * smoothstep(0.92, 0.84, cell);
-            color = mix(color * 0.05, color * 0.26, smoothstep(0.35, 0.75, n)) + color * bubble * 0.6;
+            color = mix(color * 0.03, color * 0.17, smoothstep(0.35, 0.75, n)) + color * bubble * 0.35;
             a *= ragged * (0.5 + n * 0.45);
         }
         // Burning ground: a crust with light in the cracks.
@@ -143,7 +145,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let ragged = smoothstep(1.0, 0.94, v + (n - 0.5) * 0.5);
             let film = 0.5 + 0.5 * cos(6.28318 * (n * 3.0 + vec3(0.0, 0.33, 0.67)));
             let sheen = smoothstep(0.42, 0.6, n) * smoothstep(0.78, 0.6, n);
-            color = vec3(0.006, 0.005, 0.005) + film * sheen * 0.045;
+            color = vec3(0.006, 0.005, 0.005) + film * sheen * vec3(0.012, 0.009, 0.010);
             a *= ragged * 0.95;
         }
         // Splashes and scorch marks.
@@ -162,8 +164,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let line = 1.0 - smoothstep(0.0, 0.035, abs(v - mix(0.45, 0.8, tri)));
             let rims = (1.0 - smoothstep(0.0, 0.02, abs(v - 0.96))) + (1.0 - smoothstep(0.0, 0.015, abs(v - 0.82)));
             let runes = ticks * smoothstep(0.84, 0.86, v) * smoothstep(0.94, 0.92, v);
-            a *= clamp(line + rims + runes + 0.1 * smoothstep(1.0, 0.9, v), 0.0, 1.0) * step(v, 1.0);
-            color *= 1.4;
+            // Scratched into the floor by somebody in a hurry.
+            let scrape = smoothstep(0.30, 0.62, noise3(vec3(p.xz * 5.5, 3.0))) * (0.6 + 0.4 * noise3(vec3(p.xz * 23.0, 9.0)));
+            a *= clamp((line + rims + runes) * scrape + 0.08 * smoothstep(1.0, 0.9, v), 0.0, 1.0) * step(v, 1.0);
+            color *= 1.3;
         }
         // A comet. One unit is the radius of its head, which sits at the origin.
         case 16: {
@@ -179,6 +183,20 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let f = max(tail * (1.0 - back), head);
             a *= f;
             color = mix(color * vec3(0.8, 0.5, 0.4), color * vec3(1.2, 1.8, 2.2), heart) * (0.6 + 1.2 * f * f);
+        }
+        // An executioner's blade, hanging point down. v runs downwards.
+        case 17: {
+            let wear = (noise3(vec3(q * 7.0, 4.0)) - 0.5) * 0.07;
+            let x = abs(q.x) + wear;
+            let blade = max(x - 0.13 * smoothstep(0.98, 0.45, q.y), max(-0.42 - q.y, q.y - 0.98));
+            let guard = max(x - 0.40, abs(q.y + 0.46 - x * 0.16) - 0.065);
+            let grip = max(x - 0.055, abs(q.y + 0.68) - 0.2);
+            let knob = length(q - vec2(0.0, -0.90)) - 0.095 + wear;
+            let d = min(min(blade, guard), min(grip, knob));
+            let edge = smoothstep(0.03, -0.03, d);
+            let halo = smoothstep(0.16, 0.0, d);
+            color = mix(vec3(0.0), color * (0.75 + 0.5 * smoothstep(0.02, 0.0, abs(q.x))), edge);
+            a *= max(edge, halo * 0.8);
         }
         default: {}
     }

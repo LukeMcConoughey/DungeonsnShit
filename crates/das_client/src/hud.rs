@@ -3,7 +3,8 @@
 use crate::{
     Screen,
     art::Art,
-    icons::{dodge_shape, flask_shape, icon_image, image, plain_icon},
+    icons::{image, picture},
+    library::Library,
     materials::GaugeMaterial,
     menus::Panel,
     palette,
@@ -28,7 +29,7 @@ use das_sim::{
 };
 use das_worldgen::Tile;
 
-const GLOBE: f32 = 176.0;
+const GLOBE: f32 = 184.0;
 const SKILL: f32 = 70.0;
 const SMALL: f32 = 54.0;
 const GRAND: f32 = 88.0;
@@ -161,6 +162,7 @@ fn absolute() -> Node {
 fn build(
     mut commands: Commands,
     art: Res<Art>,
+    library: Res<Library>,
     settings: Res<Settings>,
     mut images: ResMut<Assets<Image>>,
     mut dials: ResMut<Assets<GaugeMaterial>>,
@@ -172,7 +174,7 @@ fn build(
     *banner = Banner::default();
     *tutorial = Tutorial { done: settings.tutorial_done, ..default() };
     let health_color = settings.vision.health().to_linear();
-    let mut red = health_color * 1.5;
+    let mut red = health_color * 0.8;
     red.alpha = 1.0;
     let map_image = images.add(image(4, vec![0; 64]));
     let text = |size: f32, color: Color| label(&art.text_font, "", size, color);
@@ -223,7 +225,7 @@ fn build(
         (dial, value)
     };
     let (health, health_text) = globe(true, red);
-    let (focus, focus_text) = globe(false, LinearRgba::rgb(0.06, 0.32, 1.1));
+    let (focus, focus_text) = globe(false, LinearRgba::rgb(0.13, 0.30, 0.33));
 
     // Everything in the middle at the bottom is one centred column.
     let bottom = ui!(
@@ -261,11 +263,19 @@ fn build(
             display: Display::None,
             ..default()
         },
-        BackgroundColor(Color::srgba(0.24, 0.17, 0.06, 0.95)),
+        BackgroundColor(Color::srgba(0.15, 0.045, 0.035, 0.95)),
         BorderColor::all(GOLD),
     );
     let key = settings.bind(Action::Boons).label();
-    ui!(boon, label(&art.bold_font, format!("Level up! Press {key} to choose a boon"), 19.0, GOLD));
+    ui!(
+        boon,
+        label(
+            &art.bold_font,
+            format!("Something in the dark has noticed you. Press {key} to choose a boon"),
+            19.0,
+            GOLD
+        )
+    );
     let statuses = ui!(bottom, Node { height: px(22), ..default() });
     let statuses = ui!(statuses, bold(17.0, GOLD));
 
@@ -299,10 +309,10 @@ fn build(
             SkillSlot { dial, time, shown: None, flash: 0.0, waiting: false }
         })
         .collect();
-    let picture = images.add(plain_icon(LinearRgba::rgb(0.55, 0.75, 0.9), dodge_shape));
-    let (dodge, _) = slot(settings.bind(Action::Dodge).label(), SMALL, Some(picture));
-    let picture = images.add(plain_icon(LinearRgba::rgb(0.85, 0.05, 0.06), flask_shape));
-    let (flask, flasks) = slot(settings.bind(Action::Flask).label(), SMALL, Some(picture));
+    let boot = images.add(picture(&library.pack, "dodge"));
+    let (dodge, _) = slot(settings.bind(Action::Dodge).label(), SMALL, Some(boot));
+    let bottle = images.add(picture(&library.pack, "flask"));
+    let (flask, flasks) = slot(settings.bind(Action::Flask).label(), SMALL, Some(bottle));
 
     let xp_frame = ui!(
         bottom,
@@ -313,11 +323,11 @@ fn build(
     let xp = ui!(
         xp_frame,
         Node { height: percent(100), ..default() },
-        BackgroundColor(Color::srgb(0.80, 0.58, 0.22))
+        BackgroundColor(Color::srgb(0.56, 0.36, 0.17))
     );
     let line = ui!(bottom, stack(FlexDirection::Row, 26.0));
     let level = ui!(line, bold(15.0, DIM));
-    let embers = ui!(line, bold(15.0, Color::srgb(1.0, 0.62, 0.26)));
+    let embers = ui!(line, bold(15.0, Color::srgb(0.83, 0.44, 0.20)));
 
     // Top: boss, banner, messages.
     let top = ui!(
@@ -551,6 +561,7 @@ fn vitals(
 fn skills(
     session: Res<Session>,
     content: Res<Content>,
+    library: Res<Library>,
     time: Res<Time>,
     mut hud: ResMut<Hud>,
     mut images: ResMut<Assets<Image>>,
@@ -569,7 +580,7 @@ fn skills(
         let def = content.ability(id);
         if slot.shown != Some(id) {
             slot.shown = Some(id);
-            let icon = images.add(icon_image(def));
+            let icon = images.add(picture(&library.pack, &def.id));
             if let Some(mut m) = dials.get_mut(&slot.dial) {
                 m.icon = Some(icon);
                 m.gauge.color = palette::damage(def.damage.map_or(DamageKind::Physical, |d| d.kind));
@@ -593,7 +604,7 @@ fn skills(
         slot.waiting = left > 0.0;
         slot.flash = (slot.flash - time.delta_secs() * 3.0).max(0.0);
         let beat = (time.elapsed_secs() * 3.2).sin() * 0.5 + 0.5;
-        let glow = if rite && !poor { 0.12 + 0.22 * beat } else { 0.0 };
+        let glow = if rite && !poor { -(0.35 + 0.65 * beat) } else { 0.0 };
         let step = match (p.motor.action, p.motor.combo) {
             (Some(a), _) if usize::from(a.slot) == i => f32::from(a.step) + 1.0,
             (None, Some(c)) if usize::from(c.slot) == i => f32::from(c.step),
@@ -602,7 +613,7 @@ fn skills(
         let state = Vec4::new(
             (left / whole).clamp(0.0, 1.0),
             if poor { 0.0 } else { 1.0 },
-            slot.flash * slot.flash + glow,
+            if glow < 0.0 { glow } else { slot.flash * slot.flash },
             step - 0.5,
         );
         turn(&mut dials, &slot.dial, |m| m.state = state);
@@ -1015,7 +1026,7 @@ fn teach(
             )
         },
         format!(
-            "Hold {} for a three-blow combo. The last blow executes monsters that are staggered. It builds focus, the blue globe.",
+            "Hold {} for a three-blow combo. The last blow executes monsters that are staggered. It builds focus, the pale globe.",
             key(Action::Primary)
         ),
         format!(
@@ -1029,8 +1040,12 @@ fn teach(
         format!("{} and {} are your skills. {combo}", key(Action::Skill1), key(Action::Skill2)),
         format!("Find something to wear, then press {} to look at it.", key(Action::Inventory)),
         "Take the glowing stairs when you are ready. The King is on floor three.".to_owned(),
+        format!(
+            "Killing well builds dread. When the great seal over {} is full, press it and let them see what you are.",
+            key(Action::Rite)
+        ),
     ];
-    let mut did = [false; 7];
+    let mut did = [false; 8];
     did[0] = tutorial.travelled > 5.0;
     did[5] = *panel == Panel::Inventory;
     for e in events.read() {
@@ -1038,6 +1053,7 @@ fn teach(
             GameEvent::Predicted(MotorEvent::Fired { slot, .. }) => match slot {
                 0 => did[1] = true,
                 1 => did[2] = true,
+                4 => did[7] = true,
                 _ => did[4] = true,
             },
             GameEvent::Predicted(MotorEvent::Dodged) => did[3] = true,

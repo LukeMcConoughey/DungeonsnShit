@@ -56,11 +56,11 @@ impl Vision {
 
 pub fn damage(kind: DamageKind) -> LinearRgba {
     match kind {
-        DamageKind::Physical => LinearRgba::rgb(1.0, 0.92, 0.80),
-        DamageKind::Fire => LinearRgba::rgb(1.0, 0.36, 0.06),
-        DamageKind::Cold => LinearRgba::rgb(0.35, 0.72, 1.0),
-        DamageKind::Storm => LinearRgba::rgb(0.66, 0.50, 1.0),
-        DamageKind::Venom => LinearRgba::rgb(0.45, 0.95, 0.18),
+        DamageKind::Physical => LinearRgba::rgb(0.80, 0.70, 0.56),
+        DamageKind::Fire => LinearRgba::rgb(0.95, 0.25, 0.035),
+        DamageKind::Cold => LinearRgba::rgb(0.38, 0.62, 0.74),
+        DamageKind::Storm => LinearRgba::rgb(0.56, 0.48, 0.86),
+        DamageKind::Venom => LinearRgba::rgb(0.42, 0.56, 0.09),
     }
 }
 
@@ -73,7 +73,7 @@ pub fn status(s: Status) -> LinearRgba {
         Status::Shocked => damage(DamageKind::Storm),
         Status::Bleeding => LinearRgba::rgb(0.7, 0.02, 0.02),
         Status::Poisoned => damage(DamageKind::Venom),
-        Status::Stunned | Status::Staggered => LinearRgba::rgb(1.0, 0.85, 0.3),
+        Status::Stunned | Status::Staggered => LinearRgba::rgb(0.95, 0.48, 0.16),
     }
 }
 

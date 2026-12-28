@@ -55,17 +55,17 @@ that sends it anywhere. Testers who want to share send the file themselves. F8 a
 Bots with limited awareness and slow reactions play full runs through the real rules at three skill levels. They catch
 regressions and runaway numbers within minutes. They cannot tell us what is fun.
 
-Baseline for 0.2 at Delver difficulty, 60 seeds each. Bots aim perfectly, so people will win less often.
+Baseline for 0.3 at Delver difficulty, 40 seeds each. Bots aim perfectly, so people will win less often.
 
 | Runs won | Novice | Average | Expert |
 | --- | --- | --- | --- |
-| Warden | 65% | 80% | 88% |
-| Ashcaller | 48% | 73% | 92% |
-| Gravestalker | 53% | 68% | 88% |
+| Warden | 60% | 85% | 82% |
+| Ashcaller | 60% | 62% | 92% |
+| Gravestalker | 52% | 70% | 85% |
 
-Reading it: the Gravestalker is no longer safe for beginners, which was the first complaint about 0.1. Skill still
-matters most for the Ashcaller. The King ends 131 of 147 failed runs, which is far above the target below, so the floors
-before him still ask too little.
+Reading it: with 40 seeds a figure can be off by about 15 points, so the Warden's average and expert are the same.
+Rites first pushed the average from 74% to 81%, and monsters were made tougher to answer. The King ends 86 of the 101 failed
+runs, so the floors before him still ask too little.
 
 **Every balance cycle:** run the bots before and after, change at most three numbers, compare with diaries,
 and write the result in the changelog. Targets: no class more than 15 points from another at the same skill, no boon taken

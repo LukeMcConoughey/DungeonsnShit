@@ -8,6 +8,7 @@ picked because leaving it out would make the answer meaningless.
 - **One biome, three floors.** The Drowned Ossuary: flooded crypts, torches, traps, oil, a secret room or
   two, and a throne at the bottom.
 - **Three heroes,** four skills each, plus a dodge and a flask.
+  Version 0.3 added a gift and a rite to each.
 - **Seven monsters** that ask different questions: a wall, a sniper, a swarm, a summoner to reach, a
   bomb to pop at the right moment, an elite, and a three-stage boss.
 - **Loot.** 13 bases, 18 affixes, 9 legendaries, 2 sets, salvage and reforging. 18 boons.
@@ -36,10 +37,10 @@ voice, and saving mid-run. Runs are meant to be short enough not to need it.
 
 Each ends in a build someone can play.
 
-1. **0.1.x, listen.** Five to eight strangers, the questionnaire in [Iteration](ITERATION.md), and the
+1. **First, listen.** Five to eight strangers, the questionnaire in [Iteration](ITERATION.md), and the
    first balance pass on human data. Real GPU numbers. Controller support.
-2. **0.2, a reason to return.** A small camp between runs, unlockable starting boons, a second biome
+2. **Next, a reason to return.** A small camp between runs, unlockable starting boons, a second biome
    with one new environmental rule, and 12 more legendaries.
-3. **0.3, the other chair.** A prototype of the dungeon lord: one player, a budget, a map view and the
+3. **Then, the other chair.** A prototype of the dungeon lord: one player, a budget, a map view and the
    existing monsters, played over the existing server.
-4. **0.4, safe in public.** Encrypted sessions, a lobby, relays so nobody forwards ports, replay audits.
+4. **After that, safe in public.** Encrypted sessions, a lobby, relays so nobody forwards ports, replay audits.

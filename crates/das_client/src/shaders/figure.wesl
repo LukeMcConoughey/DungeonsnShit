@@ -140,7 +140,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr);
     // Torchlight does not reach into folds either.
-    var lit = out.color.rgb * mix(0.35, 1.0, smoothstep(0.0, 0.75, open));
+    // More of it reaches people than the floor they stand on, or nobody would
+    // ever find themselves down here.
+    var lit = out.color.rgb * mix(0.35, 1.0, smoothstep(0.0, 0.75, open)) * 1.55;
     let facing = clamp(abs(dot(n, pbr.V)), 0.0, 1.0);
     let rim = pow(1.0 - facing, 3.5) * open * (0.25 + 0.75 * clamp(n.y * 0.5 + 0.3 - n.z * 0.7, 0.0, 1.0));
     lit += figure.rim.rgb * figure.rim.a * rim + glow;

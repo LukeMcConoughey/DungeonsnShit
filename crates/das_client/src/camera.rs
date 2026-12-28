@@ -46,7 +46,7 @@ impl Shake {
 }
 
 const FOV: f32 = 38.0;
-const OFFSET: Vec3 = Vec3::new(0.0, 12.7, 9.5);
+const OFFSET: Vec3 = Vec3::new(0.0, 10.9, 8.7);
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Shake>()
@@ -64,13 +64,13 @@ fn spawn(mut commands: Commands, content: Res<Content>, mut images: ResMut<Asset
     commands.insert_resource(GlobalAmbientLight::NONE);
     // A faint cold key light gives shapes an edge where no torch reaches.
     commands.spawn((
-        DirectionalLight { color: Color::srgb(0.45, 0.76, 1.0), illuminance: 700.0, ..default() },
+        DirectionalLight { color: Color::srgb(0.55, 0.74, 0.80), illuminance: 620.0, ..default() },
         Transform::from_xyz(-3.0, 6.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
         Mist,
         FogVolume {
-            fog_color: Color::srgb(0.75, 0.82, 1.0),
+            fog_color: Color::srgb(0.74, 0.82, 0.80),
             density_factor: 0.017,
             absorption: 0.12,
             scattering: 0.55,
@@ -99,12 +99,12 @@ fn spawn(mut commands: Commands, content: Res<Content>, mut images: ResMut<Asset
         EnvironmentMapLight::hemispherical_gradient(
             &mut images,
             sky,
-            Color::srgb(0.11, 0.19, 0.24),
+            Color::srgb(0.13, 0.18, 0.18),
             Color::srgb(0.20, 0.13, 0.09),
         )
         .with_intensity(330.0),
         ColorGrading {
-            global: ColorGradingGlobal { post_saturation: 1.12, exposure: 0.45, ..default() },
+            global: ColorGradingGlobal { post_saturation: 0.98, exposure: 0.62, ..default() },
             shadows: section(1.0, 1.0, 1.0, 0.0),
             midtones: section(1.05, 1.06, 1.02, 0.0),
             highlights: section(1.05, 1.0, 1.04, 0.0),
@@ -152,7 +152,7 @@ fn follow(
     if *screen.get() == Screen::Menu {
         // Eye level with the heroes behind the title.
         let sway = (time.elapsed_secs() * 0.25).sin() * 0.12;
-        *camera = Transform::from_xyz(sway, 2.1, 8.1).looking_at(Vec3::new(0.0, 0.88, 0.0), Vec3::Y);
+        *camera = Transform::from_xyz(sway, 1.35, 7.3).looking_at(Vec3::new(0.0, 0.42, 0.0), Vec3::Y);
         for mut m in &mut mist {
             m.translation = Vec3::new(0.0, 1.2, 0.0);
         }

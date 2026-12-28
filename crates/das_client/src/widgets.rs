@@ -7,14 +7,14 @@ use bevy::{
     prelude::*,
 };
 
-pub const INK: Color = Color::srgba(0.035, 0.032, 0.045, 0.95);
-pub const INK_LIGHT: Color = Color::srgba(0.10, 0.09, 0.115, 0.95);
-pub const BRASS: Color = Color::srgb(0.52, 0.40, 0.20);
-pub const GOLD: Color = Color::srgb(0.98, 0.79, 0.42);
-pub const BONE: Color = Color::srgb(0.90, 0.87, 0.80);
-pub const DIM: Color = Color::srgb(0.62, 0.59, 0.55);
-pub const GOOD: Color = Color::srgb(0.45, 0.85, 0.50);
-pub const BAD: Color = Color::srgb(0.95, 0.42, 0.36);
+pub const INK: Color = Color::srgba(0.032, 0.027, 0.025, 0.95);
+pub const INK_LIGHT: Color = Color::srgba(0.078, 0.064, 0.056, 0.95);
+pub const BRASS: Color = Color::srgb(0.33, 0.26, 0.19);
+pub const GOLD: Color = Color::srgb(0.85, 0.66, 0.40);
+pub const BONE: Color = Color::srgb(0.84, 0.79, 0.69);
+pub const DIM: Color = Color::srgb(0.60, 0.55, 0.48);
+pub const GOOD: Color = Color::srgb(0.58, 0.74, 0.44);
+pub const BAD: Color = Color::srgb(0.86, 0.32, 0.25);
 
 /// Does something when clicked.
 #[derive(Component, Clone)]
@@ -52,8 +52,8 @@ fn highlight(
 ) {
     for (hovered, chosen, mut fill, mut edge) in &mut buttons {
         fill.0 = match (hovered.get(), chosen) {
-            (true, _) => Color::srgba(0.30, 0.22, 0.11, 0.97),
-            (_, true) => Color::srgba(0.22, 0.16, 0.08, 0.97),
+            (true, _) => Color::srgba(0.24, 0.075, 0.055, 0.97),
+            (_, true) => Color::srgba(0.155, 0.055, 0.042, 0.97),
             _ => INK_LIGHT,
         };
         *edge = BorderColor::all(if hovered.get() || chosen { GOLD } else { BRASS.with_alpha(0.7) });
@@ -81,7 +81,7 @@ pub fn panel(node: Node) -> impl Bundle {
         Node {
             border: px(2).into(),
             padding: px(20).into(),
-            border_radius: BorderRadius::all(px(4)),
+            border_radius: BorderRadius::all(px(1)),
             ..node
         },
         BackgroundColor(INK),
@@ -95,7 +95,7 @@ pub fn pressable(act: Act, node: Node) -> impl Bundle {
     (
         Press(act),
         Hovered::default(),
-        Node { border: px(1.5).into(), border_radius: BorderRadius::all(px(3)), ..node },
+        Node { border: px(1.5).into(), border_radius: BorderRadius::all(px(1)), ..node },
         BackgroundColor(INK_LIGHT),
         BorderColor::all(BRASS),
     )

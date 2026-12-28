@@ -49,16 +49,22 @@ pub fn adorn(
     match snap.kind {
         EntityKind::Hero { archetype, .. } => {
             let color = if cue.local {
-                settings.vision.friendly()
+                settings.vision.friendly() * 0.35
             } else {
                 let c = db.archetypes[archetype as usize].color;
-                LinearRgba::rgb(c[0], c[1], c[2])
+                LinearRgba::rgb(c[0], c[1], c[2]) * 0.5
             };
             let soft = color.with_alpha(0.0);
-            fx.ground.ring(ground(cue.pos, 0.045), r * 1.35, r * 1.6, soft, color.with_alpha(0.55));
+            fx.ground.ring(
+                ground(cue.pos, 0.045),
+                r * 1.35,
+                r * 1.6,
+                soft,
+                color.with_alpha(if cue.local { 0.22 } else { 0.4 }),
+            );
             if cue.keen {
                 let t = fx.pulse(9.0);
-                let c = LinearRgba::rgb(1.6, 1.5, 1.1);
+                let c = LinearRgba::rgb(1.0, 0.95, 0.85);
                 fx.light.brush(Style::Seal, 0.0).patch(
                     ground(cue.pos, 0.05),
                     r * 2.3,
@@ -70,7 +76,7 @@ pub fn adorn(
                     let off = fx.random_in_disc(r * 1.6);
                     fx.glow(Particle {
                         velocity: Vec3::Y * 2.4,
-                        ..Particle::new(feet + off, LinearRgba::new(2.6, 2.3, 1.4, 0.8), 0.07, 0.6)
+                        ..Particle::new(feet + off, LinearRgba::new(1.5, 1.35, 1.0, 0.7), 0.045, 0.6)
                     });
                 }
             }
@@ -78,7 +84,7 @@ pub fn adorn(
             let side = cue.dir.perp() * 0.13;
             let tip = cue.pos + cue.dir * (r * 1.6 + 0.3);
             let base = cue.pos + cue.dir * (r * 1.6 + 0.05);
-            let c = color.with_alpha(0.7);
+            let c = color.with_alpha(0.5);
             fx.ground.quad(
                 [
                     ground(base - side, 0.045),
@@ -99,19 +105,23 @@ pub fn adorn(
             if snap.elite {
                 let power = usize::from(snap.title).checked_sub(1).and_then(|i| db.elites.get(i));
                 let [red, green, blue] = power.map_or([1.0, 0.62, 0.15], |p| p.color);
-                let c = LinearRgba::rgb(red, green, blue);
+                let c = LinearRgba::rgb(red, green, blue) * 0.4;
                 fx.ground.ring(
                     ground(cue.pos, 0.045),
                     r * 1.4,
                     r * 1.75,
                     c.with_alpha(0.0),
-                    c.with_alpha(0.8),
+                    c.with_alpha(0.5),
                 );
                 if fx.chance(dt * 14.0) {
                     let off = fx.random_in_disc(r * 1.3);
+                    fx.smoke(Particle {
+                        velocity: Vec3::Y * 1.4,
+                        ..Particle::puff(feet + off, 0.2, (c * 0.3).with_alpha(0.5), 0.3)
+                    });
                     fx.glow(Particle {
-                        velocity: Vec3::Y * 1.3,
-                        ..Particle::new(feet + off, (c * 2.6).with_alpha(0.7), 0.1, 1.1)
+                        velocity: Vec3::Y * 1.6,
+                        ..Particle::new(feet + off, (c * 5.0).with_alpha(0.7), 0.045, 1.1)
                     });
                 }
             }
@@ -135,14 +145,19 @@ pub fn adorn(
                 let width = if boss || snap.elite { 0.75 } else { 0.48 };
                 let fill = f32::from(snap.strain) / 255.0;
                 let at = ground(cue.pos, height + 0.45) - fx.up * 0.12;
-                bar(fx, at, width, fill, LinearRgba::rgb(1.0, 0.72, 0.2), 0.5);
+                bar(fx, at, width, fill, LinearRgba::rgb(0.62, 0.50, 0.34), 0.5);
             }
             if bony && snap.pose == Pose::Asleep {
                 // Sleeping soldiers seep, so an ambush is never a surprise twice.
                 if fx.chance(dt * 2.0) {
                     fx.glow(Particle {
                         velocity: Vec3::Y * 0.4,
-                        ..Particle::new(ground(cue.pos, 0.5), LinearRgba::new(0.2, 0.8, 1.4, 0.4), 0.12, 1.4)
+                        ..Particle::new(
+                            ground(cue.pos, 0.5),
+                            LinearRgba::new(0.35, 0.6, 0.35, 0.35),
+                            0.08,
+                            1.4,
+                        )
                     });
                 }
             }
@@ -151,23 +166,21 @@ pub fn adorn(
     }
 }
 
-/// Stars around the head and a gold seal underneath: finish it now.
+/// A blade over the head and a seal underneath: finish it now.
 fn dazed(fx: &mut Fx, at: Vec2, height: f32, r: f32) {
-    let gold = LinearRgba::rgb(2.6, 1.8, 0.5);
+    let blood = LinearRgba::rgb(2.4, 0.42, 0.12);
     let t = fx.pulse(7.0);
     fx.light.brush(Style::Seal, 0.0).patch(
         ground(at, 0.05),
         r * 2.4,
         0.0,
-        (gold * 0.6).with_alpha(0.4 + 0.4 * t),
+        (blood * 0.22).with_alpha(0.4 + 0.4 * t),
     );
-    fx.light.brush(Style::Glint, 0.0);
-    let (right, up) = (fx.right * 0.2, fx.up * 0.2);
-    for i in 0..4 {
-        let a = fx.clock * 4.5 + i as f32 * 1.57;
-        let p = ground(at, height + 0.15 + (a * 2.0).sin() * 0.05) + Vec3::new(a.cos(), 0.0, a.sin()) * 0.42;
-        fx.light.quad([p - right + up, p + right + up, p + right - up, p - right - up], [gold; 4]);
-    }
+    let (right, up) = (fx.right * 0.42, fx.up * 0.42);
+    let p = ground(at, height + 0.62 + t * 0.09);
+    let corners = [p - right + up, p + right + up, p + right - up, p - right - up];
+    fx.overlay.brush(Style::Doom, 0.0).quad(corners, [blood; 4]);
+    fx.overlay.brush(Style::Flat, 0.0);
     fx.light.brush(Style::Flat, 0.0);
 }
 
@@ -179,7 +192,7 @@ fn bar(fx: &mut Fx, at: Vec3, half: f32, fill: f32, color: LinearRgba, thick: f3
         fx.overlay.quad([a + u, b + u, b - u, a - u], [c; 4]);
     };
     rect(-half, half, 0.035, LinearRgba::new(0.0, 0.0, 0.0, 0.8));
-    rect(-half, -half + half * 2.0 * fill, 0.0, color * 1.5);
+    rect(-half, -half + half * 2.0 * fill, 0.0, color * 0.55);
 }
 
 /// Shows where a blow will land and how soon. Fills up as the time runs out.
@@ -242,7 +255,8 @@ pub fn draw_zone(fx: &mut Fx, hostile: bool, db: &ContentDb, cue: &Cue, settings
     let EntityKind::Zone(id) = cue.snap.kind else { return };
     let def = db.ability(id);
     let r = cue.snap.radius();
-    let side = if hostile { settings.vision.hostile() } else { settings.vision.friendly() };
+    let own = palette::damage(def.damage.map_or(DamageKind::Venom, |d| d.kind)) * 0.10;
+    let side = if hostile { settings.vision.hostile() } else { own };
     let at = ground(cue.pos, 0.05);
     let over = ground(cue.pos, 0.056);
     if cue.snap.pose == Pose::Arming {
@@ -263,20 +277,32 @@ pub fn draw_zone(fx: &mut Fx, hostile: bool, db: &ContentDb, cue: &Cue, settings
         fx.ground.brush(Style::Threat, 0.0);
         fx.ground.ring(at, 0.0, r, side.with_alpha(0.08 * k), side.with_alpha(0.30 * k));
         fx.ground.ring(over, 0.0, r * t, side.with_alpha(0.12 * k), side.with_alpha(0.5 * k));
-        fx.ground.brush(Style::Seal, 0.0).patch(over, r, 0.0, side.with_alpha(0.35 + 0.6 * t));
-        fx.ground.brush(Style::Flat, 0.0).ring(over, r - 0.05, r, side.with_alpha(0.9), side.with_alpha(0.9));
+        let seal = if hostile { side } else { side * 1.4 };
+        fx.ground.brush(Style::Seal, 0.0).patch(over, r, 0.0, seal.with_alpha(0.35 + 0.6 * t));
+        fx.ground.brush(Style::Flat, 0.0).ring(
+            over,
+            r - 0.05,
+            r,
+            side.with_alpha(0.9 * k),
+            side.with_alpha(0.9 * k),
+        );
         return;
     }
+    // Other people's fires need an edge you can see. Yours only just.
+    let rim = if hostile { 0.6 } else { 0.16 };
     let oily = def.damage.is_none() && def.inflicts.iter().any(|i| i.status == Status::Oiled);
     if oily {
         fx.ground.brush(Style::Oil, 0.0).ring(at, 0.0, r * 1.06, LinearRgba::WHITE, LinearRgba::WHITE);
         fx.ground.brush(Style::Flat, 0.0);
-        fx.ground.ring(over, r - 0.06, r, side.with_alpha(0.5), side.with_alpha(0.5));
+        fx.ground.ring(over, r - 0.06, r, side.with_alpha(rim), side.with_alpha(rim));
         return;
     }
     let kind = def.damage.map_or(DamageKind::Venom, |d| d.kind);
-    let c = palette::damage(kind);
+    // The crows are shadow enough. See `haunts`.
+    let feast = def.id == "crow_feast";
+    let c = if feast { LinearRgba::rgb(0.10, 0.004, 0.004) } else { palette::damage(kind) * 0.35 };
     let style = match kind {
+        DamageKind::Physical if feast => Style::Splat,
         DamageKind::Fire => Style::Fire,
         DamageKind::Cold => Style::Frost,
         DamageKind::Storm => Style::Storm,
@@ -285,11 +311,12 @@ pub fn draw_zone(fx: &mut Fx, hostile: bool, db: &ContentDb, cue: &Cue, settings
     };
     let depth = match style {
         Style::Threat => 0.15,
+        Style::Splat => 0.45,
         Style::Venom => 0.6,
         _ => 0.95,
     };
     fx.ground.brush(style, 0.0).ring(at, 0.0, r * 1.05, c.with_alpha(depth), c.with_alpha(depth));
-    fx.ground.brush(Style::Flat, 0.0).ring(over, r - 0.05, r, side.with_alpha(0.6), side.with_alpha(0.6));
+    fx.ground.brush(Style::Flat, 0.0).ring(over, r - 0.05, r, side.with_alpha(rim), side.with_alpha(rim));
     let busy = dt * r * r * 3.2;
     for _ in 0..4 {
         if !fx.chance(busy) {
@@ -299,21 +326,34 @@ pub fn draw_zone(fx: &mut Fx, hostile: bool, db: &ContentDb, cue: &Cue, settings
         let p = ground(cue.pos, 0.15) + off;
         match kind {
             DamageKind::Venom => {
-                fx.smoke(Particle::puff(p, 0.4, LinearRgba::new(0.14, 0.34, 0.05, 0.34), 0.6));
+                fx.smoke(Particle::puff(p, 0.4, LinearRgba::new(0.036, 0.048, 0.008, 0.42), 0.6));
                 fx.glow(Particle {
                     velocity: Vec3::Y * 0.9,
-                    ..Particle::new(p, LinearRgba::new(0.4, 1.2, 0.15, 0.6), 0.09, 1.1)
+                    ..Particle::new(p, LinearRgba::new(0.35, 0.5, 0.06, 0.5), 0.06, 1.1)
                 });
             }
-            DamageKind::Fire => fx.glow(Particle { size: 0.38, ..Particle::flame(p) }),
+            DamageKind::Fire => {
+                fx.glow(Particle { size: 0.36, ..Particle::flame(p) });
+                if fx.chance(0.3) {
+                    let soot = LinearRgba::new(0.014, 0.011, 0.010, 0.5);
+                    fx.smoke(Particle { velocity: Vec3::Y * 1.5, ..Particle::puff(p, 0.4, soot, 0.5) });
+                }
+            }
             DamageKind::Cold => {
-                fx.smoke(Particle::puff(p, 0.4, LinearRgba::new(0.20, 0.34, 0.5, 0.26), 0.6));
+                fx.smoke(Particle::puff(p, 0.4, LinearRgba::new(0.05, 0.066, 0.072, 0.26), 0.6));
                 fx.glow(Particle {
                     velocity: Vec3::Y * 1.4,
-                    ..Particle::new(p, LinearRgba::new(0.5, 1.3, 2.4, 0.7), 0.1, 0.8)
+                    ..Particle::new(p, LinearRgba::new(0.6, 0.95, 1.15, 0.5), 0.045, 0.8)
                 });
             }
             DamageKind::Storm => fx.glow(Particle { scatter: 2.0, ..Particle::new(p, c * 3.0, 0.1, 0.25) }),
+            DamageKind::Physical if feast => {
+                fx.smoke(Particle {
+                    gravity: 0.6,
+                    life: 1.4,
+                    ..Particle::puff(p + Vec3::Y, 0.8, LinearRgba::new(0.006, 0.006, 0.008, 0.8), 0.09)
+                });
+            }
             DamageKind::Physical => {
                 // A rain of arrows, seen as streaks and splinters.
                 let up = Vec3::new(-0.5, 5.0, -0.8);

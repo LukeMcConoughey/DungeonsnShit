@@ -112,8 +112,26 @@ fn set_table(mut commands: Commands, content: Res<Content>, mut stage: ResMut<St
         commands.spawn((Table, Fire(1.0), Transform::from_translation(at + Vec3::new(0.0, 0.40, 0.26))));
         commands.spawn((
             Table,
-            PointLight { color: Color::srgb(1.0, 0.5, 0.2), intensity: 160_000.0, range: 12.0, ..default() },
+            PointLight {
+                color: Color::srgb(1.0, 0.45, 0.17),
+                intensity: 170_000.0,
+                range: 12.0,
+                ..default()
+            },
             Transform::from_translation(at + Vec3::new(0.0, 0.8, 0.7)),
+        ));
+    }
+    // Cold light from a crack above and behind, so they stand out from the wall.
+    for x in [-3.2, 0.0, 3.2] {
+        commands.spawn((
+            Table,
+            PointLight {
+                color: Color::srgb(0.42, 0.66, 0.74),
+                intensity: 105_000.0,
+                range: 6.0,
+                ..default()
+            },
+            Transform::from_xyz(x, 3.1, -1.35),
         ));
     }
     commands.spawn((
@@ -121,12 +139,12 @@ fn set_table(mut commands: Commands, content: Res<Content>, mut stage: ResMut<St
         Spotlight,
         PointLight {
             color: Color::srgb(1.0, 0.86, 0.68),
-            intensity: 420_000.0,
+            intensity: 330_000.0,
             range: 12.0,
             shadow_maps_enabled: true,
             ..default()
         },
-        Transform::from_xyz(0.0, 3.4, 3.4),
+        Transform::from_xyz(0.0, 3.0, 3.1),
     ));
 }
 

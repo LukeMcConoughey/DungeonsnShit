@@ -402,9 +402,28 @@ mod tests {
         assert!(DB.ability(fired[2]).finisher);
     }
 
+    #[test]
+    fn a_rite_waits_for_full_dread_and_spends_it() {
+        let (map, p) = (arena(), params());
+        let mut m = HeroMotor::at(Vec2::splat(20.0));
+        let press = |m: &mut HeroMotor| {
+            let mut out = Vec::new();
+            for i in 0..90 {
+                let b = if i == 0 { Buttons::RITE } else { 0 };
+                m.step(&InputFrame::new(i, Vec2::ZERO, Vec2::X, b), &p, &DB, &map, &mut out);
+            }
+            out.iter().any(|e| matches!(e, MotorEvent::Fired { slot: 4, .. }))
+        };
+        m.dread = DREAD_MAX - 1.0;
+        assert!(!press(&mut m), "one short is not enough");
+        m.dread = DREAD_MAX;
+        assert!(press(&mut m));
+        assert!(m.dread < 1.0);
+    }
+
     proptest! {
         #[test]
-        fn replay_is_exact(inputs in prop::collection::vec((any::<[i8; 2]>(), any::<[i16; 2]>(), 0u8..32), 1..200)) {
+        fn replay_is_exact(inputs in prop::collection::vec((any::<[i8; 2]>(), any::<[i16; 2]>(), any::<u8>()), 1..200)) {
             let (map, p) = (arena(), params());
             let run = || {
                 let mut m = HeroMotor::at(Vec2::splat(20.0));

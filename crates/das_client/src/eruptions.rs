@@ -1,9 +1,11 @@
-//! Things that burst out of the floor where a spell lands: stone, ice, thorns.
+//! Things that burst out of the floor where a spell lands: stone, ice,
+//! thorns, chains.
 
 use crate::{
     Screen,
     fx::{Fx, Particle, ground},
-    palette,
+    library::Library,
+    materials::FigureMaterial,
     session::{Content, GameEvent, Session},
 };
 use bevy::prelude::*;
@@ -15,15 +17,14 @@ use das_sim::{SimEvent, motor::MotorEvent};
 
 /// Clusters on screen at once.
 const CROWD: usize = 70;
-const CUTS: usize = 3;
 
 #[derive(Resource)]
 struct Quarry {
-    clusters: [Handle<Mesh>; CUTS],
-    stone: Handle<StandardMaterial>,
-    ice: Handle<StandardMaterial>,
-    cinder: Handle<StandardMaterial>,
-    thorn: Handle<StandardMaterial>,
+    stone: [Handle<Mesh>; 2],
+    ice: [Handle<Mesh>; 2],
+    thorn: [Handle<Mesh>; 2],
+    chain: [Handle<Mesh>; 2],
+    paint: Handle<FigureMaterial>,
 }
 
 #[derive(Component)]
@@ -34,65 +35,27 @@ struct Eruption {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup)
+    app.add_systems(OnEnter(Screen::Game), setup)
         .add_systems(Update, (erupt, heave).chain().run_if(in_state(Screen::Game)))
         .add_systems(OnExit(Screen::Game), clear);
 }
 
-/// A handful of splinters leaning away from a common centre.
-fn cluster(rng: &mut Pcg32) -> Mesh {
-    let mut whole: Option<Mesh> = None;
-    let count = 6;
-    for i in 0..count {
-        let tall = if i == 0 { 1.0 } else { rng.range_f32(0.4, 0.8) };
-        let around = i as f32 / (count - 1) as f32 * std::f32::consts::TAU + rng.range_f32(-0.4, 0.4);
-        let out = if i == 0 { 0.05 } else { rng.range_f32(0.32, 0.55) };
-        let lean = if i == 0 { 0.1 } else { rng.range_f32(0.35, 0.75) };
-        let dir = Vec3::new(around.cos(), 0.0, around.sin());
-        let shard = Cone { radius: 0.19 * (0.5 + tall * 0.5), height: tall }
-            .mesh()
-            .resolution(5)
-            .build()
-            .translated_by(Vec3::Y * tall * 0.42)
-            .rotated_by(Quat::from_axis_angle(Vec3::Y.cross(dir), lean) * Quat::from_rotation_y(around * 3.0))
-            .translated_by(dir * out);
-        match &mut whole {
-            Some(w) => {
-                // Every shard is the same kind of mesh, so this cannot fail.
-                let _ = w.merge(&shard);
-            }
-            None => whole = Some(shard),
-        }
-    }
-    let mut mesh = whole.unwrap_or_else(|| Cone::default().into());
-    // Facets, not a smooth cone: it is broken stone.
-    mesh.duplicate_vertices();
-    mesh.compute_flat_normals();
-    mesh
+fn setup(mut commands: Commands, mut library: ResMut<Library>, mut meshes: ResMut<Assets<Mesh>>) {
+    let mut pair = |names: [&'static str; 2]| names.map(|n| library.prop(&mut meshes, n));
+    commands.insert_resource(Quarry {
+        stone: pair(["teeth_a", "teeth_b"]),
+        ice: pair(["rime_a", "rime_b"]),
+        thorn: pair(["briar_a", "briar_b"]),
+        chain: pair(["fetters", "fetters"]),
+        paint: library.thing.clone(),
+    });
 }
 
-fn setup(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let mut rng = Pcg32::new(41, 6);
-    let mut paint = |color: Color, emissive: LinearRgba, roughness: f32| {
-        materials.add(StandardMaterial {
-            base_color: color,
-            emissive,
-            perceptual_roughness: roughness,
-            reflectance: 0.6,
-            ..default()
-        })
-    };
-    commands.insert_resource(Quarry {
-        clusters: std::array::from_fn(|_| meshes.add(cluster(&mut rng))),
-        stone: paint(Color::srgb(0.36, 0.33, 0.31), LinearRgba::BLACK, 0.95),
-        ice: paint(Color::srgb(0.55, 0.8, 0.98), LinearRgba::rgb(0.03, 0.16, 0.34), 0.12),
-        cinder: paint(Color::srgb(0.1, 0.07, 0.06), LinearRgba::rgb(1.6, 0.32, 0.03), 0.9),
-        thorn: paint(Color::srgb(0.18, 0.3, 0.1), LinearRgba::rgb(0.02, 0.09, 0.0), 0.7),
-    });
+/// What comes up.
+#[derive(Clone, Copy)]
+enum Crop {
+    Of(DamageKind),
+    Chain,
 }
 
 fn erupt(
@@ -107,31 +70,31 @@ fn erupt(
 ) {
     let rng = dice.get_or_insert_with(|| Pcg32::new(12, 8));
     let mut room = CROWD.saturating_sub(live.iter().count());
-    let mut raise = |at: Vec2, size: f32, kind: DamageKind, fx: &mut Fx| {
+    let mut raise = |at: Vec2, size: f32, crop: Crop, fx: &mut Fx| {
         // Nothing grows out of walls, or out of the dark behind them.
         let open = session.as_ref().and_then(|s| s.floor()).is_none_or(|f| !f.map.blocked(at, 0.2));
         if room == 0 || !open {
             return;
         }
         room -= 1;
-        let material = match kind {
-            DamageKind::Physical => &quarry.stone,
-            DamageKind::Cold => &quarry.ice,
-            DamageKind::Fire => &quarry.cinder,
-            DamageKind::Venom => &quarry.thorn,
-            DamageKind::Storm => return,
+        let (cuts, lasts) = match crop {
+            Crop::Of(DamageKind::Physical | DamageKind::Fire) => (&quarry.stone, 0.85),
+            Crop::Of(DamageKind::Cold) => (&quarry.ice, 1.3),
+            Crop::Of(DamageKind::Venom) => (&quarry.thorn, 1.1),
+            Crop::Of(DamageKind::Storm) => return,
+            Crop::Chain => (&quarry.chain, 1.15),
         };
-        let mesh = rng.range_f32(0.0, CUTS as f32) as usize % CUTS;
+        let mesh = usize::from(rng.chance(0.5));
         commands.spawn((
-            Mesh3d(quarry.clusters[mesh].clone()),
-            MeshMaterial3d(material.clone()),
+            Mesh3d(cuts[mesh].clone()),
+            MeshMaterial3d(quarry.paint.clone()),
             Transform::from_translation(ground(at, -2.0))
                 .with_rotation(Quat::from_rotation_y(rng.range_f32(0.0, std::f32::consts::TAU))),
-            Eruption { age: 0.0, lasts: rng.range_f32(0.7, 1.0), size },
+            Eruption { age: 0.0, lasts: lasts * rng.range_f32(0.85, 1.2), size },
         ));
-        let grit = match kind {
-            DamageKind::Physical => LinearRgba::new(0.3, 0.26, 0.22, 0.95),
-            k => (palette::damage(k) * 1.6).with_alpha(0.9),
+        let grit = match crop {
+            Crop::Of(DamageKind::Cold) => LinearRgba::new(0.20, 0.27, 0.30, 0.9),
+            _ => LinearRgba::new(0.10, 0.085, 0.07, 0.95),
         };
         for _ in 0..7 {
             fx.smoke(Particle {
@@ -151,7 +114,7 @@ fn erupt(
                 if let (Shape::Fissure { duration, .. }, Some(d)) = (def.shape, def.damage)
                     && duration <= 0.0
                 {
-                    raise(*pos, blast * 1.15, d.kind, &mut fx);
+                    raise(*pos, blast * 1.15, Crop::Of(d.kind), &mut fx);
                 }
             }
             GameEvent::Sim(SimEvent::Cast { source, ability, pos, area, .. }) if *source != me || me == 0 => {
@@ -166,21 +129,24 @@ fn erupt(
     }
 }
 
-/// Rings of frost stand up in a circle.
-fn ring(
-    def: &das_rules::effects::AbilityDef,
-    at: Vec2,
-    area: f32,
-    raise: &mut dyn FnMut(Vec2, f32, DamageKind),
-) {
-    if let (Shape::Nova { radius }, Some(d)) = (def.shape, def.damage)
-        && d.kind == DamageKind::Cold
-    {
-        let r = radius * area;
+/// Frost stands up in a circle. Chains stand up everywhere.
+fn ring(def: &das_rules::effects::AbilityDef, at: Vec2, area: f32, raise: &mut dyn FnMut(Vec2, f32, Crop)) {
+    let (Shape::Nova { radius }, Some(d)) = (def.shape, def.damage) else { return };
+    let r = radius * area;
+    if def.knockback < 0.0 {
+        // Three rings of chains, so nobody is out of reach of one.
+        for (share, n) in [(0.32, 5u8), (0.62, 9), (0.92, 13)] {
+            for i in 0..n {
+                let a = (f32::from(i) + share * 5.0) / f32::from(n) * std::f32::consts::TAU;
+                raise(at + Vec2::from_angle(a) * r * share, 1.0, Crop::Chain);
+            }
+        }
+    }
+    if d.kind == DamageKind::Cold {
         let n = (r * 3.6) as u32;
         for i in 0..n {
             let a = i as f32 / n as f32 * std::f32::consts::TAU;
-            raise(at + Vec2::from_angle(a) * r * 0.82, 0.95, DamageKind::Cold);
+            raise(at + Vec2::from_angle(a) * r * 0.82, 0.95, Crop::Of(DamageKind::Cold));
         }
     }
 }

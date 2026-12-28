@@ -1,6 +1,6 @@
 # 8. One artist's models, baked into one pack
 
-Status: accepted, 28 December 2026. Replaces [7](0007-generated-art.md).
+Status: replaced by [9](0009-forged-art.md), 28 December 2026. Replaced [7](0007-generated-art.md).
 
 **Context.** Shapes built by code looked amateur, and more code would not have fixed that. Figures need an artist's
 proportions and an animator's timing.

@@ -4,14 +4,14 @@
 //! drowned, mourners in full veils, bone churches, tomb lids that got up.
 
 use crate::{
-    Bind, Model,
+    Model,
     form::{Form, all as join, ball, block, chain, drum, egg, hoop, limb, noise, rough, v},
     heroes::{
         ARM_L, CLOAK, Drape, FAIR, FINE, FOOT_L, LEG_L, NECK, ROBE, TRUNK, arm, bare, boot, claw, fist,
         head_at, hood, jaw, leg, links, sag, skull, trunk,
     },
     on,
-    paint::{BLOOD, BONE, BRASS, CORPSE, GORE, IRON, LEATHER, LINEN, Paint, SLIME, STEEL, cloth, ember},
+    paint::{BLOOD, BONE, BRASS, CORPSE, GORE, IRON, LEATHER, LINEN, Paint, SLIME, cloth, ember},
 };
 use das_art::Matter;
 use glam::{Vec2, Vec3};
@@ -999,12 +999,5 @@ fn king() -> Model {
             on(&["chest", "spine"]),
             0.006,
             1800,
-        )
-        .add(
-            Form::new(v(-0.01, -0.01, -0.01), v(0.01, 0.01, 0.01), |p| p.length() - 0.004),
-            STEEL,
-            Bind::To(vec![0]),
-            0.004,
-            20,
         )
 }

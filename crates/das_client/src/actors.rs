@@ -120,7 +120,9 @@ pub fn plugin(app: &mut App) {
         // Not on entering the state: the first entry comes before start-up systems.
         .add_systems(
             Update,
-            (set_table.run_if(not(any_with_component::<Table>)), pose_table).chain().run_if(in_state(Screen::Menu)),
+            (set_table.run_if(not(any_with_component::<Table>)), pose_table)
+                .chain()
+                .run_if(in_state(Screen::Menu)),
         )
         .add_systems(OnExit(Screen::Menu), clear_table)
         .add_systems(OnExit(Screen::Game), clear);
@@ -160,6 +162,7 @@ fn notice(
     mut stage: ResMut<Stage>,
     mut actors: Query<&mut Actor>,
     transforms: Query<&GlobalTransform>,
+    mut materials: Query<&mut MeshMaterial3d<StandardMaterial>>,
     gibs: Query<(), With<Gib>>,
     settings: Res<Settings>,
     time: Res<Time>,
@@ -168,7 +171,8 @@ fn notice(
         *age += time.delta_secs();
     }
     stage.dead.retain(|_, age| *age < 1.0);
-    let mut room = if settings.quality == Quality::Low { 24 } else { 120usize }.saturating_sub(gibs.iter().count());
+    let mut room =
+        if settings.quality == Quality::Low { 24 } else { 120usize }.saturating_sub(gibs.iter().count());
     for e in events.read() {
         match e {
             GameEvent::FloorReady => {
@@ -188,9 +192,18 @@ fn notice(
                     commands.entity(root).despawn();
                     continue;
                 };
+                if actor.finish == Finish::Flash {
+                    // Remains should not keep glowing from the last blow.
+                    for (e, natural) in &actor.skins {
+                        if let Ok(mut m) = materials.get_mut(*e) {
+                            m.0 = natural.clone();
+                        }
+                    }
+                }
                 let mut rng = Pcg32::new(u64::from(*id), 7);
                 // Fire and shattering throw the pieces further.
-                let force = if matches!(by, DamageKind::Fire) || actor.finish == Finish::Ice { 6.5 } else { 3.6 };
+                let force =
+                    if matches!(by, DamageKind::Fire) || actor.finish == Finish::Ice { 6.5 } else { 3.6 };
                 for joint in actor.joints {
                     let Ok(place) = transforms.get(joint) else { continue };
                     if room == 0 {
@@ -264,9 +277,7 @@ fn look_of(kind: EntityKind) -> Option<Look> {
 
 fn sketch(look: Look, db: &ContentDb) -> Option<Sketch> {
     match look {
-        Look::Hero(c) => {
-            Some(rigs::hero(c, db.archetypes.get(c as usize).map_or([0.5; 3], |a| a.color)))
-        }
+        Look::Hero(c) => Some(rigs::hero(c, db.archetypes.get(c as usize).map_or([0.5; 3], |a| a.color))),
         Look::Monster(k) => db.monsters.get(k as usize).map(|m| rigs::monster(m.figure, m.color)),
         _ => None,
     }
@@ -394,8 +405,11 @@ fn stage(
             continue;
         }
         let entity = if let Some(s) = stage.rigs.get(&look).is_none().then(|| sketch(look, db)).flatten() {
-            let parts =
-                s.parts.map(|p| (p.at, skins(&mut meshes, [p.painted, p.metal, p.glow]))).into_iter().collect();
+            let parts = s
+                .parts
+                .map(|p| (p.at, skins(&mut meshes, [p.painted, p.metal, p.glow])))
+                .into_iter()
+                .collect();
             stage.rigs.insert(look, Rig { parts, style: s.style, height: s.height, stoop: s.stoop });
             spawn_actor(&mut commands, &stage.rigs[&look], &art, cue, look, db)
         } else if let Some(rig) = stage.rigs.get(&look) {
@@ -422,7 +436,14 @@ fn yaw_of(dir: Vec2) -> f32 {
     dir.x.atan2(dir.y)
 }
 
-fn spawn_actor(commands: &mut Commands, rig: &Rig, art: &Art, cue: &Cue, look: Look, db: &ContentDb) -> Entity {
+fn spawn_actor(
+    commands: &mut Commands,
+    rig: &Rig,
+    art: &Art,
+    cue: &Cue,
+    look: Look,
+    db: &ContentDb,
+) -> Entity {
     let (scale, bony) = match look {
         Look::Monster(k) => {
             let m = &db.monsters[k as usize];
@@ -445,7 +466,8 @@ fn spawn_actor(commands: &mut Commands, rig: &Rig, art: &Art, cue: &Cue, look: L
     let mut skins = Vec::new();
     for (i, (at, meshes)) in rig.parts.iter().enumerate() {
         let parent = if matches!(i, HEAD | ARM_R | ARM_L) { joints[TORSO] } else { root };
-        joints[i] = commands.spawn((Transform::from_translation(*at), Visibility::default(), ChildOf(parent))).id();
+        joints[i] =
+            commands.spawn((Transform::from_translation(*at), Visibility::default(), ChildOf(parent))).id();
         dress(commands, joints[i], meshes, art, &mut skins);
     }
     commands.entity(root).insert(Actor {
@@ -565,7 +587,11 @@ fn animate<F: bevy::ecs::query::QueryFilter>(
     let mut g = [Vec3::ZERO; JOINTS];
     let mut drop = -(a.phase.cos().abs() * 0.07 * walk) + breath * 0.008;
     g[TORSO] = Vec3::new(a.stoop + 0.13 * walk + breath * 0.02, a.phase.sin() * 0.12 * walk, 0.0);
-    g[HEAD] = Vec3::new(-a.stoop * 0.8 - 0.08 * walk, (now * 0.6 + snap.id as f32).sin() * 0.12 * (1.0 - walk), 0.0);
+    g[HEAD] = Vec3::new(
+        -a.stoop * 0.8 - 0.08 * walk,
+        (now * 0.6 + snap.id as f32).sin() * 0.12 * (1.0 - walk),
+        0.0,
+    );
     g[LEG_R].x = swing;
     g[LEG_L].x = -swing;
     let (right, left) = match a.style {
@@ -812,7 +838,15 @@ fn adorn(
             let tip = cue.pos + cue.dir * (r * 1.6 + 0.3);
             let base = cue.pos + cue.dir * (r * 1.6 + 0.05);
             let c = color.with_alpha(0.7);
-            fx.ground.quad([ground(base - side, 0.045), ground(base + side, 0.045), ground(tip, 0.045), ground(tip, 0.045)], [c; 4]);
+            fx.ground.quad(
+                [
+                    ground(base - side, 0.045),
+                    ground(base + side, 0.045),
+                    ground(tip, 0.045),
+                    ground(tip, 0.045),
+                ],
+                [c; 4],
+            );
         }
         EntityKind::Monster(k) => {
             if matches!(snap.pose, Pose::Winding(_))
@@ -823,10 +857,19 @@ fn adorn(
             }
             if snap.elite {
                 let c = LinearRgba::rgb(1.0, 0.62, 0.15);
-                fx.ground.ring(ground(cue.pos, 0.045), r * 1.4, r * 1.75, c.with_alpha(0.0), c.with_alpha(0.8));
+                fx.ground.ring(
+                    ground(cue.pos, 0.045),
+                    r * 1.4,
+                    r * 1.75,
+                    c.with_alpha(0.0),
+                    c.with_alpha(0.8),
+                );
                 if fx.chance(dt * 14.0) {
                     let off = fx.random_in_disc(r * 1.3);
-                    fx.glow(Particle { velocity: Vec3::Y * 1.3, ..Particle::new(feet + off, LinearRgba::new(3.0, 1.6, 0.3, 0.7), 0.1, 1.1) });
+                    fx.glow(Particle {
+                        velocity: Vec3::Y * 1.3,
+                        ..Particle::new(feet + off, LinearRgba::new(3.0, 1.6, 0.3, 0.7), 0.1, 1.1)
+                    });
                 }
             }
             let boss = matches!(db.monsters[k as usize].figure, Figure::King);
@@ -838,7 +881,10 @@ fn adorn(
             if a.bony && snap.pose == Pose::Asleep {
                 // Sleeping soldiers seep, so an ambush is never a surprise twice.
                 if fx.chance(dt * 2.0) {
-                    fx.glow(Particle { velocity: Vec3::Y * 0.4, ..Particle::new(ground(cue.pos, 0.5), LinearRgba::new(0.2, 0.8, 1.4, 0.4), 0.12, 1.4) });
+                    fx.glow(Particle {
+                        velocity: Vec3::Y * 0.4,
+                        ..Particle::new(ground(cue.pos, 0.5), LinearRgba::new(0.2, 0.8, 1.4, 0.4), 0.12, 1.4)
+                    });
                 }
             }
         }
@@ -858,7 +904,16 @@ fn bar(fx: &mut Fx, at: Vec3, half: f32, fill: f32, color: LinearRgba) {
 }
 
 /// Shows where a blow will land and how soon. Fills up as the time runs out.
-fn telegraph(fx: &mut Fx, shape: Shape, pos: Vec2, dir: Vec2, radius: f32, t: f32, color: LinearRgba, map: Option<&TileMap>) {
+fn telegraph(
+    fx: &mut Fx,
+    shape: Shape,
+    pos: Vec2,
+    dir: Vec2,
+    radius: f32,
+    t: f32,
+    color: LinearRgba,
+    map: Option<&TileMap>,
+) {
     let c = |a: f32| color.with_alpha(a);
     let at = ground(pos, 0.05);
     let over = ground(pos, 0.055);
@@ -885,7 +940,13 @@ fn telegraph(fx: &mut Fx, shape: Shape, pos: Vec2, dir: Vec2, radius: f32, t: f3
             if let Some(tile) = map.and_then(|m| m.raycast(pos, pos + dir * reach)) {
                 reach = (tile.as_vec2() + 0.5).distance(pos) - 0.4;
             }
-            fx.ground.strip(at + ground(dir * radius, 0.0), at + ground(dir * reach, 0.0), 0.09 + 0.12 * t, c(0.55 * t), c(0.0));
+            fx.ground.strip(
+                at + ground(dir * radius, 0.0),
+                at + ground(dir * reach, 0.0),
+                0.09 + 0.12 * t,
+                c(0.55 * t),
+                c(0.0),
+            );
         }
         Shape::Projectile { .. } => {
             fx.ground.ring(over, radius * 1.4, radius * 1.4 + 1.2 * t, c(0.6), c(0.0));
@@ -896,7 +957,15 @@ fn telegraph(fx: &mut Fx, shape: Shape, pos: Vec2, dir: Vec2, radius: f32, t: f3
     }
 }
 
-fn draw_zone(fx: &mut Fx, stage: &mut Stage, db: &ContentDb, cue: &Cue, settings: &Settings, now: f32, dt: f32) {
+fn draw_zone(
+    fx: &mut Fx,
+    stage: &mut Stage,
+    db: &ContentDb,
+    cue: &Cue,
+    settings: &Settings,
+    now: f32,
+    dt: f32,
+) {
     let EntityKind::Zone(id) = cue.snap.kind else { return };
     let def = db.ability(id);
     let r = cue.snap.radius();
@@ -905,9 +974,11 @@ fn draw_zone(fx: &mut Fx, stage: &mut Stage, db: &ContentDb, cue: &Cue, settings
     let at = ground(cue.pos, 0.05);
     let over = ground(cue.pos, 0.056);
     if cue.snap.pose == Pose::Arming {
+        // Your own spells need less shouting about.
+        let k = if hostile { 1.0 } else { 0.35 };
         let t = f32::from(cue.snap.progress) / 255.0;
-        fx.ground.ring(at, 0.0, r, side.with_alpha(0.08), side.with_alpha(0.30));
-        fx.ground.ring(over, 0.0, r * t, side.with_alpha(0.12), side.with_alpha(0.5));
+        fx.ground.ring(at, 0.0, r, side.with_alpha(0.08 * k), side.with_alpha(0.30 * k));
+        fx.ground.ring(over, 0.0, r * t, side.with_alpha(0.12 * k), side.with_alpha(0.5 * k));
         fx.ground.ring(over, r - 0.07, r, side.with_alpha(0.9), side.with_alpha(0.9));
         return;
     }
@@ -935,12 +1006,18 @@ fn draw_zone(fx: &mut Fx, stage: &mut Stage, db: &ContentDb, cue: &Cue, settings
         match kind {
             DamageKind::Venom => {
                 fx.smoke(Particle::puff(p, 0.4, LinearRgba::new(0.14, 0.34, 0.05, 0.34), 0.6));
-                fx.glow(Particle { velocity: Vec3::Y * 0.9, ..Particle::new(p, LinearRgba::new(0.4, 1.2, 0.15, 0.6), 0.09, 1.1) });
+                fx.glow(Particle {
+                    velocity: Vec3::Y * 0.9,
+                    ..Particle::new(p, LinearRgba::new(0.4, 1.2, 0.15, 0.6), 0.09, 1.1)
+                });
             }
             DamageKind::Fire => fx.glow(Particle { size: 0.38, ..Particle::flame(p) }),
             DamageKind::Cold => {
                 fx.smoke(Particle::puff(p, 0.4, LinearRgba::new(0.20, 0.34, 0.5, 0.26), 0.6));
-                fx.glow(Particle { velocity: Vec3::Y * 1.4, ..Particle::new(p, LinearRgba::new(0.5, 1.3, 2.4, 0.7), 0.1, 0.8) });
+                fx.glow(Particle {
+                    velocity: Vec3::Y * 1.4,
+                    ..Particle::new(p, LinearRgba::new(0.5, 1.3, 2.4, 0.7), 0.1, 0.8)
+                });
             }
             DamageKind::Storm => fx.glow(Particle { scatter: 2.0, ..Particle::new(p, c * 3.0, 0.1, 0.25) }),
             DamageKind::Physical => {}
@@ -987,36 +1064,62 @@ fn place_thing(fx: &mut Fx, thing: &Thing, at: &mut Transform, cue: &Cue, db: &C
             let half = fx.right * (0.05 + tall * 0.012);
             let top = base + Vec3::Y * tall;
             let glow = (c * 1.5).with_alpha(0.6);
-            fx.light.quad([base - half, base + half, top + half, top - half], [glow, glow, c.with_alpha(0.0), c.with_alpha(0.0)]);
+            fx.light.quad(
+                [base - half, base + half, top + half, top - half],
+                [glow, glow, c.with_alpha(0.0), c.with_alpha(0.0)],
+            );
             fx.light.ring(ground(cue.pos, 0.06), 0.0, 0.55, (c * 0.8).with_alpha(0.5), c.with_alpha(0.0));
             if r >= Rarity::Rare && fx.chance(dt * 12.0) {
                 let off = fx.random_in_disc(0.35);
-                fx.glow(Particle { velocity: Vec3::Y * 1.6, ..Particle::new(base + off, (c * 2.5).with_alpha(0.8), 0.08, 1.2) });
+                fx.glow(Particle {
+                    velocity: Vec3::Y * 1.6,
+                    ..Particle::new(base + off, (c * 2.5).with_alpha(0.8), 0.08, 1.2)
+                });
             }
         }
         Look::Embers | Look::HealthOrb => {
             at.translation.y = 0.35 + wave * 0.06;
             at.rotation = Quat::from_rotation_y(t * 2.0);
-            let c = if thing.look == Look::Embers { LinearRgba::rgb(1.0, 0.5, 0.12) } else { LinearRgba::rgb(1.0, 0.08, 0.1) };
+            let c = if thing.look == Look::Embers {
+                LinearRgba::rgb(1.0, 0.5, 0.12)
+            } else {
+                LinearRgba::rgb(1.0, 0.08, 0.1)
+            };
             fx.light.ring(ground(cue.pos, 0.06), 0.0, 0.5, c.with_alpha(0.45), c.with_alpha(0.0));
         }
         Look::Spikes => {
             // Out of the floor in the last moment of the warning.
             let p = f32::from(cue.snap.progress) / 255.0;
-            at.translation.y = if cue.snap.pose == Pose::Live { 0.0 } else { -1.1 + ((p - 0.85) / 0.15).clamp(0.0, 1.0) * 1.1 };
+            at.translation.y = if cue.snap.pose == Pose::Live {
+                0.0
+            } else {
+                -1.1 + ((p - 0.85) / 0.15).clamp(0.0, 1.0) * 1.1
+            };
         }
         Look::Stairs => {
             for _ in 0..2 {
                 if fx.chance(dt * 18.0) {
                     let off = fx.random_in_disc(0.8);
-                    fx.glow(Particle { velocity: Vec3::Y * 1.1, ..Particle::new(base + off, LinearRgba::new(0.5, 1.7, 2.8, 0.6), 0.09, 1.8) });
+                    fx.glow(Particle {
+                        velocity: Vec3::Y * 1.1,
+                        ..Particle::new(base + off, LinearRgba::new(0.5, 1.7, 2.8, 0.6), 0.09, 1.8)
+                    });
                 }
             }
         }
         Look::Altar => {
             if fx.chance(dt * 10.0) {
                 let off = fx.random_in_disc(0.3);
-                fx.smoke(Particle { velocity: Vec3::Y * 0.7, gravity: 0.0, ..Particle::puff(base + Vec3::Y * 0.95 + off, 0.15, LinearRgba::new(0.35, 0.02, 0.02, 0.4), 0.2) });
+                fx.smoke(Particle {
+                    velocity: Vec3::Y * 0.7,
+                    gravity: 0.0,
+                    ..Particle::puff(
+                        base + Vec3::Y * 0.95 + off,
+                        0.15,
+                        LinearRgba::new(0.35, 0.02, 0.02, 0.4),
+                        0.2,
+                    )
+                });
             }
         }
         Look::Barrel(_) if cue.snap.status != 0 => {
@@ -1071,7 +1174,8 @@ fn set_table(
     for class in 0..db.archetypes.len() as u16 {
         let look = Look::Hero(class as u8);
         let Some(s) = sketch(look, db) else { continue };
-        let parts = s.parts.map(|p| (p.at, skins(&mut meshes, [p.painted, p.metal, p.glow]))).into_iter().collect();
+        let parts =
+            s.parts.map(|p| (p.at, skins(&mut meshes, [p.painted, p.metal, p.glow]))).into_iter().collect();
         stage.rigs.insert(look, Rig { parts, style: s.style, height: s.height, stoop: s.stoop });
         let e = spawn_actor(&mut commands, &stage.rigs[&look], &art, &recruit_cue(class, false), look, db);
         commands.entity(e).insert((Table, Recruit(class)));
@@ -1087,10 +1191,24 @@ fn set_table(
         mesh
     };
     let (w, back) = (11.0, -2.3);
-    let floor = [Vec3::new(-w, 0.0, 6.0), Vec3::new(w, 0.0, 6.0), Vec3::new(w, 0.0, back), Vec3::new(-w, 0.0, back)];
-    let wall = [Vec3::new(-w, 0.0, back), Vec3::new(w, 0.0, back), Vec3::new(w, 5.5, back), Vec3::new(-w, 5.5, back)];
-    commands.spawn((Table, Mesh3d(meshes.add(plane(floor, Vec2::new(w * 2.0, 8.3), 0.25))), MeshMaterial3d(art.floor.clone())));
-    commands.spawn((Table, Mesh3d(meshes.add(plane(wall, Vec2::new(w * 2.0, 5.5), 0.36))), MeshMaterial3d(art.wall.clone())));
+    let floor =
+        [Vec3::new(-w, 0.0, 6.0), Vec3::new(w, 0.0, 6.0), Vec3::new(w, 0.0, back), Vec3::new(-w, 0.0, back)];
+    let wall = [
+        Vec3::new(-w, 0.0, back),
+        Vec3::new(w, 0.0, back),
+        Vec3::new(w, 5.5, back),
+        Vec3::new(-w, 5.5, back),
+    ];
+    commands.spawn((
+        Table,
+        Mesh3d(meshes.add(plane(floor, Vec2::new(w * 2.0, 8.3), 0.25))),
+        MeshMaterial3d(art.floor.clone()),
+    ));
+    commands.spawn((
+        Table,
+        Mesh3d(meshes.add(plane(wall, Vec2::new(w * 2.0, 5.5), 0.36))),
+        MeshMaterial3d(art.wall.clone()),
+    ));
     for x in [-3.9, 3.9] {
         commands.spawn((
             Table,
@@ -1101,7 +1219,13 @@ fn set_table(
     commands.spawn((
         Table,
         Spotlight,
-        PointLight { color: Color::srgb(1.0, 0.86, 0.68), intensity: 420_000.0, range: 12.0, shadow_maps_enabled: true, ..default() },
+        PointLight {
+            color: Color::srgb(1.0, 0.86, 0.68),
+            intensity: 420_000.0,
+            range: 12.0,
+            shadow_maps_enabled: true,
+            ..default()
+        },
         Transform::from_xyz(0.0, 3.4, 3.4),
     ));
 }

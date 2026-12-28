@@ -13,6 +13,7 @@ pub const USAGE: &str = "dungeons [options]
   --connect ADDR      join a server right away (IP or IP:PORT)
   --class N           hero for --connect and --autoplay (0, 1 or 2)
   --seed N            play a specific dungeon
+  --floor N           start solo and hosted games on this floor
   --content DIR       load content files from a folder
   --autoplay          let the built-in bot play
   --size WxH          window size
@@ -24,6 +25,7 @@ pub struct Options {
     pub connect: Option<SocketAddr>,
     pub class: u16,
     pub seed: Option<u64>,
+    pub floor: Option<u32>,
     pub content: Option<PathBuf>,
     pub autoplay: bool,
     pub size: Option<(u32, u32)>,
@@ -54,6 +56,10 @@ pub fn parse() -> Result<Option<Options>, String> {
             "--seed" => {
                 let v = value()?;
                 o.seed = Some(v.parse().map_err(|_| bad(&v))?);
+            }
+            "--floor" => {
+                let v = value()?;
+                o.floor = Some(v.parse().map_err(|_| bad(&v))?);
             }
             "--content" => o.content = Some(value()?.into()),
             "--menu" => o.menu = Some(value()?),

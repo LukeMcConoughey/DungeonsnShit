@@ -114,8 +114,24 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(Screen::Game), tear_down)
         .add_systems(
             Update,
-            (vitals, skills, announce, fade_toasts, fade_banner, nearby, chart, party, teach, boss, net_stats)
-                .run_if(in_state(Screen::Game).and_then(resource_exists::<Session>).and_then(resource_exists::<Hud>)),
+            (
+                vitals,
+                skills,
+                announce,
+                fade_toasts,
+                fade_banner,
+                nearby,
+                chart,
+                party,
+                teach,
+                boss,
+                net_stats,
+            )
+                .run_if(
+                    in_state(Screen::Game)
+                        .and_then(resource_exists::<Session>)
+                        .and_then(resource_exists::<Hud>),
+                ),
         );
 }
 
@@ -161,7 +177,11 @@ fn image(size: u32, data: Vec<u8>) -> Image {
 pub fn icon_image(def: &AbilityDef) -> Image {
     const N: u32 = 64;
     let oil = def.inflicts.iter().any(|i| i.status == Status::Oiled);
-    let c = if oil { LinearRgba::rgb(0.55, 0.38, 0.62) } else { palette::damage(def.damage.map_or(DamageKind::Physical, |d| d.kind)) };
+    let c = if oil {
+        LinearRgba::rgb(0.55, 0.38, 0.62)
+    } else {
+        palette::damage(def.damage.map_or(DamageKind::Physical, |d| d.kind))
+    };
     let mut data = Vec::with_capacity((N * N * 4) as usize);
     // Soft-edged coverage from a signed distance.
     let ink = |d: f32| (0.5 - d * 18.0).clamp(0.0, 1.0);
@@ -176,11 +196,13 @@ pub fn icon_image(def: &AbilityDef) -> Image {
             let d = match def.shape {
                 Shape::Arc { degrees, .. } if degrees > 100.0 => {
                     let q = p - Vec2::new(-0.15, 0.35);
-                    let ring = (q.length() - 0.78).abs() - 0.16 * (1.0 - (q.to_angle() + 0.9).abs() * 0.55).max(0.0);
+                    let ring =
+                        (q.length() - 0.78).abs() - 0.16 * (1.0 - (q.to_angle() + 0.9).abs() * 0.55).max(0.0);
                     ring.max((q.to_angle() + 0.9).abs() - 1.5)
                 }
                 Shape::Arc { .. } => {
-                    let head = (p - Vec2::new(0.28, -0.28)).rotate(Vec2::from_angle(0.785)).abs() - Vec2::new(0.36, 0.2);
+                    let head = (p - Vec2::new(0.28, -0.28)).rotate(Vec2::from_angle(0.785)).abs()
+                        - Vec2::new(0.36, 0.2);
                     segment(p, Vec2::new(0.2, -0.2), Vec2::new(-0.7, 0.7), 0.09).min(head.max_element())
                 }
                 Shape::Projectile { count, blast, .. } => {
@@ -189,7 +211,12 @@ pub fn icon_image(def: &AbilityDef) -> Image {
                             .map(|i| {
                                 let a = -1.57 + (f32::from(i) - 2.0) * 0.36;
                                 let o = Vec2::new(0.0, 0.8);
-                                segment(p, o + Vec2::from_angle(a) * 1.45, o + Vec2::from_angle(a) * 0.45, 0.09)
+                                segment(
+                                    p,
+                                    o + Vec2::from_angle(a) * 1.45,
+                                    o + Vec2::from_angle(a) * 0.45,
+                                    0.09,
+                                )
                             })
                             .fold(9.0, f32::min)
                     } else {
@@ -260,7 +287,12 @@ fn build(
     let title = |size: f32, color: Color| label(&art.display_font, "", size, color);
 
     let root = commands
-        .spawn((HudRoot, Node { width: percent(100), height: percent(100), ..absolute() }, Pickable::IGNORE, GlobalZIndex(1)))
+        .spawn((
+            HudRoot,
+            Node { width: percent(100), height: percent(100), ..absolute() },
+            Pickable::IGNORE,
+            GlobalZIndex(1),
+        ))
         .id();
     let mut c = |parent: Entity, bundle: Box<dyn FnOnce(&mut EntityCommands) + '_>| {
         let mut e = commands.spawn((ChildOf(parent), Pickable::IGNORE));
@@ -274,11 +306,8 @@ fn build(
     }
 
     // Red creeps in from the edges when close to death.
-    let danger = ui!(
-        root,
-        Node { width: percent(100), height: percent(100), ..absolute() },
-        danger_gradient(0.0),
-    );
+    let danger =
+        ui!(root, Node { width: percent(100), height: percent(100), ..absolute() }, danger_gradient(0.0),);
 
     // Globes in the corners.
     let mut globe = |left: bool, image: Handle<Image>| {
@@ -304,7 +333,13 @@ fn build(
         );
         let cover = ui!(
             frame,
-            Node { width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..absolute() },
+            Node {
+                width: percent(100),
+                height: percent(100),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..absolute()
+            },
         );
         let value = ui!(cover, bold(21.0, BONE));
         (fill, value)
@@ -381,7 +416,8 @@ fn build(
     }
     let dodge_frame = slot(settings.bind(Action::Dodge).label(), 46.0);
     let flask_frame = slot(settings.bind(Action::Flask).label(), 46.0);
-    let shade_node = || Node { bottom: px(0), left: px(0), width: percent(100), height: percent(0), ..absolute() };
+    let shade_node =
+        || Node { bottom: px(0), left: px(0), width: percent(100), height: percent(0), ..absolute() };
     let centre = || Node {
         width: percent(100),
         height: percent(100),
@@ -392,7 +428,11 @@ fn build(
     let skills = frames
         .into_iter()
         .map(|root| {
-            let icon = ui!(root, Node { width: percent(100), height: percent(100), ..absolute() }, ImageNode::default());
+            let icon = ui!(
+                root,
+                Node { width: percent(100), height: percent(100), ..absolute() },
+                ImageNode::default()
+            );
             let shade = ui!(root, shade_node(), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.78)));
             let middle = ui!(root, centre());
             let time = ui!(middle, bold(22.0, BONE));
@@ -412,7 +452,11 @@ fn build(
         BackgroundColor(INK),
         BorderColor::all(BRASS.with_alpha(0.6)),
     );
-    let xp = ui!(xp_frame, Node { height: percent(100), ..default() }, BackgroundColor(Color::srgb(0.80, 0.58, 0.22)));
+    let xp = ui!(
+        xp_frame,
+        Node { height: percent(100), ..default() },
+        BackgroundColor(Color::srgb(0.80, 0.58, 0.22))
+    );
     let line = ui!(bottom, stack(FlexDirection::Row, 26.0));
     let level = ui!(line, bold(15.0, DIM));
     let embers = ui!(line, bold(15.0, Color::srgb(1.0, 0.62, 0.26)));
@@ -429,7 +473,10 @@ fn build(
             ..absolute()
         },
     );
-    let boss = ui!(top, Node { display: Display::None, align_items: AlignItems::Center, ..stack(FlexDirection::Column, 4.0) });
+    let boss = ui!(
+        top,
+        Node { display: Display::None, align_items: AlignItems::Center, ..stack(FlexDirection::Column, 4.0) }
+    );
     let boss_name = ui!(boss, title(25.0, GOLD));
     let frame = ui!(
         boss,
@@ -437,8 +484,16 @@ fn build(
         BackgroundColor(INK),
         BorderColor::all(BRASS),
     );
-    let boss_fill = ui!(frame, Node { height: percent(100), ..default() }, BackgroundColor(settings.vision.health()));
-    let toasts = ui!(top, Node { margin: UiRect::top(px(8)), align_items: AlignItems::Center, ..stack(FlexDirection::Column, 3.0) });
+    let boss_fill =
+        ui!(frame, Node { height: percent(100), ..default() }, BackgroundColor(settings.vision.health()));
+    let toasts = ui!(
+        top,
+        Node {
+            margin: UiRect::top(px(8)),
+            align_items: AlignItems::Center,
+            ..stack(FlexDirection::Column, 3.0)
+        }
+    );
 
     let banner = ui!(
         root,
@@ -453,11 +508,22 @@ fn build(
         },
     );
     let banner_title = ui!(banner, title(50.0, GOLD));
-    let banner_text = ui!(banner, text(22.0, BONE), Node { max_width: px(760), ..default() }, TextLayout::justify(Justify::Center));
+    let banner_text = ui!(
+        banner,
+        text(22.0, BONE),
+        Node { max_width: px(760), ..default() },
+        TextLayout::justify(Justify::Center)
+    );
 
     let downed = ui!(
         root,
-        Node { top: percent(36), width: percent(100), justify_content: JustifyContent::Center, display: Display::None, ..absolute() },
+        Node {
+            top: percent(36),
+            width: percent(100),
+            justify_content: JustifyContent::Center,
+            display: Display::None,
+            ..absolute()
+        },
     );
     ui!(downed, label(&art.display_font, "You have fallen. An ally can still raise you.", 32.0, BAD));
 
@@ -478,16 +544,45 @@ fn build(
     );
     let hint_text = ui!(hint, text(20.0, BONE));
 
-    let party = ui!(root, Node { left: px(24), top: px(24), ..stack(FlexDirection::Column, 8.0) }, Node { left: px(24), top: px(24), position_type: PositionType::Absolute, ..stack(FlexDirection::Column, 8.0) });
+    let party = ui!(
+        root,
+        Node { left: px(24), top: px(24), ..stack(FlexDirection::Column, 8.0) },
+        Node {
+            left: px(24),
+            top: px(24),
+            position_type: PositionType::Absolute,
+            ..stack(FlexDirection::Column, 8.0)
+        }
+    );
 
-    let corner = ui!(root, Node { right: px(20), top: px(20), position_type: PositionType::Absolute, align_items: AlignItems::End, ..stack(FlexDirection::Column, 6.0) });
+    let corner = ui!(
+        root,
+        Node {
+            right: px(20),
+            top: px(20),
+            position_type: PositionType::Absolute,
+            align_items: AlignItems::End,
+            ..stack(FlexDirection::Column, 6.0)
+        }
+    );
     let frame = ui!(
         corner,
-        Node { width: px(210), height: px(210), border: px(2).into(), border_radius: BorderRadius::all(px(4)), overflow: Overflow::clip(), ..default() },
+        Node {
+            width: px(210),
+            height: px(210),
+            border: px(2).into(),
+            border_radius: BorderRadius::all(px(4)),
+            overflow: Overflow::clip(),
+            ..default()
+        },
         BackgroundColor(Color::srgba(0.01, 0.012, 0.018, 0.82)),
         BorderColor::all(BRASS),
     );
-    let map = ui!(frame, Node { width: percent(100), height: percent(100), ..default() }, ImageNode::new(map_image.clone()));
+    let map = ui!(
+        frame,
+        Node { width: percent(100), height: percent(100), ..default() },
+        ImageNode::new(map_image.clone())
+    );
     let depth = ui!(corner, bold(16.0, DIM));
     let stats = ui!(corner, text(15.0, DIM), TextLayout::justify(Justify::Right));
 
@@ -608,8 +703,13 @@ fn skills(
         }
         let left = p.motor.cooldowns[i];
         let poor = p.motor.focus < def.cost as f32;
-        paint.node(slot.shade, |n| n.height = percent((left / def.cooldown.max(0.01)).clamp(0.0, 1.0) * 100.0));
-        paint.text(slot.time, &if left > 0.05 { format!("{:.1}", left / p.params.recovery.max(0.1)) } else { String::new() });
+        paint.node(slot.shade, |n| {
+            n.height = percent((left / def.cooldown.max(0.01)).clamp(0.0, 1.0) * 100.0)
+        });
+        paint.text(
+            slot.time,
+            &if left > 0.05 { format!("{:.1}", left / p.params.recovery.max(0.1)) } else { String::new() },
+        );
         paint.image(slot.icon, |n| {
             let c = if poor { Color::srgb(0.32, 0.32, 0.45) } else { Color::WHITE };
             if n.color != c {
@@ -665,7 +765,8 @@ fn announce(
                     BAD,
                 ),
                 SimEvent::DeathSave { player, roll, needed, saved } if Some(*player) == me => {
-                    let (verdict, color) = if *saved { ("You refuse to die.", GOLD) } else { ("Not today.", BAD) };
+                    let (verdict, color) =
+                        if *saved { ("You refuse to die.", GOLD) } else { ("Not today.", BAD) };
                     say(format!("Death save: rolled {roll}, needed {needed}. {verdict}"), color);
                 }
                 SimEvent::DeathSave { roll, needed, saved, .. } => {
@@ -676,10 +777,16 @@ fn announce(
                     say(format!("An ally was felled by {by}. Stand beside them to help."), BAD);
                 }
                 SimEvent::Rescued { .. } => say("Back on your feet.".into(), GOOD),
-                SimEvent::LevelUp { player, level } if Some(*player) == me => say(format!("You reached level {level}"), GOLD),
+                SimEvent::LevelUp { player, level } if Some(*player) == me => {
+                    say(format!("You reached level {level}"), GOLD)
+                }
                 SimEvent::Looted { item, rarity, .. } => {
-                    let name = session.client.sheet.as_ref().and_then(|s| s.bag.iter().find(|i| i.uid == *item));
-                    let name = name.map_or_else(|| format!("{} item", palette::rarity_name(*rarity)), |i| i.name(&content));
+                    let name =
+                        session.client.sheet.as_ref().and_then(|s| s.bag.iter().find(|i| i.uid == *item));
+                    let name = name.map_or_else(
+                        || format!("{} item", palette::rarity_name(*rarity)),
+                        |i| i.name(&content),
+                    );
                     say(name, palette::rarity(*rarity));
                 }
                 SimEvent::BossStage { stage } => {
@@ -696,7 +803,11 @@ fn announce(
     }
 }
 
-fn fade_toasts(mut commands: Commands, time: Res<Time>, mut toasts: Query<(Entity, &mut Toast, &mut TextColor)>) {
+fn fade_toasts(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut toasts: Query<(Entity, &mut Toast, &mut TextColor)>,
+) {
     let crowd = toasts.iter().count();
     for (e, mut t, mut color) in &mut toasts {
         // Old messages hurry along when new ones are waiting.
@@ -722,7 +833,13 @@ fn fade_banner(time: Res<Time>, hud: Res<Hud>, mut banner: ResMut<Banner>, mut p
 }
 
 /// Prompts for whatever the hero is standing next to.
-fn nearby(session: Res<Session>, content: Res<Content>, settings: Res<Settings>, hud: Res<Hud>, mut paint: Painter) {
+fn nearby(
+    session: Res<Session>,
+    content: Res<Content>,
+    settings: Res<Settings>,
+    hud: Res<Hud>,
+    mut paint: Painter,
+) {
     let pos = session.hero_pos();
     let key = settings.bind(Action::Interact).label();
     let nearest = session.client.latest().and_then(|s| {
@@ -733,7 +850,9 @@ fn nearby(session: Res<Session>, content: Res<Content>, settings: Res<Settings>,
                 match e.kind {
                     EntityKind::Chest | EntityKind::Altar | EntityKind::Stairs => d < das_sim::heroes::REACH,
                     EntityKind::Inscription(_) => d < 2.4,
-                    EntityKind::Hero { .. } => e.pose == Pose::Downed && d < 2.2 && Some(e.id) != s.me.as_ref().map(|m| m.id),
+                    EntityKind::Hero { .. } => {
+                        e.pose == Pose::Downed && d < 2.2 && Some(e.id) != s.me.as_ref().map(|m| m.id)
+                    }
                     _ => false,
                 }
             })
@@ -742,7 +861,8 @@ fn nearby(session: Res<Session>, content: Res<Content>, settings: Res<Settings>,
     let text = nearest.map(|e| match e.kind {
         EntityKind::Chest => format!("[{key}]  Open the chest"),
         EntityKind::Altar => {
-            let cost = session.me().map_or(0, |m| (m.max_health as f32 * content.tuning.altar_blood_price) as i32);
+            let cost =
+                session.me().map_or(0, |m| (m.max_health as f32 * content.tuning.altar_blood_price) as i32);
             format!("[{key}]  Bleed on the altar. It takes {cost} health and gives fine loot.")
         }
         EntityKind::Stairs => format!("[{key}]  Descend"),
@@ -833,7 +953,9 @@ fn chart(
                     Tile::Water => [34, 62, 92, 230],
                     _ => [74, 70, 78, 230],
                 }
-            } else if !map.walkable(IVec2::new(x, y)) && (-1..=1).any(|a| (-1..=1).any(|b| known(x + a, y + b))) {
+            } else if !map.walkable(IVec2::new(x, y))
+                && (-1..=1).any(|a| (-1..=1).any(|b| known(x + a, y + b)))
+            {
                 [172, 146, 98, 255]
             } else {
                 continue;
@@ -868,6 +990,8 @@ fn chart(
             continue;
         }
         match e.kind {
+            // The player is drawn last, from prediction.
+            EntityKind::Hero { .. } if snap.me.as_ref().is_some_and(|m| m.id == e.id) => {}
             EntityKind::Hero { .. } => blot(p, 4, friendly),
             EntityKind::Monster(_) if map.sees(pos, p) => blot(p, if e.elite { 4 } else { 2 }, hostile),
             EntityKind::Chest => blot(p, 4, [255, 200, 80, 255]),
@@ -902,7 +1026,8 @@ fn party(
 ) {
     let Some(s) = session.client.latest() else { return };
     let me = s.me.as_ref().map_or(0, |m| m.id);
-    let allies: Vec<_> = s.entities.iter().filter(|e| matches!(e.kind, EntityKind::Hero { .. }) && e.id != me).collect();
+    let allies: Vec<_> =
+        s.entities.iter().filter(|e| matches!(e.kind, EntityKind::Hero { .. }) && e.id != me).collect();
     let state: Vec<_> = allies.iter().map(|e| (e.id, e.health, e.pose == Pose::Downed)).collect();
     if *shown == state {
         return;
@@ -964,7 +1089,13 @@ fn teach(
         if settings.click_to_move {
             "Click the ground to walk.".to_owned()
         } else {
-            format!("Walk with {} {} {} {}. The mouse aims.", key(Action::Up), key(Action::Left), key(Action::Down), key(Action::Right))
+            format!(
+                "Walk with {} {} {} {}. The mouse aims.",
+                key(Action::Up),
+                key(Action::Left),
+                key(Action::Down),
+                key(Action::Right)
+            )
         },
         format!("{} attacks and builds focus, the blue globe.", key(Action::Primary)),
         format!("{} is a heavy attack. It spends focus.", key(Action::Secondary)),

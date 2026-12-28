@@ -89,9 +89,16 @@ fn note(
         match e {
             GameEvent::FloorReady => {
                 let depth = session.floor().map_or(0, |f| f.depth);
-                let class = session.client.sheet.as_ref().map_or("", |s| &content.archetypes[s.archetype as usize].id);
+                let class = session
+                    .client
+                    .sheet
+                    .as_ref()
+                    .map_or("", |s| &content.archetypes[s.archetype as usize].id);
                 let event = if depth <= 1 { "run_start" } else { "floor" };
-                diary.record(event, json!({ "depth": depth, "class": class, "difficulty": settings.difficulty }));
+                diary.record(
+                    event,
+                    json!({ "depth": depth, "class": class, "difficulty": settings.difficulty }),
+                );
             }
             GameEvent::RunOver(r) => {
                 let result = format!("{:?}", r.phase).to_lowercase();
@@ -112,7 +119,12 @@ fn note(
 }
 
 /// The 95th percentile frame time every half minute.
-fn frame_times(time: Res<Time<Real>>, mut diary: ResMut<Diary>, mut frames: Local<Vec<f32>>, mut since: Local<f32>) {
+fn frame_times(
+    time: Res<Time<Real>>,
+    mut diary: ResMut<Diary>,
+    mut frames: Local<Vec<f32>>,
+    mut since: Local<f32>,
+) {
     if !diary.enabled {
         return;
     }

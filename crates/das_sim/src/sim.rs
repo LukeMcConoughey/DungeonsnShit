@@ -85,7 +85,7 @@ pub struct RunSummary {
 }
 
 pub struct Simulation {
-    world: World,
+    pub(crate) world: World,
     schedule: Schedule,
 }
 
@@ -314,6 +314,12 @@ impl Simulation {
                 self.add_player(p, a.min(db.archetypes.len() as u16 - 1));
             }
         }
+    }
+
+    /// Starts further down. For practice and testing.
+    pub fn skip_to(&mut self, depth: u32) {
+        let last = self.db().biomes[0].floors;
+        self.enter_floor(depth.clamp(1, last));
     }
 
     fn enter_floor(&mut self, depth: u32) {

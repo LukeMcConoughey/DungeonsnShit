@@ -170,7 +170,12 @@ impl Sketch {
     /// A tattered bell of cloth, darker towards the hem.
     fn skirt(&mut self, top: f32, bottom: f32, y: f32, length: f32, c: Color) {
         self.paint(TORSO, taper(top, (top + bottom) * 0.5, length * 0.5), at(0.0, y - length * 0.25, 0.0), c)
-            .paint(TORSO, taper((top + bottom) * 0.5, bottom, length * 0.5), at(0.0, y - length * 0.75, 0.0), shade(c, 0.6));
+            .paint(
+                TORSO,
+                taper((top + bottom) * 0.5, bottom, length * 0.5),
+                at(0.0, y - length * 0.75, 0.0),
+                shade(c, 0.6),
+            );
         for i in 0..9 {
             let a = i as f32 / 9.0 * PI * 2.0;
             let t = at(a.sin() * bottom * 0.9, y - length - 0.05, a.cos() * bottom * 0.9).rx(PI);
@@ -179,8 +184,13 @@ impl Sketch {
     }
 
     fn cloak(&mut self, c: Color, length: f32) {
-        self.paint(TORSO, taper(0.24, 0.40, length), at(0.0, 0.56 - length * 0.5, -0.17).rx(0.12).sized(1.0, 1.0, 0.42), c)
-            .paint(TORSO, taper(0.16, 0.30, 0.2), at(0.0, 0.56, -0.05), shade(c, 1.2));
+        self.paint(
+            TORSO,
+            taper(0.24, 0.40, length),
+            at(0.0, 0.56 - length * 0.5, -0.17).rx(0.12).sized(1.0, 1.0, 0.42),
+            c,
+        )
+        .paint(TORSO, taper(0.16, 0.30, 0.2), at(0.0, 0.56, -0.05), shade(c, 1.2));
     }
 
     /// Held so that it faces along the arm, ready when the arm comes up.
@@ -188,10 +198,15 @@ impl Sketch {
         let hand = Vec3::new(0.0, -0.56, 0.03);
         for s in [-1.0f32, 1.0] {
             let limb = |x: f32, y: f32, slope: f32| {
-                Transform::from_translation(hand + Vec3::new(s * x, y, 0.0) * size).rz(-s * (FRAC_PI_2 - slope))
+                Transform::from_translation(hand + Vec3::new(s * x, y, 0.0) * size)
+                    .rz(-s * (FRAC_PI_2 - slope))
             };
-            self.paint(joint, bone(0.028, 0.34 * size), limb(0.19, 0.03, 0.2), c)
-                .paint(joint, bone(0.02, 0.34 * size), limb(0.51, 0.17, 0.62), shade(c, 1.3));
+            self.paint(joint, bone(0.028, 0.34 * size), limb(0.19, 0.03, 0.2), c).paint(
+                joint,
+                bone(0.02, 0.34 * size),
+                limb(0.51, 0.17, 0.62),
+                shade(c, 1.3),
+            );
         }
         let string = Transform::from_translation(hand + Vec3::Y * 0.28 * size).rz(FRAC_PI_2);
         self.paint(joint, tube(0.007, 1.3 * size), string, Color::srgb(0.85, 0.82, 0.7));
@@ -202,7 +217,12 @@ impl Sketch {
         self.paint(TORSO, tube(0.085, 0.5), t, LEATHER);
         for i in 0..4 {
             let x = -0.04 + i as f32 * 0.026;
-            self.paint(TORSO, slab(0.03, 0.14, 0.03), t * at(x, 0.30, (i % 2) as f32 * 0.05 - 0.02), Color::srgb(0.75, 0.70, 0.6));
+            self.paint(
+                TORSO,
+                slab(0.03, 0.14, 0.03),
+                t * at(x, 0.30, (i % 2) as f32 * 0.05 - 0.02),
+                Color::srgb(0.75, 0.70, 0.6),
+            );
         }
     }
 
@@ -273,7 +293,12 @@ fn warden(color: Color) -> Sketch {
             .metal(j, taper(0.09, 0.075, 0.2), at(0.0, -0.38, 0.02), STEEL);
     }
     for j in [LEG_R, LEG_L] {
-        s.metal(j, taper(0.1, 0.085, 0.3), at(0.0, -0.58, 0.01), STEEL).metal(j, ball(0.1), at(0.0, -0.4, 0.04), STEEL);
+        s.metal(j, taper(0.1, 0.085, 0.3), at(0.0, -0.58, 0.01), STEEL).metal(
+            j,
+            ball(0.1),
+            at(0.0, -0.4, 0.04),
+            STEEL,
+        );
     }
     s.metal(HEAD, taper(0.15, 0.17, 0.26), at(0.0, 0.14, 0.0), STEEL)
         .metal(HEAD, ball(0.15), at(0.0, 0.26, 0.0).sized(1.0, 0.75, 1.0), STEEL)
@@ -282,7 +307,12 @@ fn warden(color: Color) -> Sketch {
     // A plume, so the hero stands out from above.
     for i in 0..5 {
         let k = i as f32;
-        s.paint(HEAD, ball(0.075), at(0.0, 0.39 - k * k * 0.012, 0.06 - k * 0.075).sized(0.6, 1.15, 1.0), shade(color, 0.9 - k * 0.1));
+        s.paint(
+            HEAD,
+            ball(0.075),
+            at(0.0, 0.39 - k * k * 0.012, 0.06 - k * 0.075).sized(0.6, 1.15, 1.0),
+            shade(color, 0.9 - k * 0.1),
+        );
     }
     // Warhammer.
     let shaft = at(0.0, -0.54, 0.34).rx(FRAC_PI_2);
@@ -378,12 +408,25 @@ fn skeleton(c: Color) -> Sketch {
     s.metal(HEAD, ball(0.175), at(0.0, 0.22, -0.01).sized(1.0, 0.75, 1.05), RUST)
         .metal(HEAD, hoop(0.15, 0.2), at(0.0, 0.2, 0.0), shade(RUST, 0.7))
         .metal(ARM_L, ball(0.17), at(0.02, 0.0, 0.0).sized(0.9, 0.7, 1.0), RUST);
-    s.paint(TORSO, taper(0.16, 0.24, 0.34), at(0.0, -0.17, 0.0).sized(1.0, 1.0, 0.7), Color::srgb(0.16, 0.19, 0.20));
+    s.paint(
+        TORSO,
+        taper(0.16, 0.24, 0.34),
+        at(0.0, -0.17, 0.0).sized(1.0, 1.0, 0.7),
+        Color::srgb(0.16, 0.19, 0.20),
+    );
     // Notched sword and a rotten round shield.
-    s.metal(ARM_R, slab(0.02, 0.085, 0.8), at(0.0, -0.54, 0.5), shade(STEEL, 0.6))
-        .metal(ARM_R, slab(0.24, 0.05, 0.05), at(0.0, -0.54, 0.1), RUST);
-    s.paint(ARM_L, tube(0.27, 0.05), at(0.08, -0.4, 0.05).rz(FRAC_PI_2), WOOD)
-        .metal(ARM_L, ball(0.08), at(0.11, -0.4, 0.05), RUST);
+    s.metal(ARM_R, slab(0.02, 0.085, 0.8), at(0.0, -0.54, 0.5), shade(STEEL, 0.6)).metal(
+        ARM_R,
+        slab(0.24, 0.05, 0.05),
+        at(0.0, -0.54, 0.1),
+        RUST,
+    );
+    s.paint(ARM_L, tube(0.27, 0.05), at(0.08, -0.4, 0.05).rz(FRAC_PI_2), WOOD).metal(
+        ARM_L,
+        ball(0.08),
+        at(0.11, -0.4, 0.05),
+        RUST,
+    );
     s
 }
 
@@ -424,7 +467,12 @@ fn ghoul(c: Color) -> Sketch {
     for x in [-1.0, 1.0] {
         s.paint(HEAD, spike(0.045, 0.2), at(x * 0.15, 0.12, -0.02).rz(x * -1.1), c);
         for t in 0..2 {
-            s.paint(HEAD, spike(0.014, 0.06), at(x * (0.02 + t as f32 * 0.03), -0.02, 0.22).rx(PI), Color::srgb(0.9, 0.85, 0.7));
+            s.paint(
+                HEAD,
+                spike(0.014, 0.06),
+                at(x * (0.02 + t as f32 * 0.03), -0.02, 0.22).rx(PI),
+                Color::srgb(0.9, 0.85, 0.7),
+            );
         }
     }
     s.eyes(light(6.0, 0.5, 0.2), 0.062, 0.08, 0.2, 0.024);
@@ -433,7 +481,12 @@ fn ghoul(c: Color) -> Sketch {
             .paint(j, bone(0.05, 0.32), at(0.0, -0.5, 0.04), pale)
             .paint(j, ball(0.075), at(0.0, -0.7, 0.05), pale);
         for i in 0..3 {
-            s.paint(j, spike(0.02, 0.2), at((i as f32 - 1.0) * 0.05, -0.83, 0.09).rx(PI - 0.3), Color::srgb(0.75, 0.7, 0.55));
+            s.paint(
+                j,
+                spike(0.02, 0.2),
+                at((i as f32 - 1.0) * 0.05, -0.83, 0.09).rx(PI - 0.3),
+                Color::srgb(0.75, 0.7, 0.55),
+            );
         }
     }
     for j in [LEG_R, LEG_L] {
@@ -496,8 +549,12 @@ fn bloater(c: Color) -> Sketch {
         s.paint(TORSO, ball(size * 1.25), Transform::from_translation(p - d * 0.03), shade(c, 0.5));
     }
     s.parts[HEAD].at = Vec3::new(0.0, 0.8, 0.1);
-    s.paint(HEAD, ball(0.17), at(0.0, 0.05, 0.05), shade(c, 1.2))
-        .paint(HEAD, slab(0.18, 0.09, 0.06), at(0.0, -0.02, 0.18), Color::srgb(0.12, 0.03, 0.02));
+    s.paint(HEAD, ball(0.17), at(0.0, 0.05, 0.05), shade(c, 1.2)).paint(
+        HEAD,
+        slab(0.18, 0.09, 0.06),
+        at(0.0, -0.02, 0.18),
+        Color::srgb(0.12, 0.03, 0.02),
+    );
     s.eyes(light(2.5, 4.0, 0.3), 0.06, 0.09, 0.2, 0.022);
     s
 }
@@ -521,10 +578,19 @@ fn knight(c: Color) -> Sketch {
             .metal(j, taper(0.12, 0.085, 0.24), at(0.0, -0.38, 0.02), plate);
     }
     for j in [LEG_R, LEG_L] {
-        s.metal(j, taper(0.13, 0.1, 0.34), at(0.0, -0.58, 0.01), plate).metal(j, ball(0.12), at(0.0, -0.38, 0.04), plate);
+        s.metal(j, taper(0.13, 0.1, 0.34), at(0.0, -0.58, 0.01), plate).metal(
+            j,
+            ball(0.12),
+            at(0.0, -0.38, 0.04),
+            plate,
+        );
     }
-    s.metal(HEAD, taper(0.13, 0.19, 0.34), at(0.0, 0.17, 0.0), plate)
-        .paint(HEAD, slab(0.25, 0.05, 0.06), at(0.0, 0.18, 0.135), Color::BLACK);
+    s.metal(HEAD, taper(0.13, 0.19, 0.34), at(0.0, 0.17, 0.0), plate).paint(
+        HEAD,
+        slab(0.25, 0.05, 0.06),
+        at(0.0, 0.18, 0.135),
+        Color::BLACK,
+    );
     for x in [-1.0, 1.0] {
         s.metal(HEAD, spike(0.05, 0.38), at(x * 0.2, 0.36, 0.0).rz(-x * 0.7), shade(plate, 0.6));
     }
@@ -550,7 +616,12 @@ fn king(c: Color) -> Sketch {
     s.cloak(velvet, 1.25);
     s.paint(TORSO, taper(0.18, 0.36, 0.66), at(0.0, -0.3, 0.0).sized(1.0, 1.0, 0.75), shade(velvet, 0.6))
         .metal(TORSO, hoop(0.15, 0.21), at(0.0, 0.0, 0.0).sized(1.0, 1.2, 0.8), GOLD)
-        .paint(TORSO, hoop(0.17, 0.33), at(0.0, 0.55, -0.02).sized(1.0, 1.1, 0.8), Color::srgb(0.75, 0.72, 0.66));
+        .paint(
+            TORSO,
+            hoop(0.17, 0.33),
+            at(0.0, 0.55, -0.02).sized(1.0, 1.1, 0.8),
+            Color::srgb(0.75, 0.72, 0.66),
+        );
     s.metal(HEAD, tube(0.17, 0.08), at(0.0, 0.3, 0.0), GOLD);
     for i in 0..8 {
         let a = i as f32 / 8.0 * PI * 2.0;
@@ -564,7 +635,12 @@ fn king(c: Color) -> Sketch {
         let out = if j == ARM_R { -1.0 } else { 1.0 };
         s.metal(j, ball(0.17), at(out * 0.04, 0.02, 0.0).sized(1.0, 0.8, 1.0), shade(GOLD, 0.7));
         for i in 0..3 {
-            s.paint(j, spike(0.03, 0.24), at(out * (0.04 + i as f32 * 0.05), 0.16, 0.0).rz(-out * (0.2 + i as f32 * 0.4)), c);
+            s.paint(
+                j,
+                spike(0.03, 0.24),
+                at(out * (0.04 + i as f32 * 0.05), 0.16, 0.0).rz(-out * (0.2 + i as f32 * 0.4)),
+                c,
+            );
         }
     }
     // Scythe.
@@ -628,13 +704,19 @@ pub fn barrel(kind: DamageKind) -> Prop {
 }
 
 pub fn trap() -> Prop {
-    let mut p = Prop::default()
-        .metal(slab(1.5, 0.05, 1.5), at(0.0, 0.025, 0.0), shade(RUST, 0.6))
-        .metal(slab(1.2, 0.05, 1.2), at(0.0, 0.05, 0.0), RUST);
+    let mut p = Prop::default().metal(slab(1.5, 0.05, 1.5), at(0.0, 0.025, 0.0), shade(RUST, 0.6)).metal(
+        slab(1.2, 0.05, 1.2),
+        at(0.0, 0.05, 0.0),
+        RUST,
+    );
     for x in -1..=1 {
         for z in -1..=1 {
             let (x, z) = (x as f32 * 0.36, z as f32 * 0.36);
-            p = p.paint(tube(0.07, 0.02), at(x, 0.075, z), Color::BLACK).metal(spike(0.045, 0.12), at(x, 0.1, z), STEEL);
+            p = p.paint(tube(0.07, 0.02), at(x, 0.075, z), Color::BLACK).metal(
+                spike(0.045, 0.12),
+                at(x, 0.1, z),
+                STEEL,
+            );
         }
     }
     p
@@ -657,7 +739,11 @@ pub fn chest() -> Prop {
         .metal(slab(0.16, 0.2, 0.06), at(0.0, 0.42, 0.31), GOLD)
         .glow(slab(0.93, 0.025, 0.62), at(0.0, 0.43, 0.0), light(4.5, 2.6, 0.5));
     for x in [-0.4, 0.0, 0.4] {
-        p = p.metal(tube(0.31, 0.07), at(x, 0.43, 0.0).rz(FRAC_PI_2), GOLD).metal(slab(0.07, 0.42, 0.63), at(x, 0.21, 0.0), GOLD);
+        p = p.metal(tube(0.31, 0.07), at(x, 0.43, 0.0).rz(FRAC_PI_2), GOLD).metal(
+            slab(0.07, 0.42, 0.63),
+            at(x, 0.21, 0.0),
+            GOLD,
+        );
     }
     p
 }
@@ -674,9 +760,11 @@ pub fn altar() -> Prop {
         p = p.glow(slab(0.03, 0.4, 0.02), at(x * 0.6, 0.45, 0.28), light(2.6, 0.08, 0.05));
     }
     for (x, z) in [(-0.58, 0.28), (0.58, 0.28), (-0.58, -0.28), (0.58, -0.28)] {
-        p = p
-            .paint(tube(0.05, 0.16), at(x, 0.95, z), Color::srgb(0.85, 0.8, 0.68))
-            .glow(ball(0.035), at(x, 1.07, z).sized(1.0, 1.7, 1.0), light(9.0, 4.0, 0.9));
+        p = p.paint(tube(0.05, 0.16), at(x, 0.95, z), Color::srgb(0.85, 0.8, 0.68)).glow(
+            ball(0.035),
+            at(x, 1.07, z).sized(1.0, 1.7, 1.0),
+            light(9.0, 4.0, 0.9),
+        );
     }
     p
 }
@@ -686,7 +774,11 @@ pub fn stairs() -> Prop {
     let mut p = Prop::default().glow(slab(1.5, 0.02, 1.7), at(0.0, 0.03, 0.1), light(0.12, 0.5, 0.8));
     for i in 0..5 {
         let k = i as f32;
-        p = p.paint(slab(1.5, 0.05, 0.3), at(0.0, 0.05 + 0.02 * (4.0 - k), 0.75 - k * 0.33), shade(stone, 1.2 - k * 0.22));
+        p = p.paint(
+            slab(1.5, 0.05, 0.3),
+            at(0.0, 0.05 + 0.02 * (4.0 - k), 0.75 - k * 0.33),
+            shade(stone, 1.2 - k * 0.22),
+        );
     }
     for x in [-0.95, 0.95] {
         p = p
@@ -697,7 +789,11 @@ pub fn stairs() -> Prop {
     }
     for i in 0..7 {
         let a = PI * (i as f32 + 0.5) / 7.0;
-        p = p.paint(slab(0.4, 0.32, 0.36), at(a.cos() * 0.95, 2.2 + a.sin() * 0.75, -0.8).rz(a - FRAC_PI_2), shade(stone, 0.9 + (i % 2) as f32 * 0.2));
+        p = p.paint(
+            slab(0.4, 0.32, 0.36),
+            at(a.cos() * 0.95, 2.2 + a.sin() * 0.75, -0.8).rz(a - FRAC_PI_2),
+            shade(stone, 0.9 + (i % 2) as f32 * 0.2),
+        );
     }
     p.glow(ball(0.1), at(0.0, 2.95, -0.6), light(0.8, 4.5, 7.0))
 }
@@ -711,20 +807,30 @@ pub fn inscription() -> Prop {
     for i in 0..5 {
         let w = [0.4, 0.46, 0.32, 0.44, 0.24][i];
         let y = 0.98 - i as f32 * 0.14;
-        p = p.glow(slab(w, 0.035, 0.02), at(0.0, y, 0.085 - (y - 0.55) * 0.12).rx(-0.12), light(1.1, 1.6, 2.3));
+        p = p.glow(
+            slab(w, 0.035, 0.02),
+            at(0.0, y, 0.085 - (y - 0.55) * 0.12).rx(-0.12),
+            light(1.1, 1.6, 2.3),
+        );
     }
     p
 }
 
 pub fn corpse(tint: [f32; 3]) -> Prop {
     let c = shade(Color::srgb(tint[0], tint[1], tint[2]), 0.55);
-    let mut p = Prop::default()
-        .paint(ball(0.15), at(0.3, 0.12, 0.1), c)
-        .paint(ball(0.18), at(-0.05, 0.08, 0.0).sized(1.4, 0.6, 1.0), shade(c, 0.7));
+    let mut p = Prop::default().paint(ball(0.15), at(0.3, 0.12, 0.1), c).paint(
+        ball(0.18),
+        at(-0.05, 0.08, 0.0).sized(1.4, 0.6, 1.0),
+        shade(c, 0.7),
+    );
     for i in 0..7 {
         let a = i as f32 * 2.1;
         let r = 0.18 + (i % 3) as f32 * 0.13;
-        p = p.paint(bone(0.032, 0.32), at(a.sin() * r, 0.05 + (i % 2) as f32 * 0.05, a.cos() * r).ry(a * 1.7).rz(FRAC_PI_2), c);
+        p = p.paint(
+            bone(0.032, 0.32),
+            at(a.sin() * r, 0.05 + (i % 2) as f32 * 0.05, a.cos() * r).ry(a * 1.7).rz(FRAC_PI_2),
+            c,
+        );
     }
     p
 }
@@ -741,7 +847,11 @@ pub fn embers() -> Prop {
     let mut p = Prop::default();
     for i in 0..5 {
         let a = i as f32 * 1.26;
-        p = p.glow(ball(0.055), at(a.sin() * 0.14, (i % 2) as f32 * 0.09, a.cos() * 0.14), light(4.0, 1.9, 0.4));
+        p = p.glow(
+            ball(0.055),
+            at(a.sin() * 0.14, (i % 2) as f32 * 0.09, a.cos() * 0.14),
+            light(4.0, 1.9, 0.4),
+        );
     }
     p
 }

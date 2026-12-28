@@ -138,11 +138,11 @@ fn read_input(
                 walk.1 = None;
             } else if let Some(prey) = prey {
                 let me = session.me();
-                let reach = me.map_or(2.0, |m| {
-                    das_sim::ai::threat_radius(session.db_ability(m.params.abilities[0]))
-                });
+                let reach =
+                    me.map_or(2.0, |m| das_sim::ai::threat_radius(session.db_ability(m.params.abilities[0])));
                 aim = prey.pos() - pos;
-                if aim.length() < (reach * 0.85).min(10.0) + prey.radius() && floor.map.sees(pos, prey.pos()) {
+                if aim.length() < (reach * 0.85).min(10.0) + prey.radius() && floor.map.sees(pos, prey.pos())
+                {
                     held |= Buttons::PRIMARY;
                     walk.1 = None;
                 } else {

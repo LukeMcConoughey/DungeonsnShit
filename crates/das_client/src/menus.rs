@@ -117,11 +117,18 @@ pub fn plugin(app: &mut App) {
 }
 
 /// `--menu` opens a panel for screenshots.
-fn open_from_options(options: Res<Options>, session: Option<Res<Session>>, mut menu: ResMut<Menu>, mut panel: ResMut<Panel>, time: Res<Time>) {
+fn open_from_options(
+    options: Res<Options>,
+    session: Option<Res<Session>>,
+    mut menu: ResMut<Menu>,
+    mut panel: ResMut<Panel>,
+    time: Res<Time>,
+) {
     if menu.opened {
         return;
     }
-    let ready = !options.autoplay || (session.is_some_and(|s| s.client.sheet.is_some()) && time.elapsed_secs() > 6.0);
+    let ready =
+        !options.autoplay || (session.is_some_and(|s| s.client.sheet.is_some()) && time.elapsed_secs() > 6.0);
     let wanted = match options.menu.as_deref() {
         Some("inventory") => Panel::Inventory,
         Some("boons") => Panel::Boons,
@@ -234,7 +241,8 @@ fn typing(
         match &p.logical_key {
             Key::Character(c) if text.len() < limit => {
                 // An address needs nothing beyond these, so typos cannot sneak in.
-                let fits = |c: &char| feedback && !c.is_control() || c.is_ascii_hexdigit() || ".:[]".contains(*c);
+                let fits =
+                    |c: &char| feedback && !c.is_control() || c.is_ascii_hexdigit() || ".:[]".contains(*c);
                 text.extend(c.chars().filter(fits));
             }
             Key::Space if feedback => text.push(' '),
@@ -357,7 +365,9 @@ fn act(
             Act::ReplayTutorial => settings.tutorial_done = false,
             Act::Rebind(a) => menu.rebinding = Some(a),
             Act::ResetKeys => settings.binds = default_binds(),
-            Act::Bag(uid) => send(if alternate { GameCommand::Salvage(uid) } else { GameCommand::Equip(uid) }),
+            Act::Bag(uid) => {
+                send(if alternate { GameCommand::Salvage(uid) } else { GameCommand::Equip(uid) })
+            }
             Act::Worn(slot) => send(GameCommand::Unequip(slot)),
             Act::SalvageUpTo(r) => send(GameCommand::SalvageUpTo(r)),
             Act::Boon(i) => send(GameCommand::ChooseBoon(i)),
@@ -387,7 +397,8 @@ fn watch(
         match e {
             GameEvent::SheetChanged => {
                 menu.dirty = true;
-                let offered = session.as_ref().and_then(|s| s.client.sheet.as_ref()).is_some_and(|s| s.offer.is_some());
+                let offered =
+                    session.as_ref().and_then(|s| s.client.sheet.as_ref()).is_some_and(|s| s.offer.is_some());
                 if *panel == Panel::Boons && !offered {
                     *panel = Panel::None;
                 }
@@ -496,68 +507,92 @@ fn title(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, settings: &Set
     })
     .insert(Pickable::IGNORE)
     .with_children(|p| {
-        p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 2.0) }).with_children(|p| {
-            p.spawn(label(&art.display_font, "Dungeons and Shit", 78.0, GOLD));
-            p.spawn(label(&art.text_font, "The dungeon has standards. You will do.", 23.0, DIM));
-        });
+        p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 2.0) }).with_children(
+            |p| {
+                p.spawn(label(&art.display_font, "Dungeons and Shit", 78.0, GOLD));
+                p.spawn(label(&art.text_font, "The dungeon has standards. You will do.", 23.0, DIM));
+            },
+        );
 
-        p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 14.0) }).with_children(|p| {
-            // Who.
-            p.spawn(stack(FlexDirection::Row, 14.0)).with_children(|p| {
-                for (i, a) in db.archetypes.iter().enumerate() {
-                    let chosen = usize::from(menu.class) == i;
-                    let node = Node {
-                        width: px(300),
-                        padding: px(14).into(),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: px(4),
-                        ..default()
-                    };
-                    let mut e = p.spawn(pressable(Act::Class(i as u16), node));
-                    if chosen {
-                        e.insert(Chosen);
+        p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 14.0) })
+            .with_children(|p| {
+                // Who.
+                p.spawn(stack(FlexDirection::Row, 14.0)).with_children(|p| {
+                    for (i, a) in db.archetypes.iter().enumerate() {
+                        let chosen = usize::from(menu.class) == i;
+                        let node = Node {
+                            width: px(300),
+                            padding: px(14).into(),
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(4),
+                            ..default()
+                        };
+                        let mut e = p.spawn(pressable(Act::Class(i as u16), node));
+                        if chosen {
+                            e.insert(Chosen);
+                        }
+                        e.with_children(|p| {
+                            let c = Color::srgb(a.color[0], a.color[1], a.color[2]);
+                            p.spawn(label(&art.display_font, &a.name, 26.0, if chosen { GOLD } else { c }));
+                            p.spawn(label(&art.text_font, &a.text, 17.0, BONE));
+                            p.spawn(label(&art.text_font, &a.tagline, 16.0, DIM));
+                        });
                     }
-                    e.with_children(|p| {
-                        let c = Color::srgb(a.color[0], a.color[1], a.color[2]);
-                        p.spawn(label(&art.display_font, &a.name, 26.0, if chosen { GOLD } else { c }));
-                        p.spawn(label(&art.text_font, &a.text, 17.0, BONE));
-                        p.spawn(label(&art.text_font, &a.tagline, 16.0, DIM));
+                });
+                // How hard.
+                p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Row, 8.0) })
+                    .with_children(|p| {
+                        for (i, d) in db.tuning.difficulties.iter().enumerate() {
+                            button(
+                                p,
+                                art,
+                                &d.name,
+                                Act::Difficulty(i as u8),
+                                usize::from(settings.difficulty) == i,
+                            );
+                        }
+                        let text = db
+                            .tuning
+                            .difficulties
+                            .get(usize::from(settings.difficulty))
+                            .map_or("", |d| d.text.as_str());
+                        p.spawn(label(&art.text_font, text, 18.0, DIM));
                     });
-                }
+                // Go.
+                p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Row, 10.0) })
+                    .with_children(|p| {
+                        let node = Node { padding: UiRect::axes(px(34), px(12)), ..default() };
+                        p.spawn((pressable(Act::Solo, node), Chosen)).with_child(label(
+                            &art.display_font,
+                            "Delve",
+                            30.0,
+                            GOLD,
+                        ));
+                        button(p, art, "Host a party", Act::Host, false);
+                        button(p, art, "Join", Act::Join, false);
+                        let typing = menu.typing.is_some();
+                        let shown = menu
+                            .typing
+                            .clone()
+                            .map_or_else(|| settings.last_address.clone(), |t| format!("{t}_"));
+                        let node = Node { width: px(220), padding: UiRect::axes(px(12), px(8)), ..default() };
+                        let mut field = p.spawn(pressable(Act::EditAddress, node));
+                        if typing {
+                            field.insert(Chosen);
+                        }
+                        field.with_child(label(&art.text_font, shown, 18.0, if typing { GOLD } else { DIM }));
+                        button(p, art, "Settings", Act::Open(Panel::Settings), false);
+                        button(p, art, "Quit", Act::Quit, false);
+                    });
+                let line =
+                    menu.notice.clone().unwrap_or_else(|| match (settings.victories, settings.best_floor) {
+                        (0, 0) => String::new(),
+                        (0, f) => format!("Deepest floor reached: {f}"),
+                        (v, _) => format!("Kings unmade: {v}"),
+                    });
+                let color = if menu.notice.is_some() { BAD } else { DIM };
+                p.spawn(label(&art.text_font, line, 18.0, color));
             });
-            // How hard.
-            p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Row, 8.0) }).with_children(|p| {
-                for (i, d) in db.tuning.difficulties.iter().enumerate() {
-                    button(p, art, &d.name, Act::Difficulty(i as u8), usize::from(settings.difficulty) == i);
-                }
-                let text = db.tuning.difficulties.get(usize::from(settings.difficulty)).map_or("", |d| d.text.as_str());
-                p.spawn(label(&art.text_font, text, 18.0, DIM));
-            });
-            // Go.
-            p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Row, 10.0) }).with_children(|p| {
-                let node = Node { padding: UiRect::axes(px(34), px(12)), ..default() };
-                p.spawn((pressable(Act::Solo, node), Chosen)).with_child(label(&art.display_font, "Delve", 30.0, GOLD));
-                button(p, art, "Host a party", Act::Host, false);
-                button(p, art, "Join", Act::Join, false);
-                let typing = menu.typing.is_some();
-                let shown = menu.typing.clone().map_or_else(|| settings.last_address.clone(), |t| format!("{t}_"));
-                let node = Node { width: px(220), padding: UiRect::axes(px(12), px(8)), ..default() };
-                let mut field = p.spawn(pressable(Act::EditAddress, node));
-                if typing {
-                    field.insert(Chosen);
-                }
-                field.with_child(label(&art.text_font, shown, 18.0, if typing { GOLD } else { DIM }));
-                button(p, art, "Settings", Act::Open(Panel::Settings), false);
-                button(p, art, "Quit", Act::Quit, false);
-            });
-            let line = menu.notice.clone().unwrap_or_else(|| match (settings.victories, settings.best_floor) {
-                (0, 0) => String::new(),
-                (0, f) => format!("Deepest floor reached: {f}"),
-                (v, _) => format!("Kings unmade: {v}"),
-            });
-            let color = if menu.notice.is_some() { BAD } else { DIM };
-            p.spawn(label(&art.text_font, line, 18.0, color));
-        });
     });
 }
 
@@ -573,7 +608,9 @@ fn pause_panel(p: &mut ChildSpawnerCommands, art: &Art, session: Option<&Session
     p.spawn(panel(Node { align_items: AlignItems::Stretch, ..column(360.0) })).with_children(|p| {
         heading(p, art, "A moment's rest");
         let line = match session {
-            Some(s) if s.hosting => format!("Others can join you on port {}. The dungeon does not wait.", das_net::DEFAULT_PORT),
+            Some(s) if s.hosting => {
+                format!("Others can join you on port {}. The dungeon does not wait.", das_net::DEFAULT_PORT)
+            }
             Some(s) if s.is_solo() => "The dungeon is holding its breath.".into(),
             _ => "The dungeon does not wait for you.".into(),
         };
@@ -591,26 +628,67 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
     p.spawn(panel(column(720.0))).with_children(|p| {
         heading(p, art, "Settings");
         for (name, value, note, act) in [
-            ("Graphics quality", s.quality.label().to_owned(), "Shadows, bloom and particle density", Act::Quality),
-            ("Colour vision", s.vision.label().to_owned(), "Recolours danger zones, health and allies", Act::Vision),
+            (
+                "Graphics quality",
+                s.quality.label().to_owned(),
+                "Shadows, bloom and particle density",
+                Act::Quality,
+            ),
+            (
+                "Colour vision",
+                s.vision.label().to_owned(),
+                "Recolours danger zones, health and allies",
+                Act::Vision,
+            ),
             ("Interface size", tenth(s.ui_scale), "", Act::Scale),
             ("Screen shake", tenth(s.screen_shake), "", Act::Shake),
             ("Damage numbers", on(s.damage_numbers), "", Act::Numbers),
             ("Volume", tenth(s.volume), "", Act::Volume),
-            ("Click to move", on(s.click_to_move), "Left click walks and attacks. Shift stands still.", Act::ClickToMove),
+            (
+                "Click to move",
+                on(s.click_to_move),
+                "Left click walks and attacks. Shift stands still.",
+                Act::ClickToMove,
+            ),
             ("Vertical sync", on(s.vsync), "", Act::Vsync),
-            ("Play diary", on(s.telemetry), "Notes about your runs, kept in a file on this computer. Never sent.", Act::Telemetry),
+            (
+                "Play diary",
+                on(s.telemetry),
+                "Notes about your runs, kept in a file on this computer. Never sent.",
+                Act::Telemetry,
+            ),
         ] {
-            p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Row, 14.0) }).with_children(|p| {
-                p.spawn(Node { width: px(180), ..default() }).with_child(label(&art.bold_font, name, 19.0, BONE));
-                p.spawn(Node { width: px(150), ..default() }).with_children(|p| {
-                    let node = Node { width: percent(100), padding: UiRect::axes(px(10), px(6)), justify_content: JustifyContent::Center, ..default() };
-                    p.spawn(pressable(act, node)).with_child(label(&art.bold_font, value, 18.0, GOLD));
+            p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Row, 14.0) })
+                .with_children(|p| {
+                    p.spawn(Node { width: px(180), ..default() }).with_child(label(
+                        &art.bold_font,
+                        name,
+                        19.0,
+                        BONE,
+                    ));
+                    p.spawn(Node { width: px(150), ..default() }).with_children(|p| {
+                        let node = Node {
+                            width: percent(100),
+                            padding: UiRect::axes(px(10), px(6)),
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        };
+                        p.spawn(pressable(act, node)).with_child(label(&art.bold_font, value, 18.0, GOLD));
+                    });
+                    p.spawn(Node { max_width: px(320), ..default() }).with_child(label(
+                        &art.text_font,
+                        note,
+                        16.0,
+                        DIM,
+                    ));
                 });
-                p.spawn(Node { max_width: px(320), ..default() }).with_child(label(&art.text_font, note, 16.0, DIM));
-            });
         }
-        p.spawn(label(&art.text_font, "Left click for the next value, right click for the previous one.", 16.0, DIM));
+        p.spawn(label(
+            &art.text_font,
+            "Left click for the next value, right click for the previous one.",
+            16.0,
+            DIM,
+        ));
         p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
             button(p, art, "Controls", Act::Open(Panel::Keys), false);
             let text = if s.tutorial_done { "Show the hints again" } else { "Hints are on" };
@@ -625,7 +703,13 @@ fn keys_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings, menu: &Menu
         heading(p, art, "Controls");
         p.spawn(Node { flex_wrap: FlexWrap::Wrap, ..stack(FlexDirection::Row, 10.0) }).with_children(|p| {
             for a in Action::ALL {
-                p.spawn(Node { width: px(275), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|p| {
+                p.spawn(Node {
+                    width: px(275),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                })
+                .with_children(|p| {
                     p.spawn(label(&art.text_font, a.label(), 18.0, BONE));
                     let waiting = menu.rebinding == Some(a);
                     let text = if waiting { "Press a key".into() } else { s.bind(a).label() };
@@ -633,7 +717,12 @@ fn keys_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings, menu: &Menu
                 });
             }
         });
-        p.spawn(label(&art.text_font, "F3 shows network and frame statistics. F8 writes a note to your play diary.", 16.0, DIM));
+        p.spawn(label(
+            &art.text_font,
+            "F3 shows network and frame statistics. F8 writes a note to your play diary.",
+            16.0,
+            DIM,
+        ));
         p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
             button(p, art, "Restore defaults", Act::ResetKeys, false);
             button(p, art, "Done", Act::Back, false);
@@ -652,7 +741,14 @@ fn slot_name(s: Slot) -> &'static str {
     }
 }
 
-fn item_row(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, item: &Item, act: Act, worn: Option<&Item>) {
+fn item_row(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    db: &ContentDb,
+    item: &Item,
+    act: Act,
+    worn: Option<&Item>,
+) {
     let node = Node {
         width: percent(100),
         padding: UiRect::axes(px(10), px(5)),
@@ -673,7 +769,14 @@ fn item_row(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, item: &Item
 }
 
 fn inventory(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &HeroSheet, embers: u32) {
-    p.spawn(panel(Node { width: px(1180), max_width: percent(98), height: px(690), max_height: percent(96), ..stack(FlexDirection::Row, 24.0) })).with_children(|p| {
+    p.spawn(panel(Node {
+        width: px(1180),
+        max_width: percent(98),
+        height: px(690),
+        max_height: percent(96),
+        ..stack(FlexDirection::Row, 24.0)
+    }))
+    .with_children(|p| {
         p.spawn(Node { width: px(330), ..stack(FlexDirection::Column, 7.0) }).with_children(|p| {
             heading(p, art, &db.archetypes[sheet.archetype as usize].name);
             for slot in Slot::ALL {
@@ -681,8 +784,21 @@ fn inventory(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &He
                 match sheet.gear.get(slot) {
                     Some(i) => item_row(p, art, db, i, Act::Worn(slot), Some(i)),
                     None => {
-                        p.spawn((Node { width: percent(100), padding: UiRect::axes(px(10), px(5)), border: px(1).into(), ..default() }, BorderColor::all(BRASS.with_alpha(0.3))))
-                            .with_child(label(&art.text_font, "Nothing", 17.0, DIM.with_alpha(0.6)));
+                        p.spawn((
+                            Node {
+                                width: percent(100),
+                                padding: UiRect::axes(px(10), px(5)),
+                                border: px(1).into(),
+                                ..default()
+                            },
+                            BorderColor::all(BRASS.with_alpha(0.3)),
+                        ))
+                        .with_child(label(
+                            &art.text_font,
+                            "Nothing",
+                            17.0,
+                            DIM.with_alpha(0.6),
+                        ));
                     }
                 }
             }
@@ -701,7 +817,12 @@ fn inventory(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &He
         });
         p.spawn(Node { width: px(380), ..stack(FlexDirection::Column, 8.0) }).with_children(|p| {
             heading(p, art, &format!("Bag  {}/{}", sheet.bag.len(), das_sim::heroes::BAG_SIZE));
-            let list = Node { flex_grow: 1.0, flex_basis: px(0), overflow: Overflow::scroll_y(), ..stack(FlexDirection::Column, 5.0) };
+            let list = Node {
+                flex_grow: 1.0,
+                flex_basis: px(0),
+                overflow: Overflow::scroll_y(),
+                ..stack(FlexDirection::Column, 5.0)
+            };
             p.spawn((list, ScrollPosition::default())).with_children(|p| {
                 let mut bag: Vec<_> = sheet.bag.iter().collect();
                 bag.sort_by_key(|i| (i.slot(db) as u8, std::cmp::Reverse(i.score(db))));
@@ -715,10 +836,14 @@ fn inventory(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &He
                     button(p, art, palette::rarity_name(r), Act::SalvageUpTo(r), false);
                 }
             });
-            let hint = format!("Left click wears. Right click salvages. T reforges for {} embers.", db.tuning.reforge_cost);
+            let hint = format!(
+                "Left click wears. Right click salvages. T reforges for {} embers.",
+                db.tuning.reforge_cost
+            );
             p.spawn(label(&art.text_font, hint, 15.0, DIM));
         });
-        p.spawn((Details, Node { flex_grow: 1.0, flex_basis: px(0), ..stack(FlexDirection::Column, 5.0) })).with_children(|p| stat_sheet(p, art, db, sheet));
+        p.spawn((Details, Node { flex_grow: 1.0, flex_basis: px(0), ..stack(FlexDirection::Column, 5.0) }))
+            .with_children(|p| stat_sheet(p, art, db, sheet));
     });
 }
 
@@ -760,7 +885,8 @@ fn inspect(
     items: Query<(&Hovered, &Shows)>,
     details: Query<Entity, With<Details>>,
 ) {
-    let (Ok(pane), Some(sheet)) = (details.single(), session.as_ref().and_then(|s| s.client.sheet.as_ref())) else {
+    let (Ok(pane), Some(sheet)) = (details.single(), session.as_ref().and_then(|s| s.client.sheet.as_ref()))
+    else {
         return;
     };
     let item = items.iter().find(|(h, _)| h.get()).map(|(_, s)| &s.0);
@@ -779,7 +905,10 @@ fn inspect(
         let slot = item.slot(db);
         match sheet.gear.get(slot) {
             Some(worn) if worn.uid != item.uid => {
-                p.spawn((Node { height: px(1), margin: UiRect::axes(px(0), px(12)), ..default() }, BackgroundColor(BRASS)));
+                p.spawn((
+                    Node { height: px(1), margin: UiRect::axes(px(0), px(12)), ..default() },
+                    BackgroundColor(BRASS),
+                ));
                 p.spawn(label(&art.text_font, "Wearing now", 15.0, DIM));
                 describe(p, art, db, worn, sheet);
             }
@@ -790,7 +919,12 @@ fn inspect(
 
 fn describe(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, item: &Item, sheet: &HeroSheet) {
     p.spawn(label(&art.display_font, item.name(db), 24.0, palette::rarity(item.rarity)));
-    let line = format!("{} {}, item level {}", palette::rarity_name(item.rarity), slot_name(item.slot(db)).to_lowercase(), item.level);
+    let line = format!(
+        "{} {}, item level {}",
+        palette::rarity_name(item.rarity),
+        slot_name(item.slot(db)).to_lowercase(),
+        item.level
+    );
     p.spawn(label(&art.text_font, line, 15.0, DIM));
     let implicit = db.bases[item.base as usize].implicit.len();
     let worn = sheet.gear.get(item.slot(db)).filter(|w| w.uid != item.uid);
@@ -821,40 +955,59 @@ fn describe(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, item: &Item
             p.spawn(label(&art.text_font, format!("({need}) {text}"), 17.0, color));
         }
     }
-    p.spawn(label(&art.text_font, format!("Salvages for {} embers", item.salvage_value()), 15.0, DIM));
+    p.spawn(label(
+        &art.text_font,
+        match item.salvage_value() {
+            1 => "Salvages for 1 ember".to_owned(),
+            n => format!("Salvages for {n} embers"),
+        },
+        15.0,
+        DIM,
+    ));
 }
 
 fn boons(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &HeroSheet) {
     let Some(offer) = sheet.offer else { return };
-    p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 18.0) }).with_children(|p| {
-        p.spawn(label(&art.display_font, "Something below has noticed you", 40.0, GOLD));
-        p.spawn(label(&art.text_font, "Take one. It lasts until you die.", 20.0, DIM));
-        p.spawn(stack(FlexDirection::Row, 18.0)).with_children(|p| {
-            for (i, id) in offer.iter().enumerate() {
-                let b = &db.boons[*id as usize];
-                let have = sheet.boons.iter().find(|(x, _)| x == id).map_or(0, |(_, n)| *n);
-                let node = Node {
-                    width: px(290),
-                    height: px(230),
-                    padding: px(20).into(),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(10),
-                    ..default()
-                };
-                p.spawn(pressable(Act::Boon(i as u8), node)).with_children(|p| {
-                    p.spawn(label(&art.display_font, &b.name, 27.0, GOLD));
-                    p.spawn(label(&art.text_font, &b.text, 20.0, BONE));
-                    let rank = if b.max_ranks > 1 { format!("Rank {} of {}", have + 1, b.max_ranks) } else { "One of a kind".into() };
-                    p.spawn(label(&art.text_font, rank, 16.0, DIM));
-                    p.spawn(Node { flex_grow: 1.0, ..default() });
-                    p.spawn(label(&art.bold_font, format!("Press {}", i + 1), 16.0, DIM));
-                });
+    p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 18.0) }).with_children(
+        |p| {
+            p.spawn(label(&art.display_font, "Something below has noticed you", 40.0, GOLD));
+            p.spawn(label(&art.text_font, "Take one. It lasts until you die.", 20.0, DIM));
+            p.spawn(stack(FlexDirection::Row, 18.0)).with_children(|p| {
+                for (i, id) in offer.iter().enumerate() {
+                    let b = &db.boons[*id as usize];
+                    let have = sheet.boons.iter().find(|(x, _)| x == id).map_or(0, |(_, n)| *n);
+                    let node = Node {
+                        width: px(290),
+                        height: px(230),
+                        padding: px(20).into(),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(10),
+                        ..default()
+                    };
+                    p.spawn(pressable(Act::Boon(i as u8), node)).with_children(|p| {
+                        p.spawn(label(&art.display_font, &b.name, 27.0, GOLD));
+                        p.spawn(label(&art.text_font, &b.text, 20.0, BONE));
+                        let rank = if b.max_ranks > 1 {
+                            format!("Rank {} of {}", have + 1, b.max_ranks)
+                        } else {
+                            "One of a kind".into()
+                        };
+                        p.spawn(label(&art.text_font, rank, 16.0, DIM));
+                        p.spawn(Node { flex_grow: 1.0, ..default() });
+                        p.spawn(label(&art.bold_font, format!("Press {}", i + 1), 16.0, DIM));
+                    });
+                }
+            });
+            if sheet.offers_waiting > 1 {
+                p.spawn(label(
+                    &art.text_font,
+                    format!("{} more waiting", sheet.offers_waiting - 1),
+                    18.0,
+                    DIM,
+                ));
             }
-        });
-        if sheet.offers_waiting > 1 {
-            p.spawn(label(&art.text_font, format!("{} more waiting", sheet.offers_waiting - 1), 18.0, DIM));
-        }
-    });
+        },
+    );
 }
 
 fn summary(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, session: &Session) {
@@ -862,27 +1015,33 @@ fn summary(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, session: &Se
     let won = r.phase == RunPhase::Victory;
     p.spawn(panel(Node { align_items: AlignItems::Center, ..column(720.0) })).with_children(|p| {
         let (head, line) = if won {
-            ("The King is unmade", "The water goes still. For the first time in four hundred years, so does everything in it.".to_owned())
+            (
+                "The King is unmade",
+                "The water goes still. For the first time in four hundred years, so does everything in it."
+                    .to_owned(),
+            )
         } else {
             let by = if r.killer.is_empty() { "The dungeon".to_owned() } else { r.killer.clone() };
             ("You died", format!("{by} has added you to the collection."))
         };
         p.spawn(label(&art.display_font, head, 48.0, if won { GOLD } else { BAD }));
         p.spawn((label(&art.text_font, line, 20.0, BONE), TextLayout::justify(Justify::Center)));
-        p.spawn(Node { margin: UiRect::axes(px(0), px(12)), ..stack(FlexDirection::Row, 34.0) }).with_children(|p| {
-            for (name, value) in [
-                ("Floor", r.depth.to_string()),
-                ("Level", r.level.to_string()),
-                ("Kills", r.kills.to_string()),
-                ("Items", r.items.to_string()),
-                ("Time", format!("{}:{:02}", r.seconds / 60, r.seconds % 60)),
-            ] {
-                p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 2.0) }).with_children(|p| {
-                    p.spawn(label(&art.display_font, value, 34.0, GOLD));
-                    p.spawn(label(&art.text_font, name, 17.0, DIM));
-                });
-            }
-        });
+        p.spawn(Node { margin: UiRect::axes(px(0), px(12)), ..stack(FlexDirection::Row, 34.0) })
+            .with_children(|p| {
+                for (name, value) in [
+                    ("Floor", r.depth.to_string()),
+                    ("Level", r.level.to_string()),
+                    ("Kills", r.kills.to_string()),
+                    ("Items", r.items.to_string()),
+                    ("Time", format!("{}:{:02}", r.seconds / 60, r.seconds % 60)),
+                ] {
+                    p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 2.0) })
+                        .with_children(|p| {
+                            p.spawn(label(&art.display_font, value, 34.0, GOLD));
+                            p.spawn(label(&art.text_font, name, 17.0, DIM));
+                        });
+                }
+            });
         p.spawn(label(&art.text_font, "Go again as", 18.0, DIM));
         p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
             let current = session.client.sheet.as_ref().map(|s| s.archetype as usize);
@@ -897,10 +1056,19 @@ fn summary(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, session: &Se
 fn feedback(p: &mut ChildSpawnerCommands, art: &Art, menu: &Menu) {
     p.spawn(panel(column(640.0))).with_children(|p| {
         heading(p, art, "Tell your diary");
-        p.spawn(label(&art.text_font, "What just happened, and how did it feel? This stays on your computer.", 18.0, DIM));
+        p.spawn(label(
+            &art.text_font,
+            "What just happened, and how did it feel? This stays on your computer.",
+            18.0,
+            DIM,
+        ));
         let text = menu.typing.clone().unwrap_or_default();
-        p.spawn((Node { min_height: px(110), padding: px(12).into(), border: px(1).into(), ..default() }, BackgroundColor(INK_LIGHT), BorderColor::all(BRASS)))
-            .with_child(label(&art.text_font, format!("{text}_"), 20.0, BONE));
+        p.spawn((
+            Node { min_height: px(110), padding: px(12).into(), border: px(1).into(), ..default() },
+            BackgroundColor(INK_LIGHT),
+            BorderColor::all(BRASS),
+        ))
+        .with_child(label(&art.text_font, format!("{text}_"), 20.0, BONE));
         button(p, art, "Write it down", Act::SendFeedback, false);
     });
 }

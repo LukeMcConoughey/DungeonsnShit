@@ -137,8 +137,17 @@ fn create(
     .map(|bytes| fonts.add(Font::from_bytes(bytes.to_vec())));
     let [display_font, text_font, bold_font] = fonts;
     commands.insert_resource(Art {
-        painted: materials.add(StandardMaterial { perceptual_roughness: 0.75, reflectance: 0.3, ..default() }),
-        metal: materials.add(StandardMaterial { perceptual_roughness: 0.42, metallic: 0.35, reflectance: 0.7, ..default() }),
+        painted: materials.add(StandardMaterial {
+            perceptual_roughness: 0.75,
+            reflectance: 0.3,
+            ..default()
+        }),
+        metal: materials.add(StandardMaterial {
+            perceptual_roughness: 0.42,
+            metallic: 0.35,
+            reflectance: 0.7,
+            ..default()
+        }),
         glow: materials.add(StandardMaterial { unlit: true, fog_enabled: false, ..default() }),
         flash: materials.add(StandardMaterial {
             base_color: Color::srgb(1.0, 0.92, 0.85),
@@ -182,7 +191,8 @@ type Pattern = dyn Fn(f32, f32) -> (f32, f32);
 fn noise(x: f32, y: f32, period: i32, seed: u32) -> f32 {
     let hash = |ix: i32, iy: i32| {
         let (ix, iy) = (ix.rem_euclid(period) as u32, iy.rem_euclid(period) as u32);
-        let mut h = ix.wrapping_mul(374_761_393) ^ iy.wrapping_mul(668_265_263) ^ seed.wrapping_mul(2_246_822_519);
+        let mut h =
+            ix.wrapping_mul(374_761_393) ^ iy.wrapping_mul(668_265_263) ^ seed.wrapping_mul(2_246_822_519);
         h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
         ((h ^ (h >> 16)) & 0xffff) as f32 / 65535.0
     };
@@ -228,7 +238,8 @@ fn slabs(u: f32, v: f32, rows: i32, columns: i32, seed: u32) -> (f32, f32) {
     let joint = (edge * 55.0).clamp(0.0, 1.0);
     let bevel = joint * joint * (3.0 - 2.0 * joint);
     let grain = fractal(u, v, 8, seed);
-    let crack = (1.0 - (fractal(u, v, 4, seed + 20) - 0.5).abs() * 26.0).clamp(0.0, 1.0) * f32::from(u8::from(id > 0.55));
+    let crack = (1.0 - (fractal(u, v, 4, seed + 20) - 0.5).abs() * 26.0).clamp(0.0, 1.0)
+        * f32::from(u8::from(id > 0.55));
     let height = bevel * (0.55 + id * 0.3) + grain * 0.28 - crack * 0.25;
     let tint = (0.5 + id * 0.35 + grain * 0.45) * (0.32 + 0.68 * bevel) * (1.0 - crack * 0.45);
     (height, tint)
@@ -253,7 +264,8 @@ fn stone_texture(size: u32, seed: u64, pattern: &Pattern) -> (Image, Image) {
         let s = size as i32;
         pattern(x.rem_euclid(s) as f32 / size as f32, y.rem_euclid(s) as f32 / size as f32)
     };
-    let samples: Vec<(f32, f32)> = (0..size * size).map(|i| at((i % size) as i32, (i / size) as i32)).collect();
+    let samples: Vec<(f32, f32)> =
+        (0..size * size).map(|i| at((i % size) as i32, (i / size) as i32)).collect();
     let height = |x: i32, y: i32| {
         let s = size as i32;
         samples[(y.rem_euclid(s) * s + x.rem_euclid(s)) as usize].0
@@ -265,7 +277,12 @@ fn stone_texture(size: u32, seed: u64, pattern: &Pattern) -> (Image, Image) {
             let tint = samples[(y * size as i32 + x) as usize].1 + rng.range_f32(-0.025, 0.025);
             let t = (tint.clamp(0.0, 1.0) * 255.0) as u8;
             // Slightly warm highlights, cool grooves.
-            color.extend([t, (f32::from(t) * 0.985) as u8, (f32::from(t) * 0.96 + 6.0).min(255.0) as u8, 255]);
+            color.extend([
+                t,
+                (f32::from(t) * 0.985) as u8,
+                (f32::from(t) * 0.96 + 6.0).min(255.0) as u8,
+                255,
+            ]);
             let slope = 3.2;
             let n = Vec3::new(
                 (height(x - 1, y) - height(x + 1, y)) * slope,
@@ -304,7 +321,7 @@ fn soft_dot() -> Image {
     for y in 0..SIZE {
         for x in 0..SIZE {
             let p = (Vec2::new(x as f32, y as f32) + 0.5) / SIZE as f32 * 2.0 - 1.0;
-            let a = (1.0 - p.length()).clamp(0.0, 1.0).powf(1.6);
+            let a = (1.0 - p.length()).clamp(0.0, 1.0).powf(1.9);
             data.extend([255, 255, 255, (a * 255.0) as u8]);
         }
     }

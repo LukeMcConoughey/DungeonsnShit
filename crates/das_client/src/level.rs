@@ -37,7 +37,8 @@ struct Lantern;
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (rebuild, flicker, carry_lantern, ripple).run_if(in_state(Screen::Game).and_then(resource_exists::<Session>)),
+        (rebuild, flicker, carry_lantern, ripple)
+            .run_if(in_state(Screen::Game).and_then(resource_exists::<Session>)),
     )
     .add_systems(OnExit(Screen::Game), clear);
 }
@@ -134,7 +135,13 @@ fn spawn_chunk(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>, fl
                             .count();
                         (1.0 - 0.17 * near as f32) * shade * if wet { 0.45 } else { 1.0 }
                     };
-                    floor_quad(&mut ground, fx, fz, h, [corner(0, 0), corner(0, 1), corner(1, 1), corner(1, 0)]);
+                    floor_quad(
+                        &mut ground,
+                        fx,
+                        fz,
+                        h,
+                        [corner(0, 0), corner(0, 1), corner(1, 1), corner(1, 0)],
+                    );
                     if wet {
                         flat(&mut water, fx, fz, -0.10, 0.31, [1.0; 4]);
                         for d in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
@@ -146,8 +153,7 @@ fn spawn_chunk(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>, fl
                 }
                 Tile::Rock | Tile::Cracked => {
                     let open = |d: IVec2| !solid(t + d);
-                    let touches =
-                        (-1..=1).any(|dy| (-1..=1).any(|dx| open(IVec2::new(dx, dy))));
+                    let touches = (-1..=1).any(|dy| (-1..=1).any(|dx| open(IVec2::new(dx, dy))));
                     if !touches {
                         continue;
                     }
@@ -195,8 +201,16 @@ fn spawn_chunk(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>, fl
                 let h = 3.1;
                 let stone = Color::srgb(0.36, 0.37, 0.42);
                 let mesh = Sculpt::default()
-                    .add(Cuboid::new(0.98, 0.3, 0.98), Transform::from_xyz(0.0, 0.15, 0.0), stone.darker(0.05))
-                    .add(Cylinder::new(0.36, h).mesh().resolution(10), Transform::from_xyz(0.0, h * 0.5, 0.0), stone)
+                    .add(
+                        Cuboid::new(0.98, 0.3, 0.98),
+                        Transform::from_xyz(0.0, 0.15, 0.0),
+                        stone.darker(0.05),
+                    )
+                    .add(
+                        Cylinder::new(0.36, h).mesh().resolution(10),
+                        Transform::from_xyz(0.0, h * 0.5, 0.0),
+                        stone,
+                    )
                     .add(Torus::new(0.3, 0.44), Transform::from_xyz(0.0, 0.36, 0.0), stone)
                     .add(Cuboid::new(0.9, 0.26, 0.9), Transform::from_xyz(0.0, h, 0.0), stone.darker(0.1))
                     .build();
@@ -271,7 +285,11 @@ fn spawn_lights(
     let bracket = meshes.add(
         Sculpt::default()
             .add(Cylinder::new(0.05, 0.6), Transform::from_xyz(0.0, -0.15, 0.0), wood)
-            .add(ConicalFrustum { radius_top: 0.16, radius_bottom: 0.07, height: 0.2 }, Transform::from_xyz(0.0, 0.18, 0.0), Color::srgb(0.2, 0.2, 0.22))
+            .add(
+                ConicalFrustum { radius_top: 0.16, radius_bottom: 0.07, height: 0.2 },
+                Transform::from_xyz(0.0, 0.18, 0.0),
+                Color::srgb(0.2, 0.2, 0.22),
+            )
             .build(),
     );
     let ember = meshes.add(Sphere::new(0.11).mesh().ico(2).unwrap_or_else(|_| Sphere::new(0.11).into()));
@@ -283,7 +301,10 @@ fn spawn_lights(
     for (i, (tile, dir)) in floor.torches.iter().enumerate() {
         let at = tile.as_vec2() + 0.5 + dir.as_vec2() * 0.66;
         let pos = Vec3::new(at.x, 1.75, at.y);
-        let lean = Quat::from_rotation_arc(Vec3::Y, Vec3::new(dir.x as f32 * 0.35, 1.0, dir.y as f32 * 0.35).normalize());
+        let lean = Quat::from_rotation_arc(
+            Vec3::Y,
+            Vec3::new(dir.x as f32 * 0.35, 1.0, dir.y as f32 * 0.35).normalize(),
+        );
         commands.spawn((
             LevelPart,
             Mesh3d(bracket.clone()),
@@ -336,7 +357,9 @@ fn flicker(
     *spark = spark.fract();
     let hero = session.hero_pos();
     for (torch, mut light, at) in &mut torches {
-        let n = (t * 9.0 + torch.seed).sin() * 0.5 + (t * 23.0 + torch.seed * 3.1).sin() * 0.3 + (t * 4.1 + torch.seed).sin() * 0.4;
+        let n = (t * 9.0 + torch.seed).sin() * 0.5
+            + (t * 23.0 + torch.seed * 3.1).sin() * 0.3
+            + (t * 4.1 + torch.seed).sin() * 0.4;
         light.intensity = torch.base * (1.0 + n * 0.13);
         let p = at.translation;
         if emit && Vec2::new(p.x, p.z).distance(hero) < 20.0 {

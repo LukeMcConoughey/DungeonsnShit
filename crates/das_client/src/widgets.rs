@@ -33,7 +33,7 @@ pub struct Pressed {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_message::<Pressed>().add_observer(click).add_systems(Update, highlight);
+    app.add_message::<Pressed>().add_observer(click).add_systems(PostUpdate, highlight);
 }
 
 fn click(mut click: On<PointerClick>, buttons: Query<&Press>, mut pressed: MessageWriter<Pressed>) {
@@ -78,7 +78,12 @@ pub fn stack(direction: FlexDirection, gap: f32) -> Node {
 /// Framed dark box.
 pub fn panel(node: Node) -> impl Bundle {
     (
-        Node { border: px(2).into(), padding: px(20).into(), border_radius: BorderRadius::all(px(4)), ..node },
+        Node {
+            border: px(2).into(),
+            padding: px(20).into(),
+            border_radius: BorderRadius::all(px(4)),
+            ..node
+        },
         BackgroundColor(INK),
         BorderColor::all(BRASS),
         BoxShadow::new(Color::BLACK.with_alpha(0.8), px(0), px(6), px(2), px(24)),

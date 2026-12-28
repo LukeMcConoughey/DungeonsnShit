@@ -12,6 +12,8 @@ pub mod components;
 pub mod events;
 pub mod heroes;
 pub mod motor;
+#[cfg(test)]
+mod scenarios;
 pub mod sim;
 pub mod snapshot;
 pub mod spatial;

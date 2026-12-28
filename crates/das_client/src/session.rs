@@ -120,9 +120,14 @@ fn begin(
     let db = content.0.clone();
     let seed = options.seed.unwrap_or_else(|| RandomState::new().build_hasher().finish());
     let config = RunConfig { seed, difficulty: settings.difficulty };
-    let bot = options.autoplay.then(|| Bot::new(BotSkill::EXPERT, seed));
+    // Sent to a particular floor, the bot makes for its end instead of exploring.
+    let skill = BotSkill { thorough: options.floor.is_none(), ..BotSkill::EXPERT };
+    let bot = options.autoplay.then(|| Bot::new(skill, seed));
     let local = |class: u16, open: bool| -> std::io::Result<Session> {
         let mut server = GameServer::new(db.clone(), config);
+        if let Some(floor) = options.floor {
+            server.sim.skip_to(floor);
+        }
         if open {
             server.listen(DEFAULT_PORT)?;
         }
@@ -134,7 +139,14 @@ fn begin(
         Start::Solo { class } => local(*class, false),
         Start::Host { class } => local(*class, true),
         Start::Join { class, address } => GameClient::connect(db.clone(), *address, settings.token, *class)
-            .map(|client| Session { client, server: None, hosting: false, paused: false, summary: None, bot: None }),
+            .map(|client| Session {
+                client,
+                server: None,
+                hosting: false,
+                paused: false,
+                summary: None,
+                bot: None,
+            }),
     };
     match result {
         Ok(mut session) => {

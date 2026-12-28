@@ -106,15 +106,20 @@ fn chime(t: f32, notes: &[f32], step: f32, rate: f32) -> f32 {
         .enumerate()
         .map(|(i, hz)| {
             let t = t - i as f32 * step;
-            if t < 0.0 { 0.0 } else { (tone(t, *hz) + tone(t, hz * 2.01) * 0.35) * decay(t, rate) * (t * 200.0).min(1.0) }
+            if t < 0.0 {
+                0.0
+            } else {
+                (tone(t, *hz) + tone(t, hz * 2.01) * 0.35) * decay(t, rate) * (t * 200.0).min(1.0)
+            }
         })
         .sum()
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PreStartup, compose)
-        .add_systems(Startup, hum)
-        .add_systems(Update, (clicks, play.run_if(in_state(Screen::Game).and_then(resource_exists::<Session>))));
+    app.add_systems(PreStartup, compose).add_systems(Startup, hum).add_systems(
+        Update,
+        (clicks, play.run_if(in_state(Screen::Game).and_then(resource_exists::<Session>))),
+    );
 }
 
 fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
@@ -128,7 +133,8 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
     });
     let mut low = Low::default();
     let bow = make(0.25, &mut |t, r| {
-        tone(t, 210.0 - t * 300.0) * decay(t, 30.0) * 0.7 + low.pass(hiss(r), 5000.0) * decay((t - 0.02).max(0.0), 26.0) * 0.45
+        tone(t, 210.0 - t * 300.0) * decay(t, 30.0) * 0.7
+            + low.pass(hiss(r), 5000.0) * decay((t - 0.02).max(0.0), 26.0) * 0.45
     });
     let mut low = Low::default();
     let cast = make(0.4, &mut |t, r| {
@@ -136,7 +142,9 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
         (n * 1.6 + tone(t, 170.0 + t * 260.0) * 0.25) * decay(t, 8.0) * (t * 40.0).min(1.0)
     });
     let mut low = Low::default();
-    let dodge = make(0.26, &mut |t, r| low.pass(hiss(r), 1500.0 - t * 4000.0) * (t / 0.26 * 3.14).sin().max(0.0) * 1.7);
+    let dodge = make(0.26, &mut |t, r| {
+        low.pass(hiss(r), 1500.0 - t * 4000.0) * (t / 0.26 * 3.14).sin().max(0.0) * 1.7
+    });
     let mut low = Low::default();
     let thud = make(0.2, &mut |t, r| {
         tone(t, 120.0 - t * 260.0) * decay(t, 24.0) * 1.2 + low.pass(hiss(r), 2400.0) * decay(t, 55.0) * 1.5
@@ -177,7 +185,11 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
         if knocks.is_empty() {
             knocks = (0..9).map(|_| (r.unit() * 0.36, r.range_f32(600.0, 1900.0))).collect();
         }
-        let v: f32 = knocks.iter().filter(|(at, _)| t >= *at).map(|(at, hz)| tone(t - at, *hz) * decay(t - at, 70.0)).sum();
+        let v: f32 = knocks
+            .iter()
+            .filter(|(at, _)| t >= *at)
+            .map(|(at, hz)| tone(t - at, *hz) * decay(t - at, 70.0))
+            .sum();
         v * 0.75
     });
     let sounds = Sounds {
@@ -195,7 +207,8 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
         pickup: make(0.3, &mut |t, _| chime(t, &[880.0, 1318.5], 0.06, 16.0) * 0.4),
         treasure: make(1.7, &mut |t, _| chime(t, &[523.3, 659.3, 784.0, 1046.5, 1318.5], 0.09, 4.0) * 0.32),
         level: make(2.0, &mut |t, _| {
-            chime(t, &[392.0, 523.3, 659.3, 784.0], 0.12, 2.6) * 0.34 + chime(t, &[98.0, 130.8], 0.24, 2.0) * 0.4
+            chime(t, &[392.0, 523.3, 659.3, 784.0], 0.12, 2.6) * 0.34
+                + chime(t, &[98.0, 130.8], 0.24, 2.0) * 0.4
         }),
         heal: make(0.7, &mut |t, _| chime(t, &[440.0, 554.4, 659.3], 0.07, 7.0) * 0.32),
         death: make(3.0, &mut |t, _| {
@@ -286,7 +299,9 @@ fn play(
             GameEvent::RunOver(r) if r.phase == das_sim::RunPhase::Victory => emit(&sounds.level, 0.9),
             GameEvent::RunOver(_) => emit(&sounds.death, 0.9),
             GameEvent::Sim(e) => match e {
-                SimEvent::Cast { source, ability, pos, .. } if *source != me || me == 0 => emit(voice(*ability), 0.34 * near(*pos)),
+                SimEvent::Cast { source, ability, pos, .. } if *source != me || me == 0 => {
+                    emit(voice(*ability), 0.34 * near(*pos))
+                }
                 SimEvent::Impact { ability, pos, blast } if *blast > 0.0 => {
                     let kind = content.ability(*ability).damage.map_or(DamageKind::Physical, |d| d.kind);
                     emit(burst(&sounds, kind), 0.7 * near(*pos));

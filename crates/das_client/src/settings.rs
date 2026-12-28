@@ -1,9 +1,18 @@
 //! Player preferences, saved as RON in the user's config folder.
 
 use crate::palette::Vision;
-use bevy::{audio::{GlobalVolume, Volume}, prelude::*, window::PresentMode};
+use bevy::{
+    audio::{GlobalVolume, Volume},
+    prelude::*,
+    window::PresentMode,
+};
 use serde::{Deserialize, Serialize};
-use std::{collections::hash_map::RandomState, fs, hash::{BuildHasher, Hasher}, path::PathBuf};
+use std::{
+    collections::hash_map::RandomState,
+    fs,
+    hash::{BuildHasher, Hasher},
+    path::PathBuf,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Action {
@@ -227,17 +236,24 @@ impl Settings {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, apply_settings.run_if(resource_changed::<Settings>));
+    app.add_systems(Update, (apply_settings.run_if(resource_changed::<Settings>), fit_interface));
+}
+
+/// The interface is laid out for a window 900 high and grows with it.
+fn fit_interface(settings: Res<Settings>, window: Query<&Window>, mut scale: ResMut<UiScale>) {
+    let height = window.iter().next().map_or(900.0, Window::height);
+    let wanted = settings.ui_scale * (height / 900.0).clamp(0.5, 3.0);
+    if (scale.0 - wanted).abs() > 0.001 {
+        scale.0 = wanted;
+    }
 }
 
 fn apply_settings(
     settings: Res<Settings>,
-    mut scale: ResMut<UiScale>,
     mut volume: ResMut<GlobalVolume>,
     mut window: Query<&mut Window>,
     mut first: Local<bool>,
 ) {
-    scale.0 = settings.ui_scale;
     volume.volume = Volume::Linear(settings.volume);
     for mut w in &mut window {
         let mode = if settings.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };

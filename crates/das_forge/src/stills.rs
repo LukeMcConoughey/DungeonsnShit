@@ -569,13 +569,19 @@ pub fn all() -> Vec<Picture> {
     models.extend(things::all());
     models.extend(spoils::all());
     models.extend(keep::all());
+    models.extend(crate::pomp::all());
     let mut wanted = stills();
     wanted.extend(goods());
     wanted.extend(works());
-    models.retain(|m| wanted.iter().any(|s| s.parts.iter().any(|p| p.0 == m.name)));
+    models.retain(|m| {
+        SCENERY.contains(&m.name.as_str())
+            || matches!(m.name.as_str(), "plinth" | "floor_chequer")
+            || wanted.iter().any(|s| s.parts.iter().any(|p| p.0 == m.name))
+    });
     let props: HashMap<String, Shape> = crate::cast(models).into_iter().map(|(m, s)| (m.name, s)).collect();
     let mut all = map(&wanted, |s| compose(s, &props));
     all.extend(portraits());
+    all.extend(vistas(&props));
     all
 }
 
@@ -594,6 +600,13 @@ fn portraits() -> Vec<Picture> {
         ("Ashcaller", "keep/pilgrim", DUST, "Unarmed_Idle", 0.46),
         ("Gravestalker", "keep/gravestalker", BILE, "Idle", 0.46),
         ("King", "keep/lord", BLOOD, "2H_Melee_Idle", 0.50),
+        // The Lords, land by land.
+        ("Warden", "lord/0", DUST, "2H_Melee_Idle", 0.40),
+        ("Mourner", "lord/1", STORM, "Spellcasting", 0.44),
+        ("Ashcaller", "lord/2", FIRE, "Spellcasting", 0.42),
+        ("Gravestalker", "lord/3", BILE, "Idle_Combat", 0.40),
+        ("King", "lord/4", FIRE, "Spellcasting", 0.50),
+        ("TombKnight", "lord/5", COLD, "Idle_Combat", 0.46),
     ];
     let mut models = crate::heroes::all();
     models.extend(crate::fiends::all());
@@ -690,10 +703,124 @@ fn works() -> Vec<Still> {
                 ("fire", [0.32, 0.0, 0.1], [0.0, 2.0, 0.0], 0.75),
             ],
         ),
+        still("keep/door", DUST, one("keep_door", [0.0, 0.45, 0.0])),
+        still("craft/0", DUST, one("Pickaxe", [0.0, 1.0, 0.8])),
+        still("craft/1", FIRE, one("great_gauntlet", [0.0, 0.9, 0.0])),
+        still("craft/2", BLOOD, [("larder", [0.0; 3], [0.0, 0.6, 0.0], 1.0), ("rat", [0.5, 0.0, 0.3], [0.0, 2.6, 0.0], 1.2)]),
+        still("craft/3", BLOOD, [("spikes", [0.0; 3], [0.2, 0.2, 0.0], 1.0), ("boulder", [0.1, 0.9, -0.3], [0.4, 0.2, 0.3], 0.5)]),
+        still("craft/4", BLOOD, one("great_heart", [0.0, 0.2, 0.0])),
+        still("craft/5", STORM, one("great_orrery", [0.0, 0.3, 0.0])),
+        still("craft/6", DUST, one("great_idol", [0.0, 0.3, 0.0])),
+        still("craft/7", COLD, one("great_maiden", [0.0, 0.35, 0.0])),
         still("keep/dig", DUST, one("gold_a", [0.0, 0.6, 0.0])),
         still("keep/sell", DUST, one("hoard_small", [0.0, 0.3, 0.0])),
     ]
 }
+
+/// One look at each land, for the map of the campaign.
+fn vistas(props: &HashMap<String, Shape>) -> Vec<Picture> {
+    const UP: [f32; 3] = [0.0; 3];
+    let ground = |floor: &'static str, about: &[&'static str]| -> Vec<Part> {
+        let mut all = Vec::new();
+        for z in 0..3i32 {
+            for x in -2..=2i32 {
+                all.push((floor, [x as f32 * 2.0, 0.0, 2.0 - z as f32 * 2.0], UP, 1.0));
+            }
+        }
+        for (i, x) in (-2..=2i32).enumerate() {
+            all.push((about[i % about.len()], [x as f32 * 2.0, 0.0, -4.0], UP, 1.0));
+        }
+        for z in 0..2i32 {
+            for s in [-1.0, 1.0] {
+                all.push((about[(z as usize + 1) % about.len()], [s * 4.0, 0.0, -2.0 + z as f32 * 2.0], UP, 1.0));
+            }
+        }
+        all
+    };
+    let lands: [(&str, [f32; 3], Vec<Part>, Vec<Part>); 6] = [
+        (
+            "land/0",
+            DUST,
+            ground("dug_a", &["earth_a", "earth_b", "gold_a", "earth_c"]),
+            vec![
+                ("way_in", [0.0, 0.0, -2.2], UP, 1.3),
+                ("war_banner", [-1.9, 0.0, -1.0], [0.0, 0.4, 0.0], 0.95),
+                ("lord_standard", [1.9, 0.0, -1.0], [0.0, -0.4, 0.0], 0.9),
+            ],
+        ),
+        (
+            "land/1",
+            STORM,
+            ground("floor_grave", &["brick_a", "crag_a", "brick_b"]),
+            vec![
+                ("great_effigy", [0.0, 0.0, -1.0], UP, 1.7),
+                ("headstone", [-2.3, 0.0, 0.3], [0.0, 0.5, 0.1], 1.5),
+                ("headstone", [2.3, 0.0, 0.6], [0.0, -0.5, -0.12], 1.5),
+            ],
+        ),
+        (
+            "land/2",
+            FIRE,
+            ground("molten", &["crag_a", "crag_b"]),
+            vec![
+                ("maw", [0.0, 0.1, -0.6], UP, 1.7),
+                ("hell_arm", [-2.0, 0.0, 0.4], [0.0, 0.7, 0.0], 1.6),
+                ("hell_arm", [2.1, 0.0, -0.4], [0.0, -0.9, 0.0], 1.8),
+            ],
+        ),
+        (
+            "land/3",
+            BILE,
+            ground("dug_b", &["crag_b", "crag_a", "earth_b"]),
+            vec![
+                ("great_den", [0.0, 0.0, -1.0], UP, 1.6),
+                ("great_gauntlet", [-2.4, 0.0, 0.2], [0.0, 0.5, 0.0], 1.0),
+                ("great_cauldron", [2.3, 0.0, 0.3], UP, 0.95),
+            ],
+        ),
+        (
+            "land/4",
+            FIRE,
+            ground("floor_chequer", &["brick_c", "brick_a"]),
+            vec![
+                ("great_idol", [0.0, 0.0, -1.2], UP, 1.6),
+                ("lord_standard", [-2.3, 0.0, -0.9], UP, 1.0),
+                ("lord_standard", [2.3, 0.0, -0.9], UP, 1.0),
+                ("great_drum", [-2.4, 0.0, 1.0], [0.0, 0.6, 0.0], 0.6),
+            ],
+        ),
+        (
+            "land/5",
+            COLD,
+            ground("claimed_a", &["crag_a", "crag_b"]),
+            vec![
+                ("plinth", [0.0, 0.0, -0.8], UP, 0.85),
+                ("great_heart", [0.0, 1.35, -0.8], UP, 0.9),
+            ],
+        ),
+    ];
+    map(&lands, |(title, haze, floor, things)| {
+        let mut scene = Shape::default();
+        for (name, at, turn, size) in floor.iter().chain(things) {
+            let Some(prop) = props.get(*name) else { panic!("a vista needs a {name}") };
+            let mut prop = prop.clone();
+            prop.transform(Mat4::from_scale_rotation_translation(
+                Vec3::splat(*size),
+                Quat::from_euler(EulerRot::ZXY, turn[2], turn[0], turn[1]),
+                Vec3::from(*at),
+            ));
+            scene.append(&prop);
+        }
+        develop(title, *haze, &scene, 0.42, Vec3::new(0.0, 1.0, -0.5), 5.2)
+    })
+}
+
+/// The props that only vistas ask for.
+const SCENERY: [&str; 26] = [
+    "dug_a", "dug_b", "earth_a", "earth_b", "earth_c", "gold_a", "way_in", "war_banner", "lord_standard",
+    "floor_grave", "brick_a", "brick_b", "brick_c", "crag_a", "crag_b", "great_effigy", "headstone", "molten",
+    "maw", "hell_arm", "great_den", "great_gauntlet", "great_cauldron", "great_idol", "great_drum", "claimed_a",
+];
 
 fn compose(s: &Still, props: &HashMap<String, Shape>) -> Picture {
     let mut scene = Shape::default();
@@ -724,11 +851,13 @@ fn compose(s: &Still, props: &HashMap<String, Shape>) -> Picture {
 
 /// Photographs a scene, and puts smoke behind it.
 fn develop(name: &str, haze: [f32; 3], scene: &Shape, pitch: f32, centre: Vec3, span: f32) -> Picture {
-    let n = SIZE * FINE;
+    // Faces and places that are shown large are taken large.
+    let side = if name.starts_with("land/") || name.starts_with("lord/") { SIZE * 3 } else { SIZE };
+    let n = side * FINE;
     let (rgb, solid) = look::photograph(scene, 0.0, pitch, n, centre, span);
-    let mut out = Vec::with_capacity(SIZE * SIZE * 3);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
+    let mut out = Vec::with_capacity(side * side * 3);
+    for y in 0..side {
+        for x in 0..side {
             let (mut c, mut a) = (Vec3::ZERO, 0.0);
             for k in 0..FINE * FINE {
                 let i = (y * FINE + k / FINE) * n + x * FINE + k % FINE;
@@ -740,7 +869,7 @@ fn develop(name: &str, haze: [f32; 3], scene: &Shape, pitch: f32, centre: Vec3, 
             let share = (FINE * FINE) as f32;
             (c, a) = (c / share, a / share);
             // Smoke behind, brightest behind the middle, black at the corners.
-            let q = Vec3::new(x as f32, y as f32, 0.0) / SIZE as f32 * 2.0 - Vec3::new(1.0, 1.0, 0.0);
+            let q = Vec3::new(x as f32, y as f32, 0.0) / side as f32 * 2.0 - Vec3::new(1.0, 1.0, 0.0);
             let smoke = rough(q * 1.6 + name.len() as f32, 21) * 0.5 + 0.5;
             let fade = (1.15 - q.length() * 0.85).clamp(0.0, 1.0);
             let back = Vec3::from(haze) * (0.015 + 0.22 * smoke * smoke * fade * fade);
@@ -750,5 +879,5 @@ fn develop(name: &str, haze: [f32; 3], scene: &Shape, pitch: f32, centre: Vec3, 
             out.extend(lit.to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8));
         }
     }
-    Picture { name: name.to_owned(), size: SIZE as u16, rgb: out }
+    Picture { name: name.to_owned(), size: side as u16, rgb: out }
 }

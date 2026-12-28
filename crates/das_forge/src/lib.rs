@@ -14,6 +14,7 @@ pub mod keep;
 pub mod look;
 pub mod mesh;
 pub mod paint;
+mod pomp;
 pub mod rites;
 pub mod rooms;
 pub mod skeleton;
@@ -162,6 +163,7 @@ pub fn models() -> Vec<Model> {
     all.extend(rites::all());
     all.extend(things::all());
     all.extend(keep::all());
+    all.extend(pomp::all());
     all
 }
 

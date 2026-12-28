@@ -20,9 +20,10 @@ das_rules     dice, stats, statuses, items, content files        no engine, no I
 das_worldgen  floors from a seed, collision, pathfinding         depends on rules
 das_sim       the authoritative game: combat, AI, loot, runs     adds bevy_ecs
 das_net       protocol, server, client, prediction               adds renet
+das_art       models and animation clips, packed and posed         no engine
 das_client    window, rendering, input, interface, sound         adds Bevy
 das_server    headless dedicated server
-das_tools     balance bots, benchmarks, content check, telemetry reports
+das_tools     art baker, balance bots, benchmarks, content check, telemetry reports
 ```
 
 Dependencies only point upwards in this list. That is what lets the balance tool play hundreds of full
@@ -95,9 +96,10 @@ Simulation figures come from `das-tools bench` on the 4-core build machine, whic
 card. The renderer has therefore only been checked for correctness, with software Vulkan. Press F3 in
 the game for a live frame rate; the first real GPU numbers belong in this table.
 
-How the client stays cheap: a floor is a few dozen static chunks; actors share three materials so the
+How the client stays cheap: a floor is a few dozen static chunks; actors share a few materials so the
 GPU batches them; all particles are one mesh per blend mode; one light casts shadows. Low quality
-drops shadows, bloom, ambient occlusion and two thirds of the particles.
+drops shadows, bloom, ambient occlusion and two thirds of the particles. Until the player picks a quality, the
+game steps it down by itself when frames average more than 20 ms.
 
 ## Errors
 

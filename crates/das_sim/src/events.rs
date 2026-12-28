@@ -43,6 +43,22 @@ pub enum SimEvent {
         target: u32,
         pos: Vec2,
     },
+    /// Dodged at the last moment. The next blow is a certain critical.
+    Perfect {
+        target: u32,
+        pos: Vec2,
+    },
+    /// An enemy's poise broke.
+    Staggered {
+        target: u32,
+        pos: Vec2,
+    },
+    /// A finisher landed on a staggered enemy.
+    Executed {
+        source: u32,
+        pos: Vec2,
+        dir: Vec2,
+    },
     /// An ability took effect.
     Cast {
         source: u32,
@@ -137,6 +153,9 @@ impl SimEvent {
             self,
             Self::Hit { .. }
                 | Self::Evaded { .. }
+                | Self::Perfect { .. }
+                | Self::Staggered { .. }
+                | Self::Executed { .. }
                 | Self::Cast { .. }
                 | Self::Impact { .. }
                 | Self::Died { .. }
@@ -162,6 +181,9 @@ impl SimEvent {
         match self {
             Self::Hit { pos, .. }
             | Self::Evaded { pos, .. }
+            | Self::Perfect { pos, .. }
+            | Self::Staggered { pos, .. }
+            | Self::Executed { pos, .. }
             | Self::Cast { pos, .. }
             | Self::Impact { pos, .. }
             | Self::Died { pos, .. }

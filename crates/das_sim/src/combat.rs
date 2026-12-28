@@ -29,6 +29,29 @@ const ROUNDS: usize = 4;
 /// Procs and reactions deeper than this do not trigger more.
 const MAX_DEPTH: u8 = 4;
 const BASE_CRIT_POWER: f32 = 1.0;
+/// What a finisher does to someone who cannot defend themselves.
+const EXECUTION: f32 = 2.2;
+const RIPOSTE_TIME: f32 = 3.0;
+const RIPOSTE_POWER: f32 = 1.25;
+/// Poise regained per second, as a share of the limit.
+pub const COMPOSURE: f32 = 0.09;
+
+/// Punishment a monster takes before it staggers.
+#[must_use]
+pub fn poise_limit(db: &ContentDb, m: &Monster) -> f32 {
+    db.monsters[m.kind as usize].poise * if m.elite { 1.6 } else { 1.0 }
+}
+
+/// Lets abilities that echo strike again.
+pub fn release_echoes(mut echoes: ResMut<Echoes>, mut casts: ResMut<CastQueue>) {
+    echoes.0.retain_mut(|(left, cast)| {
+        *left -= TICK_DT;
+        if *left <= 0.0 {
+            casts.0.push(cast.clone());
+        }
+        *left > 0.0
+    });
+}
 
 impl Fighter {
     #[must_use]
@@ -52,6 +75,17 @@ impl Fighter {
 
     fn extra_projectiles(&self) -> u8 {
         self.effects.iter().map(|e| if let Effect::ExtraProjectiles(n) = e { *n } else { 0 }).sum()
+    }
+
+    /// Chance that an ability repeats itself.
+    #[must_use]
+    pub fn echo(&self) -> f32 {
+        self.effects.iter().map(|e| if let Effect::Echo(p) = e { *p } else { 0.0 }).sum()
+    }
+
+    fn force(&self) -> f32 {
+        let bonus: i32 = self.effects.iter().map(|e| if let Effect::Force(p) = e { *p } else { 0 }).sum();
+        1.0 + bonus as f32 / 100.0
     }
 
     fn pierce(&self) -> u8 {
@@ -287,6 +321,41 @@ fn perform(
                 });
             }
         }
+        Shape::Fissure { count, step, radius, delay, gap, lanes, fan, duration } => {
+            for lane in 0..lanes {
+                let turn = match lanes {
+                    1 => 0.0,
+                    // A full circle must not lay its first and last line on top of each other.
+                    n if fan >= 360.0 => f32::from(lane) / f32::from(n) * 360.0,
+                    n => (f32::from(lane) / f32::from(n - 1) - 0.5) * fan,
+                };
+                let dir = Vec2::from_angle(turn.to_radians()).rotate(cast.dir);
+                for i in 0..count {
+                    let pos = cast.pos + dir * step * f32::from(i + 1);
+                    if dungeon.floor.map.raycast(cast.pos, pos).is_some() {
+                        break;
+                    }
+                    let delay = delay + gap * f32::from(i);
+                    commands.spawn((
+                        ids.issue(),
+                        Looks(EntityKind::Zone(cast.ability)),
+                        Body::new(pos, radius * area),
+                        Zone {
+                            ability: cast.ability,
+                            by: cast.by.clone(),
+                            radius: radius * area,
+                            delay,
+                            delay_total: delay,
+                            left: duration,
+                            every: 0.5,
+                            next: 0.0,
+                            depth: cast.depth,
+                            flammable: false,
+                        },
+                    ));
+                }
+            }
+        }
         Shape::Zone { range, radius, delay, duration, every } => {
             let mut pos = cast.pos + (cast.aim - cast.pos).clamp_length_max(range);
             // Never lands inside or beyond a wall.
@@ -345,6 +414,9 @@ fn apply_hit(
     let attacker = hit.by.entity.and_then(|e| bodies.get(e).ok());
     let source_pos = attacker.as_ref().map(|a| a.2.pos);
     let hindered = attacker.as_ref().is_some_and(|a| a.4.any(db, |s| s.hinders));
+    let riposte = hit.depth == 0
+        && ability.damage.is_some()
+        && attacker.as_ref().is_some_and(|a| a.6.is_some_and(|h| h.riposte > 0.0));
 
     let Ok((entity, id, mut body, mut life, mut ails, fights, mut hero, mut monster)) =
         bodies.get_mut(hit.target)
@@ -355,11 +427,20 @@ fn apply_hit(
     if !life.alive() || !hit.by.team.harms(target.team, rules.friendly_fire) {
         return;
     }
-    if let Some(h) = &hero
+    if let Some(h) = &mut hero
         && (h.motor.evading() || h.grace > 0.0 || !h.standing() || !h.connected)
     {
         if h.motor.evading() {
             log.0.push(SimEvent::Evaded { target: id.0, pos: body.pos });
+            // Only a deliberate blow counts. Rolling through a puddle is not art.
+            if hit.depth == 0 && hit.by.team == Team::Monsters && h.motor.sharp() && h.riposte <= 0.0 {
+                h.riposte = RIPOSTE_TIME;
+                h.motor.dodge_cooldown = 0.0;
+                h.motor.focus = (h.motor.focus + 20.0).min(FOCUS_MAX);
+                log.0.push(SimEvent::Perfect { target: id.0, pos: body.pos });
+                let from = source_pos.unwrap_or(body.pos);
+                target.trigger(Trigger::Perfect, body.pos, from, 0, rng, casts, gains);
+            }
         }
         return;
     }
@@ -391,11 +472,23 @@ fn apply_hit(
                 Outcome::Cast(_) => {}
             }
         }
+        let executed = ability.finisher && ails.has(Status::Staggered) && hit.by.team == Team::Heroes;
+        if executed {
+            multiplier *= EXECUTION;
+            ails.clear(Status::Staggered);
+            log.0.push(SimEvent::Executed { source: hit.by.net_id, pos: body.pos, dir: hit.dir });
+            hit.by.trigger(Trigger::Execute, origin, body.pos, hit.depth, rng, casts, gains);
+            gains.0.extend(hit.by.entity.map(|e| (e, 0, 20)));
+        }
+        if riposte {
+            multiplier *= RIPOSTE_POWER;
+        }
         let attack = Attack {
             accuracy: hit.by.stats[Stat::Accuracy],
             defence: target.stats[Stat::Defence],
             edge: if rules.advantage { Edge::from_flags(exposed, hindered) } else { Edge::Even },
             crit_range: hit.by.stats[Stat::CritRange],
+            certain: riposte,
             crit_power: (BASE_CRIT_POWER + hit.by.stats[Stat::CritPower] as f32 / 100.0).max(0.5),
             multiplier,
             allow_graze: rules.graze && hit.by.team != Team::Neutral,
@@ -434,7 +527,7 @@ fn apply_hit(
                 gains.0.push((e, hit.by.stats[Stat::LifeOnHit], focus as i32));
             }
         }
-        if is_hero {
+        if is_hero || hit.depth == 0 {
             target.trigger(Trigger::Hurt, body.pos, origin, hit.depth.max(1), rng, casts, gains);
         }
         if let Some(m) = &mut monster {
@@ -443,6 +536,24 @@ fn apply_hit(
             }
             if hit.by.team == Team::Heroes && origin.distance(body.pos) > 5.0 {
                 m.harried = m.harried.saturating_add(1);
+            }
+        }
+        if let (Some(m), Some(def), true) = (&mut monster, def, life.alive())
+            && m.steady <= 0.0
+            && !executed
+        {
+            m.poise += ability.force
+                * hit.by.force()
+                * match result.outcome {
+                    resolve::Outcome::Graze => 0.6,
+                    resolve::Outcome::Hit => 1.0,
+                    resolve::Outcome::Critical => 1.5,
+                };
+            if m.poise >= poise_limit(db, m) {
+                m.poise = 0.0;
+                m.steady = if m.elite || def.poise > 100.0 { 6.0 } else { 3.0 };
+                afflict(&mut ails, Status::Staggered, 1.0, 1.0, &hit.by, Some(def), db);
+                log.0.push(SimEvent::Staggered { target: id.0, pos: body.pos });
             }
         }
         if life.now <= 0 {
@@ -467,6 +578,14 @@ fn apply_hit(
         if let Some(h) = &mut hero {
             h.motor.push += push;
         }
+    }
+
+    if riposte
+        && let Some(e) = hit.by.entity
+        && let Ok((.., Some(mut h), _)) = bodies.get_mut(e)
+    {
+        // One swing may strike several, so it is spent only once the tick ends.
+        h.riposte = h.riposte.min(TICK_DT * 0.5);
     }
 
     // Thorns answer melee only.

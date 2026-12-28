@@ -11,6 +11,7 @@ picked because leaving it out would make the answer meaningless.
 - **Seven monsters** that ask different questions: a wall, a sniper, a swarm, a summoner to reach, a
   bomb to pop at the right moment, an elite, and a three-stage boss.
 - **Loot.** 13 bases, 18 affixes, 9 legendaries, 2 sets, salvage and reforging. 18 boons.
+  Version 0.2 made that 35.
 - **Co-op for four** with revives, personal loot, joining in progress and reconnecting.
 - **The surroundings a tester needs:** hints, settings, key binding, map, sound, results, diary.
 

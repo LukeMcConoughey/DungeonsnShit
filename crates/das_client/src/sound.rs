@@ -32,6 +32,8 @@ struct Sounds {
     dodge: Handle<AudioSource>,
     thud: Handle<AudioSource>,
     crack: Handle<AudioSource>,
+    execute: Handle<AudioSource>,
+    perfect: Handle<AudioSource>,
     hurt: Handle<AudioSource>,
     blast: Handle<AudioSource>,
     frost: Handle<AudioSource>,
@@ -156,6 +158,15 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
             + low.pass(hiss(r), 3000.0) * decay(t, 20.0)
             + (tone(t, 1240.0) + tone(t, 1873.0)) * decay(t, 14.0) * 0.16
     });
+    let (mut low, mut deep) = (Low::default(), Low::default());
+    let execute = make(1.0, &mut |t, r| {
+        // Steel, then the weight behind it.
+        let ring: f32 = [1480.0, 2217.0, 2960.0].iter().map(|hz| tone(t, *hz)).sum();
+        ring * decay(t, 7.0) * 0.12
+            + low.pass(hiss(r), 4200.0) * decay(t, 28.0) * 1.4
+            + tone(t, 72.0 - t * 40.0) * decay(t, 5.0) * 1.5
+            + deep.pass(hiss(r), 120.0) * decay(t, 6.0) * 5.0
+    });
     let mut low = Low::default();
     let hurt = make(0.3, &mut |t, r| {
         tone(t, 95.0 - t * 100.0) * decay(t, 13.0) * 1.7 + low.pass(hiss(r), 800.0) * decay(t, 16.0) * 1.8
@@ -199,6 +210,8 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
         dodge,
         thud,
         crack,
+        execute,
+        perfect: make(1.1, &mut |t, _| chime(t, &[1174.7, 1760.0, 2349.3], 0.035, 5.5) * 0.34),
         hurt,
         blast,
         frost,
@@ -286,14 +299,14 @@ fn play(
             (Shape::Arc { .. }, _) => &sounds.swing,
             (Shape::Dash { .. }, _) => &sounds.dodge,
             (Shape::Projectile { .. }, Some(DamageKind::Physical)) => &sounds.bow,
-            (Shape::Nova { .. }, Some(k)) => burst(&sounds, k),
+            (Shape::Nova { .. } | Shape::Fissure { .. }, Some(k)) => burst(&sounds, k),
             _ => &sounds.cast,
         }
     };
     for e in events.read() {
         match e {
-            GameEvent::Predicted(MotorEvent::Fired { slot, .. }) => {
-                emit(voice(session.client.predictor.params.abilities[*slot as usize]), 0.5);
+            GameEvent::Predicted(MotorEvent::Fired { ability, .. }) => {
+                emit(voice(*ability), if content.ability(*ability).finisher { 0.8 } else { 0.5 });
             }
             GameEvent::Predicted(MotorEvent::Dodged) => emit(&sounds.dodge, 0.5),
             GameEvent::RunOver(r) if r.phase == das_sim::RunPhase::Victory => emit(&sounds.level, 0.9),
@@ -315,6 +328,9 @@ fn play(
                         emit(&sounds.thud, 0.45 * near(*pos));
                     }
                 }
+                SimEvent::Executed { pos, .. } => emit(&sounds.execute, 0.9 * near(*pos)),
+                SimEvent::Perfect { pos, .. } => emit(&sounds.perfect, 0.8 * near(*pos)),
+                SimEvent::Staggered { pos, .. } => emit(&sounds.crack, 0.8 * near(*pos)),
                 SimEvent::Died { pos, .. } => emit(&sounds.bones, 0.6 * near(*pos)),
                 SimEvent::Looted { rarity, .. } => {
                     emit(if *rarity >= Rarity::Rare { &sounds.treasure } else { &sounds.pickup }, 0.55);

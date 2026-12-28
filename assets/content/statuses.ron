@@ -11,6 +11,7 @@
         (status: Bleeding, duration: 4.0, dps: 4.0),
         (status: Poisoned, duration: 5.0, dps: 3.0, hinders: true),
         (status: Stunned, duration: 0.7, speed: 0.0, disables: true, exposes: true),
+        (status: Staggered, duration: 2.0, speed: 0.0, disables: true, exposes: true),
     ],
     reactions: [
         (name: "Conflagration", status: Oiled, hit_by: Fire, outcome: Cast("conflagration")),

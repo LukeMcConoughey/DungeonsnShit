@@ -11,7 +11,7 @@ use crate::{
 use bevy::prelude::*;
 use das_art::pose::Pose as Bones;
 use das_rules::effects::Status;
-use das_sim::Pose;
+use das_sim::{EntityKind, Pose};
 use std::f32::consts::{PI, TAU};
 
 /// The clips of one outfit, looked up once.
@@ -34,6 +34,7 @@ pub struct Moves {
     pub stoop: f32,
     /// Clip, and the second it lands on. Two takes of each.
     pub attacks: Vec<[(usize, f32); 2]>,
+    pub finish: Option<(usize, f32)>,
     /// Joints that keep running while the rest of the body attacks.
     pub legs: Vec<bool>,
     /// Joints that lead a flinch.
@@ -74,6 +75,7 @@ impl Moves {
             stride: m.stride,
             stoop: m.stoop,
             attacks,
+            finish: m.finish.map(|a| (library.clip(a.clip), a.lands)),
         }
     }
 }
@@ -99,6 +101,8 @@ pub struct Motion {
     swing: u32,
     attacking: bool,
     waking: f32,
+    /// How badly it is reeling, 0 to 1.
+    reel: f32,
     /// How visible the weapon trail is, 0 to 1.
     pub edge: f32,
 }
@@ -120,6 +124,7 @@ impl Motion {
             swing: seed,
             attacking: false,
             waking: 0.0,
+            reel: 0.0,
             edge: 0.0,
         }
     }
@@ -133,6 +138,9 @@ impl Motion {
 pub fn yaw_of(dir: Vec2) -> f32 {
     dir.x.atan2(dir.y)
 }
+
+/// Heroes have this many ability buttons. Their poses count combos in steps of it.
+const HERO_SLOTS: usize = 4;
 
 /// Moves the clip through its wind-up: draw back early, hang there where the
 /// player can read it, then let go.
@@ -208,13 +216,23 @@ pub fn animate(
     let mut attacking = false;
     // An attack takes the whole body when standing and leaves the legs when not.
     let legs = |i: usize| if moves.legs[i] { 1.0 - going } else { 1.0 };
+    let slots = if matches!(snap.kind, EntityKind::Hero { .. }) { HERO_SLOTS } else { usize::MAX };
     match snap.pose {
-        Pose::Winding(slot) | Pose::Recovering(slot) if (slot as usize) < moves.attacks.len() => {
+        Pose::Winding(which) | Pose::Recovering(which)
+            if usize::from(which) % slots < moves.attacks.len() =>
+        {
             attacking = true;
             if !m.attacking {
                 m.swing = m.swing.wrapping_add(1);
             }
-            let (clip, lands) = moves.attacks[slot as usize][(m.swing % 2) as usize];
+            let takes = moves.attacks[usize::from(which) % slots];
+            // A hero's pose says which blow of the combo this is.
+            let (clip, lands) = match usize::from(which) / slots {
+                0 if slots == HERO_SLOTS => takes[0],
+                0 => takes[(m.swing % 2) as usize],
+                1 => takes[1],
+                _ => moves.finish.unwrap_or(takes[0]),
+            };
             let clip = &clips[clip];
             let at = if matches!(snap.pose, Pose::Winding(_)) {
                 rate = 30.0;
@@ -257,6 +275,16 @@ pub fn animate(
         _ => {}
     }
     m.attacking = attacking;
+    let reeling = (snap.has(Status::Staggered) || snap.has(Status::Stunned)) && snap.pose != Pose::Asleep;
+    m.reel += (f32::from(u8::from(reeling)) - m.reel) * (1.0 - (-14.0 * dt).exp());
+    if m.reel > 0.01 {
+        // Doubled over, swaying, not sure where the floor is.
+        let sway = (m.clock * 3.1).sin();
+        clips[moves.hurt].sample(0.26 + 0.06 * sway, false, &mut m.spare);
+        let weight = m.reel;
+        m.want.blend(&m.spare, |_| weight * 0.9);
+        pitch += m.reel * (0.3 + 0.08 * sway);
+    }
     if m.flinch > 0.0 {
         clips[moves.hurt].sample((1.0 - m.flinch) * 0.45 + 0.05, false, &mut m.spare);
         let weight = m.flinch * if attacking { 0.35 } else { 0.8 };

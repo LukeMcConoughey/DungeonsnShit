@@ -15,7 +15,8 @@ use bevy::{
     mesh::MeshTag,
     prelude::*,
 };
-use das_worldgen::{Floor, RoomRole, Tile};
+use das_worldgen::{Floor, RoomRole, Tile, TileMap};
+use std::collections::HashMap;
 
 const CHUNK: i32 = 16;
 
@@ -163,6 +164,15 @@ fn spawn_chunk(
     for c in plan.candles {
         commands.spawn((LevelPart, Chunk(chunk), Wick(c.size), Transform::from_translation(c.at)));
     }
+    if let Some(mesh) = crust(map, min) {
+        commands.spawn((
+            LevelPart,
+            Chunk(chunk),
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(library.earth.clone()),
+            Transform::default(),
+        ));
+    }
     let mut water = Sculpt::default();
     for y in min.y..min.y + CHUNK {
         for x in min.x..min.x + CHUNK {
@@ -192,6 +202,44 @@ fn spawn_chunk(
             Transform::default(),
         ));
     }
+}
+
+/// Broken rock around the rooms of one chunk, so they are dug out of
+/// something instead of floating in the dark.
+fn crust(map: &TileMap, min: IVec2) -> Option<Mesh> {
+    let mut rock = Sculpt::default();
+    let mut known: HashMap<IVec2, (Vec3, f32)> = HashMap::new();
+    // Half-tile facets.
+    let mut at = |c: IVec2| {
+        *known.entry(c).or_insert_with(|| {
+            let p = masonry::stray(map, c);
+            let (high, light) = masonry::crust(map, p);
+            (Vec3::new(p.x, high, p.y), light)
+        })
+    };
+    for y in min.y * 2..(min.y + CHUNK) * 2 {
+        for x in min.x * 2..(min.x + CHUNK) * 2 {
+            let c = IVec2::new(x, y);
+            if !masonry::solid(map, c.div_euclid(IVec2::splat(2))) {
+                continue;
+            }
+            let corners = [c, c + IVec2::Y, c + IVec2::ONE, c + IVec2::X];
+            let found = corners.map(&mut at);
+            if found.iter().all(|f| f.1 <= 0.0) {
+                continue;
+            }
+            let i = [0, 1, 2, 3];
+            rock.quad_shaded(
+                i.map(|i| found[i].0),
+                i.map(|i| corners[i].as_vec2() * 0.5),
+                i.map(|i| {
+                    let light = found[i].1 * 0.55;
+                    [light, light, light, 1.0]
+                }),
+            );
+        }
+    }
+    (!rock.is_empty()).then(|| rock.build())
 }
 
 fn spawn_lights(

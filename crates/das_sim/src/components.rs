@@ -184,6 +184,8 @@ pub struct Hero {
     /// Seconds left to be rescued.
     pub downed: Option<f32>,
     pub rescue: f32,
+    /// Seconds left in which the next blow is a certain critical.
+    pub riposte: f32,
     pub grace: f32,
     pub tally: HeroTally,
     /// Bumped whenever the character sheet changes.
@@ -233,6 +235,14 @@ pub struct Monster {
     pub cooldowns: Vec<f32>,
     pub pack: u16,
     pub elite: bool,
+    /// Its power: one more than an index into the elite list. 0 is none.
+    pub title: u8,
+    /// Seconds to the next pulse of that power.
+    pub pulse: f32,
+    /// Punishment taken. At the limit it staggers.
+    pub poise: f32,
+    /// Seconds before it can be worn down again.
+    pub steady: f32,
     /// Raised or summoned: grants nothing when killed again.
     pub hollow: bool,
     pub target: Option<Entity>,
@@ -370,6 +380,10 @@ pub struct Cast {
 
 #[derive(Resource, Default)]
 pub struct CastQueue(pub Vec<Cast>);
+
+/// Casts that happen again in a moment: the delay, then the cast.
+#[derive(Resource, Default)]
+pub struct Echoes(pub Vec<(f32, Cast)>);
 
 #[derive(Debug, Clone)]
 pub struct Hit {

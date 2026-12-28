@@ -30,7 +30,7 @@ impl Sculpt {
 
     pub fn quad_shaded(&mut self, corners: [Vec3; 4], uvs: [Vec2; 4], colors: [[f32; 4]; 4]) {
         let base = self.positions.len() as u32;
-        let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]).normalize_or(Vec3::Y);
+        let normal = (corners[1] - corners[3]).cross(corners[2] - corners[0]).normalize_or(Vec3::Y);
         for i in 0..4 {
             self.positions.push(corners[i].to_array());
             self.normals.push(normal.to_array());

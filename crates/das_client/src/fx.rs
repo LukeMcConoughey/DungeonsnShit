@@ -46,6 +46,8 @@ pub enum Style {
     Oil = 13,
     Splat = 14,
     Seal = 15,
+    /// Something burning that flies: hot at the head, torn behind.
+    Comet = 16,
 }
 
 const MAX_MARKS: usize = 160;
@@ -258,6 +260,8 @@ struct Slash {
     half: f32,
     color: LinearRgba,
     age: f32,
+    /// Bigger, slower and brighter: the end of a combo.
+    grand: bool,
 }
 
 struct Ring {
@@ -294,6 +298,8 @@ pub struct Fx {
     /// Camera axes, for anything that faces the viewer.
     pub right: Vec3,
     pub up: Vec3,
+    /// Seconds since the start, for anything that turns or throbs.
+    pub clock: f32,
     density: f32,
 }
 
@@ -311,6 +317,7 @@ impl Default for Fx {
             rng: Pcg32::new(1, 0xF),
             right: Vec3::X,
             up: Vec3::Y,
+            clock: 0.0,
             density: 1.0,
         }
     }
@@ -351,8 +358,24 @@ impl Fx {
             self.marks.pop_front();
         }
         let r = &mut self.rng;
-        let (size, turn) = (size * r.range_f32(0.7, 1.3), r.range_f32(0.0, 6.28));
+        let (size, turn) = (size * r.range_f32(0.7, 1.3), r.range_f32(0.0, std::f32::consts::TAU));
         self.marks.push_back(Mark { at, size, turn, color, age: 0.0 });
+    }
+
+    /// Draws a comet facing the camera, its head at `head`, for this frame.
+    pub fn comet(&mut self, head: Vec3, dir: Vec3, radius: f32, color: LinearRgba, seed: f32) {
+        let flat = Vec2::new(dir.dot(self.right), dir.dot(self.up)).normalize_or(Vec2::X);
+        let along = self.right * flat.x + self.up * flat.y;
+        let across = (self.right * -flat.y + self.up * flat.x) * radius * 1.7;
+        let (front, back) = (head + along * radius * 1.7, head - along * radius * 4.1);
+        self.light.brush(Style::Comet, seed.floor());
+        self.light.quad([back + across, front + across, front - across, back - across], [color; 4]);
+        self.light.brush(Style::Flat, 0.0);
+    }
+
+    /// Swings between 0 and 1.
+    pub fn pulse(&self, rate: f32) -> f32 {
+        (self.clock * rate).sin() * 0.5 + 0.5
     }
 
     pub fn chance(&mut self, p: f32) -> bool {
@@ -377,7 +400,9 @@ impl Fx {
                     self.glow(Particle {
                         velocity: Vec3::Y * 1.8 + out * 1.6,
                         scatter: 1.2,
-                        ..Particle::new(pos + off * 0.6, hot(3.0, 0.6), 0.4, 0.5)
+                        style: Style::Flame,
+                        grow: -0.4,
+                        ..Particle::new(pos + off * 0.6, hot(2.1, 0.6), 0.62, 0.55)
                     });
                     if self.chance(0.4) {
                         self.smoke(Particle::puff(
@@ -392,14 +417,14 @@ impl Fx {
                     self.glow(Particle {
                         velocity: out * 4.0,
                         drag: 5.0,
-                        ..Particle::new(pos + off * 0.3, hot(1.8, 0.8), 0.2, 0.7)
+                        ..Particle::new(pos + off * 0.3, hot(2.2, 0.8), 0.085, 0.7)
                     });
                 }
                 DamageKind::Storm => {
                     self.glow(Particle {
                         scatter: 3.0,
                         drag: 6.0,
-                        ..Particle::new(pos + off, hot(3.0, 0.9), 0.14, 0.3)
+                        ..Particle::new(pos + off, hot(3.4, 0.9), 0.07, 0.3)
                     });
                 }
                 DamageKind::Venom => {
@@ -418,8 +443,8 @@ impl Fx {
                     self.smoke(Particle::puff(
                         pos + off * 0.9,
                         1.6,
-                        LinearRgba::new(0.22, 0.20, 0.18, 0.4),
-                        0.5,
+                        LinearRgba::new(0.13, 0.12, 0.11, 0.3),
+                        0.45,
                     ));
                     self.glow(Particle::spark(
                         pos + off * 0.3,
@@ -465,6 +490,7 @@ enum Layer {
 
 #[derive(Component)]
 struct FloatingText {
+    word: bool,
     at: Vec3,
     drift: Vec3,
     age: f32,
@@ -498,7 +524,7 @@ fn setup(
     // Later layers are drawn over earlier ones. Floor markings float just
     // clear of the paving, which is not perfectly flat.
     for (layer, adds, bias, lift) in [
-        (Layer::Ground, 0.0, 0.0, 0.03),
+        (Layer::Ground, 0.0, 0.0, 0.09),
         (Layer::Smoke, 0.0, 100.0, 0.0),
         (Layer::Glow, 1.0, 200.0, 0.0),
         (Layer::Light, 1.0, 200.0, 0.0),
@@ -523,7 +549,10 @@ fn begin_frame(
     mut fx: ResMut<Fx>,
     camera: Query<&GlobalTransform, With<MainCamera>>,
     settings: Res<Settings>,
+    time: Res<Time>,
 ) {
+    // Wraps before it loses precision.
+    fx.clock = time.elapsed_secs_wrapped();
     fx.ground.clear();
     fx.overlay.clear();
     fx.light.clear();
@@ -563,7 +592,7 @@ fn react(
     content: Res<Content>,
     settings: Res<Settings>,
     art: Res<Art>,
-    texts: Query<(), With<FloatingText>>,
+    texts: Query<&FloatingText>,
     flashes: Query<(), With<Flash>>,
     time: Res<Time>,
     mut named: Local<Vec<f32>>,
@@ -573,29 +602,41 @@ fn react(
     let me = session.me().map_or(0, |m| m.id);
     let mut room = MAX_NUMBERS.saturating_sub(texts.iter().count());
     let mut lights = 8usize.saturating_sub(flashes.iter().count());
-    let mut say = |commands: &mut Commands, at: Vec3, text: String, color: Color, size: f32, life: f32| {
-        if room == 0 {
-            return;
-        }
-        room -= 1;
-        commands.spawn((
-            FloatingText {
-                at,
-                drift: Vec3::new((at.x * 7.7).sin() * 0.5, 1.5, 0.0),
-                age: 0.0,
-                life,
-                pop: 1.0,
-                size,
-            },
-            Text::new(text),
-            TextFont { font: art.bold_font.clone().into(), font_size: FontSize::Px(size), ..default() },
-            TextColor(color),
-            TextShadow { offset: Vec2::splat(1.5), color: Color::BLACK.with_alpha(0.9) },
-            Node { position_type: PositionType::Absolute, ..default() },
-            GlobalZIndex(5),
-            Visibility::Hidden,
-        ));
-    };
+    // Words that would land on top of each other stack up instead.
+    let mut fresh: Vec<Vec3> = texts.iter().filter(|t| t.word && t.age < 0.7).map(|t| t.at).collect();
+    let mut say =
+        |commands: &mut Commands, mut at: Vec3, text: String, color: Color, size: f32, life: f32| {
+            let near = |f: &Vec3| f.xz().distance(at.xz()) < 2.2;
+            if room == 0 || (text == "Dodged" && fresh.iter().any(near)) {
+                return;
+            }
+            room -= 1;
+            let word = text.chars().any(char::is_alphabetic);
+            if word {
+                while fresh.iter().any(|f| (f.y - at.y).abs() < 0.4 && f.xz().distance(at.xz()) < 2.2) {
+                    at.y += 0.42;
+                }
+                fresh.push(at);
+            }
+            commands.spawn((
+                FloatingText {
+                    word,
+                    at,
+                    drift: Vec3::new((at.x * 7.7).sin() * 0.5, 1.5, 0.0),
+                    age: 0.0,
+                    life,
+                    pop: 1.0,
+                    size,
+                },
+                Text::new(text),
+                TextFont { font: art.bold_font.clone().into(), font_size: FontSize::Px(size), ..default() },
+                TextColor(color),
+                TextShadow { offset: Vec2::splat(1.5), color: Color::BLACK.with_alpha(0.9) },
+                Node { position_type: PositionType::Absolute, ..default() },
+                GlobalZIndex(5),
+                Visibility::Hidden,
+            ));
+        };
     let mut flash = |commands: &mut Commands, at: Vec3, color: LinearRgba, power: f32| {
         if lights == 0 {
             return;
@@ -610,19 +651,19 @@ fn react(
 
     for e in events.read() {
         match e {
-            GameEvent::Predicted(MotorEvent::Fired { slot, .. }) => {
+            GameEvent::Predicted(MotorEvent::Fired { ability, .. }) => {
                 // Own swings show at once instead of a round trip later.
                 let m = &session.client.predictor;
-                let ability = content.ability(m.params.abilities[*slot as usize]);
+                let ability = content.ability(*ability);
                 cast_effect(&mut fx, ability, m.display_pos(), m.motor.facing, 1.0, true);
-                if matches!(ability.shape, Shape::Nova { .. }) {
+                if matches!(ability.shape, Shape::Nova { .. } | Shape::Fissure { .. }) {
                     shake.add(0.3);
                 }
             }
             GameEvent::Predicted(MotorEvent::Dodged) => {
                 let p = ground(session.hero_pos(), 0.15);
                 for _ in 0..12 {
-                    fx.smoke(Particle::puff(p, 1.1, LinearRgba::new(0.2, 0.19, 0.18, 0.35), 0.35));
+                    fx.smoke(Particle::puff(p, 1.1, LinearRgba::new(0.13, 0.12, 0.12, 0.25), 0.3));
                 }
             }
             GameEvent::Sim(SimEvent::Cast { source, ability, pos, dir, area }) => {
@@ -734,6 +775,69 @@ fn react(
                 let c = Color::LinearRgba(settings.vision.friendly());
                 say(&mut commands, ground(*pos, 2.0), "Dodged".into(), c, 20.0, 0.7);
             }
+            GameEvent::Sim(SimEvent::Perfect { target, pos }) => {
+                let c = LinearRgba::rgb(1.3, 1.5, 2.2);
+                fx.ring(ground(*pos, 0.1), 2.6, c, 0.35);
+                fx.glow(Particle::glint(ground(*pos, 1.1), c * 3.0, 1.6));
+                for _ in 0..26 {
+                    fx.glow(Particle::spark(ground(*pos, 1.0), Vec3::ZERO, 6.0, c * 1.8));
+                }
+                flash(&mut commands, ground(*pos, 1.6), LinearRgba::rgb(0.8, 0.9, 1.0), 350_000.0);
+                if *target == me {
+                    shake.add(0.25);
+                    let gold = Color::srgb(1.0, 0.93, 0.7);
+                    say(&mut commands, ground(*pos, 2.3), "PERFECT".into(), gold, 34.0, 1.0);
+                }
+            }
+            GameEvent::Sim(SimEvent::Staggered { pos, .. }) => {
+                let c = LinearRgba::rgb(1.6, 1.1, 0.35);
+                fx.ring(ground(*pos, 0.9), 1.6, c, 0.3);
+                for _ in 0..18 {
+                    fx.glow(Particle::spark(ground(*pos, 1.4), Vec3::Y * 2.0, 3.4, c * 2.0));
+                }
+                say(
+                    &mut commands,
+                    ground(*pos, 2.5),
+                    "STAGGERED".into(),
+                    Color::srgb(1.0, 0.78, 0.3),
+                    22.0,
+                    0.9,
+                );
+            }
+            GameEvent::Sim(SimEvent::Executed { source, pos, dir }) => {
+                let gold = LinearRgba::rgb(2.2, 1.3, 0.35);
+                let at = ground(*pos, 1.0);
+                fx.ring(ground(*pos, 0.1), 3.4, gold, 0.4);
+                fx.ring(at, 2.0, LinearRgba::rgb(2.4, 0.4, 0.2), 0.25);
+                fx.glow(Particle { life: 0.24, ..Particle::glint(at, gold * 4.0, 2.4) });
+                fx.slashes.push(Slash {
+                    pos: at,
+                    dir: -*dir,
+                    range: 2.6,
+                    half: 2.6,
+                    color: gold * 1.4,
+                    age: 0.0,
+                    grand: true,
+                });
+                for _ in 0..48 {
+                    fx.glow(Particle::spark(at, ground(*dir, 0.3) * 6.5, 5.0, gold * 1.7));
+                }
+                for i in 0..3 {
+                    let p = *pos + *dir * (0.5 + i as f32 * 0.7);
+                    fx.mark(p, 0.6, LinearRgba::new(0.055, 0.004, 0.003, 0.85));
+                }
+                flash(&mut commands, ground(*pos, 1.8), LinearRgba::rgb(1.0, 0.7, 0.3), 650_000.0);
+                let gap = pos.distance(session.hero_pos());
+                shake.add(if *source == me { 0.6 } else { 0.3 * (1.0 - gap / 14.0).max(0.0) });
+                say(
+                    &mut commands,
+                    ground(*pos, 2.7),
+                    "EXECUTED".into(),
+                    Color::srgb(1.0, 0.5, 0.2),
+                    36.0,
+                    1.1,
+                );
+            }
             GameEvent::Sim(SimEvent::Died { pos, by, elite, .. }) => {
                 for _ in 0..if *elite { 40 } else { 14 } {
                     fx.smoke(Particle::puff(
@@ -820,7 +924,7 @@ fn react(
 fn scorch(fx: &mut Fx, at: Vec2, radius: f32, kind: DamageKind) {
     let color = match kind {
         DamageKind::Fire | DamageKind::Storm => LinearRgba::new(0.004, 0.003, 0.003, 0.8),
-        DamageKind::Cold => LinearRgba::new(0.18, 0.3, 0.42, 0.35),
+        DamageKind::Cold => LinearRgba::new(0.05, 0.10, 0.16, 0.3),
         DamageKind::Venom => LinearRgba::new(0.03, 0.07, 0.01, 0.6),
         DamageKind::Physical => return,
     };
@@ -836,9 +940,27 @@ fn cast_effect(fx: &mut Fx, ability: &AbilityDef, pos: Vec2, dir: Vec2, area: f3
             dir,
             range: range * area,
             half: degrees.to_radians() * 0.5,
-            color: if own { color * 1.3 } else { LinearRgba::rgb(1.0, 0.5, 0.35) },
+            color: match (own, ability.finisher) {
+                (_, true) => LinearRgba::rgb(2.0, 1.25, 0.45),
+                (true, _) => color * 1.3,
+                _ => LinearRgba::rgb(1.0, 0.5, 0.35),
+            },
             age: 0.0,
+            grand: ability.finisher,
         }),
+        Shape::Nova { radius } if ability.finisher => {
+            // A spin, not a spell.
+            fx.slashes.push(Slash {
+                pos: ground(pos, 0.85),
+                dir,
+                range: radius * area,
+                half: std::f32::consts::PI,
+                color: LinearRgba::rgb(2.0, 1.25, 0.45),
+                age: 0.0,
+                grand: true,
+            });
+            fx.burst(ground(pos, 0.2), radius * area * 0.6, kind);
+        }
         Shape::Nova { radius } => {
             fx.burst(ground(pos, 0.3), radius * area, kind);
             scorch(fx, pos, radius * area, kind);
@@ -861,6 +983,10 @@ fn cast_effect(fx: &mut Fx, ability: &AbilityDef, pos: Vec2, dir: Vec2, area: f3
             }
         }
         Shape::Zone { .. } => {}
+        Shape::Fissure { .. } => {
+            fx.burst(ground(pos + dir * 0.8, 0.2), 0.8, kind);
+            fx.ring(ground(pos, 0.12), 1.6, color, 0.25);
+        }
     }
 }
 
@@ -869,7 +995,7 @@ fn draw_swings(time: Res<Time>, mut fx: ResMut<Fx>) {
     let fx = &mut *fx;
     fx.slashes.retain_mut(|s| {
         s.age += dt;
-        let t = s.age / 0.24;
+        let t = s.age / if s.grand { 0.32 } else { 0.24 };
         if t >= 1.0 {
             return false;
         }
@@ -884,11 +1010,23 @@ fn draw_swings(time: Res<Time>, mut fx: ResMut<Fx>) {
             s.pos,
             middle,
             half,
-            s.range * 0.34,
+            s.range * 0.46,
             s.range,
             bright.with_alpha(fade),
             bright.with_alpha(fade),
         );
+        if s.grand {
+            // A second, thinner edge rides above the first.
+            fx.light.sector(
+                s.pos + Vec3::Y * 0.25,
+                middle,
+                half * 0.8,
+                s.range * 0.8,
+                s.range * 1.12,
+                bright.with_alpha(fade),
+                (bright * 1.6).with_alpha(fade),
+            );
+        }
         true
     });
     fx.rings.retain_mut(|r| {
@@ -900,8 +1038,8 @@ fn draw_swings(time: Res<Time>, mut fx: ResMut<Fx>) {
         let ease = 1.0 - (1.0 - t).powi(3);
         let outer = r.radius * ease;
         let c = r.color * 2.4 * (1.0 - t);
-        let fade = c.with_alpha(0.9 * (1.0 - t));
-        fx.light.brush(Style::Shock, 0.0).ring(r.pos, outer * 0.55, outer, fade, fade);
+        let fade = c.with_alpha(0.55 * (1.0 - t));
+        fx.light.brush(Style::Shock, 0.0).ring(r.pos, outer * 0.68, outer, fade, fade);
         true
     });
     fx.marks.retain_mut(|m| {
@@ -911,7 +1049,7 @@ fn draw_swings(time: Res<Time>, mut fx: ResMut<Fx>) {
         let size = m.size * (0.6 + 0.4 * (m.age * 9.0).min(1.0));
         let color = m.color.with_alpha(m.color.alpha * left);
         fx.ground.brush(Style::Splat, (m.turn * 9.0).floor());
-        fx.ground.patch(ground(m.at, 0.025), size, m.turn, color);
+        fx.ground.patch(ground(m.at, 0.03), size, m.turn, color);
         left > 0.0
     });
     fx.ground.brush(Style::Flat, 0.0);
@@ -1039,8 +1177,8 @@ fn submit(
                 let d = flat / speed;
                 let along = fx.right * d.x + fx.up * d.y;
                 let across = fx.right * -d.y + fx.up * d.x;
-                r = along * (p.size * 0.9 + speed * 0.045);
-                u = across * p.size * 0.6;
+                r = along * (p.size * 0.8 + speed * 0.04);
+                u = across * p.size * 0.32;
             }
             scratch.brush(p.style, p.seed + t.min(0.999));
             scratch.quad([p.pos - r + u, p.pos + r + u, p.pos + r - u, p.pos - r - u], [c; 4]);
@@ -1071,6 +1209,8 @@ pub fn status_particles(fx: &mut Fx, mask: u16, at: Vec3, height: f32, rate: f32
                 velocity: Vec3::NEG_Y * 0.4,
                 ..Particle::new(at + off, LinearRgba::new(0.6, 1.1, 1.8, 0.6), 0.09, 0.8)
             },
+            // Drawn whole, not as sparks. See `markers::dazed`.
+            Status::Staggered => continue,
             Status::Stunned => {
                 let a = at.x + at.z + rate * 40.0;
                 Particle::new(

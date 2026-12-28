@@ -8,12 +8,13 @@ Run `das-tools check` after any content edit. It names the file, line and missin
 
 | To add | Edit | Notes |
 | --- | --- | --- |
-| Skill, spell, attack | `abilities.ron` | Shape (arc, projectile, nova, dash, zone), dice, statuses, wind-up. The telegraph, icon and sound follow from these. |
+| Skill, spell, attack | `abilities.ron` | Shape (arc, projectile, nova, dash, zone, fissure), dice, statuses, wind-up. `chain` names the next blow of a combo. The telegraph, icon and sound follow from these. |
 | Monster | `monsters.ron`, then a pack in `biomes.ron` | Pick a figure and a brain. Give it 0.5 s or more of wind-up. |
 | Hero | `archetypes.ron` | Appears in the menu. Needs a figure (below). |
 | Item, affix, legendary, set | `items.ron` | |
 | Boon | `boons.ron` | |
 | Status reaction | `statuses.ron` | "When X is hit by Y": amplify, become, or cast. |
+| Elite power | `elites.ron` | A title, a colour and the same effects as items. |
 | House rules, difficulty | `tuning.ron` | Rules modules are switches. |
 
 A legendary that makes criticals call lightning:
@@ -38,9 +39,12 @@ more monsters cost almost nothing to path.
 
 ## Looks
 
-`das_client/src/rigs.rs` builds figures from primitives on six joints. Add a `Figure`, write a function that
-returns a `Sketch`, and animation comes free. To use real models instead, replace what
-`actors::spawn_actor` spawns; the pose data it receives stays the same.
+Figures and props come from `assets/art.pack`. Put glTF files in a folder and run `das-tools bake-art <folder>
+assets/art.pack`. `outfits.rs` dresses a figure: body, weapons, colours. `animate.rs` picks its clips.
+`masonry.rs` builds rooms from pieces. `spell.wesl` draws every effect from a `Style`.
+
+To look at an effect without playing: `dungeons --autoplay --class 1 --floor 3 --slow 5 --shots out 30,31,32`.
+Run with `RUST_LOG=error,bevy_shader=warn`, because a shader that fails to compile is otherwise only an absence.
 
 ## Interface
 

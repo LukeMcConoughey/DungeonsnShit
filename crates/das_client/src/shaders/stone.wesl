@@ -32,6 +32,22 @@ fn triplanar(p: vec3<f32>, w: vec3<f32>, scale: f32) -> array<vec4<f32>, 3> {
     );
 }
 
+fn speck(c: vec2<f32>) -> f32 {
+    return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.547);
+}
+
+// Smooth blobs, about one to a unit.
+fn blobs(p: vec2<f32>) -> f32 {
+    let c = floor(p);
+    let f = fract(p);
+    let s = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(speck(c), speck(c + vec2(1.0, 0.0)), s.x),
+        mix(speck(c + vec2(0.0, 1.0)), speck(c + vec2(1.0, 1.0)), s.x),
+        s.y,
+    );
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
@@ -61,15 +77,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Moss likes ledges, joints and the foot of the wall.
     let ledge = smoothstep(0.2, 0.9, n.y) * 0.55 + (1.0 - smoothstep(0.0, 1.1, p.y)) * 0.5;
-    let moss = smoothstep(0.56, 0.72, broad.b * 0.75 + fine.a * 0.35 + ledge * 0.16) * stone.moss.a;
+    let moss = smoothstep(0.56, 0.72, (1.0 - broad.a) * 0.75 + fine.a * 0.35 + ledge * 0.16) * stone.moss.a;
     color = mix(color, stone.moss.rgb * (0.4 + fine.b), moss * 0.75);
 
     // Standing water gathers in the low spots of the floor and mirrors the torches.
-    let level = smoothstep(0.92, 1.0, n.y) * (1.0 - smoothstep(0.02, 0.2, p.y));
-    let damp = max(1.0 - in.color.a, smoothstep(0.62 - stone.look.y * 0.2, 0.72, broad.b + (0.5 - fine.b) * 0.14) * level);
-    color *= mix(1.0, 0.5, damp);
+    let level = smoothstep(0.92, 1.0, n.y) * (1.0 - smoothstep(0.02, 0.2, p.y)) * step(0.0, stone.look.y);
+    // Its edge must not follow the chisel marks in the texture, or it breaks into streaks.
+    let pool = blobs(p.xz * 0.34) * 0.72 + blobs(p.zx * 0.9 + 5.0) * 0.2 + blobs(p.xz * 3.1) * 0.08;
+    let damp = max(1.0 - in.color.a, smoothstep(0.7 - max(stone.look.y, 0.0) * 0.16, 0.76, pool) * level);
+    color *= mix(1.0, 0.7, damp);
     var rough = clamp(0.62 + (fine.a - 0.5) * 0.7 + moss * 0.3, 0.3, 1.0);
-    rough = mix(rough, 0.09, damp * 0.92);
+    rough = mix(rough, 0.13, damp * 0.92);
     pbr.N = normalize(mix(pbr.N, n, damp * 0.85));
     if damp > 0.3 {
         // The surface of a puddle is never quite still.

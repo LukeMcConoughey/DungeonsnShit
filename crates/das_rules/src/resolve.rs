@@ -21,6 +21,8 @@ pub struct Attack {
     pub edge: Edge,
     /// Extra faces of the d20 that count as critical. 0 means only a 20.
     pub crit_range: i32,
+    /// Critical whatever the roll says.
+    pub certain: bool,
     pub crit_power: f32,
     pub multiplier: f32,
     pub allow_graze: bool,
@@ -38,7 +40,7 @@ pub fn resolve(attack: &Attack, dice: Dice, rng: &mut Pcg32) -> Resolved {
     let natural = d20(rng, attack.edge);
     // Crit range is capped so no build turns every swing into a critical.
     let crit_at = 20 - attack.crit_range.clamp(0, 10);
-    let outcome = if attack.allow_crit && natural >= crit_at {
+    let outcome = if attack.certain || attack.allow_crit && natural >= crit_at {
         Outcome::Critical
     } else if (natural != 1 && natural + attack.accuracy >= 10 + attack.defence) || !attack.allow_graze {
         Outcome::Hit
@@ -65,6 +67,7 @@ mod tests {
             defence: 3,
             edge: Edge::Even,
             crit_range: 0,
+            certain: false,
             crit_power: 1.0,
             multiplier: 1.0,
             allow_graze: true,

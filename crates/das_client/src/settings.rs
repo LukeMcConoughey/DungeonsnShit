@@ -1,6 +1,6 @@
 //! Player preferences, saved as RON in the user's config folder.
 
-use crate::palette::Vision;
+use crate::{Screen, options::Options, palette::Vision};
 use bevy::{
     audio::{GlobalVolume, Volume},
     prelude::*,
@@ -112,6 +112,8 @@ impl Quality {
 #[serde(default)]
 pub struct Settings {
     pub quality: Quality,
+    /// The player chose the quality, so it is not ours to change.
+    pub quality_chosen: bool,
     pub vision: Vision,
     /// 0 to 1.
     pub screen_shake: f32,
@@ -137,6 +139,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             quality: Quality::High,
+            quality_chosen: false,
             vision: Vision::Standard,
             screen_shake: 0.7,
             ui_scale: 1.0,
@@ -236,7 +239,51 @@ impl Settings {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (apply_settings.run_if(resource_changed::<Settings>), fit_interface));
+    app.add_systems(Update, (apply_settings.run_if(resource_changed::<Settings>), fit_interface, ease_off));
+}
+
+/// Steps the quality down when this machine cannot keep up with it. Only until
+/// the player picks one, and never while someone is taking pictures.
+fn ease_off(
+    time: Res<Time<Real>>,
+    screen: Res<State<Screen>>,
+    options: Res<Options>,
+    mut settings: ResMut<Settings>,
+    mut seen: Local<(f32, u32)>,
+) {
+    /// Seconds to watch before judging, after a first second of loading.
+    const WATCH: f32 = 4.0;
+    const SLOWEST: f32 = 1.0 / 50.0;
+    if settings.quality_chosen || options.shots.is_some() || *screen.get() != Screen::Game {
+        *seen = (-1.0, 0);
+        return;
+    }
+    let dt = time.delta_secs();
+    // One long hitch is a hiccup, not a slow machine.
+    seen.0 += dt.min(0.1);
+    if seen.0 <= 0.0 {
+        return;
+    }
+    seen.1 += 1;
+    if seen.0 < WATCH {
+        return;
+    }
+    let typical = seen.0 / seen.1 as f32;
+    *seen = (-1.0, 0);
+    if typical > SLOWEST {
+        let next = match settings.quality {
+            Quality::High => Quality::Medium,
+            _ => Quality::Low,
+        };
+        if settings.quality != next {
+            info!(
+                "{:.0} ms a frame is too slow, so graphics quality is now {}",
+                typical * 1000.0,
+                next.label()
+            );
+            settings.quality = next;
+        }
+    }
 }
 
 /// The interface is laid out for a window 900 high and grows with it.

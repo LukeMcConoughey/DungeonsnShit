@@ -54,9 +54,11 @@ fn recruit_cue(class: u16, chosen: bool) -> Cue {
         progress: 0,
         status: 0,
         elite: false,
+        title: 0,
+        strain: 0,
         size: 6,
     };
-    Cue { snap, pos, dir: Vec2::new(-x * 0.1, 1.0).normalize(), local: false }
+    Cue { snap, pos, dir: Vec2::new(-x * 0.1, 1.0).normalize(), local: false, keen: false }
 }
 
 /// Tiles of the set, and how far its middle is from the world's.

@@ -6,6 +6,7 @@
 use crate::{
     Screen,
     art::Art,
+    icons::Emblems,
     options::{self, Options},
     palette,
     session::{Content, GameEvent, Leave, Session, Start},
@@ -26,7 +27,7 @@ use bevy::{
 };
 use das_rules::{
     ContentDb,
-    effects::{Damage, Shape},
+    effects::{Damage, Effect, Shape},
     items::{Item, Rarity, Slot},
     stats::Stat,
 };
@@ -357,7 +358,10 @@ fn act(
                 leave.write(Leave(None));
             }
             Act::NewRun(archetype) => send(GameCommand::NewRun { archetype }),
-            Act::Quality => settings.quality = next(&Quality::ALL, settings.quality, back),
+            Act::Quality => {
+                settings.quality = next(&Quality::ALL, settings.quality, back);
+                settings.quality_chosen = true;
+            }
             Act::Vision => settings.vision = next(&palette::Vision::ALL, settings.vision, back),
             Act::Shake => settings.screen_shake = notch(settings.screen_shake, 0.0, 1.0, back),
             Act::Scale => settings.ui_scale = notch(settings.ui_scale, 0.7, 1.6, back),
@@ -447,6 +451,7 @@ fn rebuild(
     content: Res<Content>,
     settings: Res<Settings>,
     session: Option<Res<Session>>,
+    emblems: Res<Emblems>,
     roots: Query<Entity, With<PanelRoot>>,
     mut shown: Local<Panel>,
 ) {
@@ -489,7 +494,7 @@ fn rebuild(
             let embers = session.as_ref().and_then(|s| s.me()).map_or(0, |m| m.embers);
             inventory(p, art, &content, sheet, embers);
         }
-        (Panel::Boons, Some(sheet)) => boons(p, art, &content, sheet),
+        (Panel::Boons, Some(sheet)) => boons(p, art, &content, sheet, &emblems),
         (Panel::Summary, _) => {
             if let Some(s) = &session {
                 summary(p, art, &content, s);
@@ -970,7 +975,7 @@ fn describe(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, item: &Item
     ));
 }
 
-fn boons(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &HeroSheet) {
+fn boons(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &HeroSheet, emblems: &Emblems) {
     let Some(offer) = sheet.offer else { return };
     p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 18.0) }).with_children(
         |p| {
@@ -981,16 +986,43 @@ fn boons(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &HeroSh
                     let b = &db.boons[*id as usize];
                     let have = sheet.boons.iter().find(|(x, _)| x == id).map_or(0, |(_, n)| *n);
                     let node = Node {
-                        width: px(290),
-                        min_height: px(230),
+                        width: px(300),
+                        min_height: px(370),
+                        align_items: AlignItems::Center,
                         padding: px(20).into(),
                         flex_direction: FlexDirection::Column,
                         row_gap: px(10),
                         ..default()
                     };
-                    p.spawn(pressable(Act::Boon(i as u8), node)).with_children(|p| {
-                        p.spawn(label(&art.display_font, &b.name, 27.0, GOLD));
-                        p.spawn(label(&art.text_font, &b.text, 20.0, BONE));
+                    // Some change what an ability is. Those deserve to stand out.
+                    let changes = b.effects.iter().find_map(|e| match e {
+                        Effect::Swap(from, _) => Some(db.ability(from.id).name.as_str()),
+                        _ => None,
+                    });
+                    let mut card = p.spawn(pressable(Act::Boon(i as u8), node));
+                    if changes.is_some() {
+                        card.insert(BoxShadow::new(GOLD.with_alpha(0.35), px(0), px(0), px(2), px(26)));
+                    }
+                    card.with_children(|p| {
+                        p.spawn((
+                            Node {
+                                width: px(116),
+                                height: px(116),
+                                border: px(2).into(),
+                                border_radius: BorderRadius::all(px(6)),
+                                ..default()
+                            },
+                            BorderColor::all(if changes.is_some() { GOLD } else { BRASS }),
+                            ImageNode::new(emblems.0[*id as usize].clone()),
+                            Pickable::IGNORE,
+                        ));
+                        let centred = TextLayout::justify(Justify::Center);
+                        p.spawn((label(&art.display_font, &b.name, 26.0, GOLD), centred));
+                        if let Some(name) = changes {
+                            let line = format!("Changes {name}");
+                            p.spawn(label(&art.bold_font, line, 16.0, Color::srgb(1.0, 0.62, 0.26)));
+                        }
+                        p.spawn((label(&art.text_font, &b.text, 20.0, BONE), centred));
                         let rank = if b.max_ranks > 1 {
                             format!("Rank {} of {}", have + 1, b.max_ranks)
                         } else {

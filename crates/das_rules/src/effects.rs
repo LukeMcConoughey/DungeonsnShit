@@ -41,10 +41,12 @@ pub enum Status {
     Bleeding,
     Poisoned,
     Stunned,
+    /// Poise broken: helpless, and open to an execution.
+    Staggered,
 }
 
 impl Status {
-    pub const COUNT: usize = 9;
+    pub const COUNT: usize = 10;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Burning,
         Self::Chilled,
@@ -55,6 +57,7 @@ impl Status {
         Self::Bleeding,
         Self::Poisoned,
         Self::Stunned,
+        Self::Staggered,
     ];
 
     #[must_use]
@@ -83,6 +86,12 @@ pub enum Trigger {
     Kill,
     Dodge,
     Hurt,
+    /// A dodge that slipped a blow at the last moment.
+    Perfect,
+    /// A finisher landed on a staggered enemy.
+    Execute,
+    /// Every few seconds while a monster fights.
+    Pulse,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -112,6 +121,12 @@ pub enum Effect {
     Convert(DamageKind),
     /// More damage, as a percentage, against targets with a status.
     Versus(Status, i32),
+    /// Replaces one of the hero's four abilities with another.
+    Swap(AbilityRef, AbilityRef),
+    /// Chance for abilities to strike a second time a moment later.
+    Echo(f32),
+    /// Staggers enemies faster, as a percentage.
+    Force(i32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -147,10 +162,30 @@ pub enum Shape {
         #[serde(default = "half")]
         every: f32,
     },
+    /// Eruptions marching away from the caster, one after another, along one
+    /// or more lines spread over `fan` degrees.
+    Fissure {
+        count: u8,
+        step: f32,
+        radius: f32,
+        delay: f32,
+        /// Seconds between one eruption and the next along a line.
+        gap: f32,
+        #[serde(default = "one")]
+        lanes: u8,
+        #[serde(default = "circle")]
+        fan: f32,
+        /// How long each spot stays dangerous. Zero hits once.
+        #[serde(default)]
+        duration: f32,
+    },
 }
 
 fn one() -> u8 {
     1
+}
+fn circle() -> f32 {
+    360.0
 }
 fn half() -> f32 {
     0.5
@@ -200,6 +235,19 @@ pub struct AbilityDef {
     pub inflicts: Vec<Inflict>,
     #[serde(default)]
     pub knockback: f32,
+    /// How hard it is on an enemy's poise.
+    #[serde(default = "nudge")]
+    pub force: f32,
+    /// What pressing the same button again soon after does instead.
+    #[serde(default)]
+    pub chain: Option<AbilityRef>,
+    /// Executes staggered enemies.
+    #[serde(default)]
+    pub finisher: bool,
+}
+
+fn nudge() -> f32 {
+    10.0
 }
 
 /// What happens when a target with `status` is hit by `hit_by`.

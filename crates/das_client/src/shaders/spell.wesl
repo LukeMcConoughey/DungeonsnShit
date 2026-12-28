@@ -2,7 +2,7 @@
 // it all goes out in a handful of draw calls; the style travels per vertex.
 
 import super::noise::noise3;
-import bevy_pbr::{
+import bevy_pbr::render::{
     forward_io::VertexOutput,
     mesh_view_bindings::globals,
 };
@@ -94,7 +94,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         case 8: {
             let hatch = abs(fract((p.x + p.z) * 1.1 - now * 0.35) - 0.5);
             let n = noise3(vec3(p.xz * 2.2, now * 0.6));
-            a *= 0.7 + 0.55 * smoothstep(0.24, 0.3, hatch) + (n - 0.5) * 0.4;
+            a *= 0.42 + 0.22 * smoothstep(0.2, 0.34, hatch) + (n - 0.5) * 0.35;
+            color *= 0.8;
         }
         // Venom: a slow boil.
         case 9: {
@@ -103,8 +104,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let ragged = smoothstep(1.0, 0.86, v + (n - 0.5) * 0.35);
             let cell = noise3(vec3(p.xz * 5.0, now * 0.8));
             let bubble = smoothstep(0.76, 0.8, cell) * smoothstep(0.92, 0.84, cell);
-            color = mix(color * 0.22, color * 0.8, smoothstep(0.35, 0.75, n)) + color * bubble * 1.6;
-            a *= ragged * (0.62 + n * 0.5);
+            color = mix(color * 0.05, color * 0.26, smoothstep(0.35, 0.75, n)) + color * bubble * 0.6;
+            a *= ragged * (0.5 + n * 0.45);
         }
         // Burning ground: a crust with light in the cracks.
         case 10: {
@@ -123,8 +124,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let s = abs(fract(p.x * 1.3 + p.z * 0.7 + n * 0.5) - 0.5) * abs(fract(p.z * 1.4 - p.x * 0.6 + n * 0.5) - 0.5) * 4.0;
             let line = 1.0 - smoothstep(0.0, 0.16, s);
             let ragged = smoothstep(1.0, 0.75, v + (n - 0.5) * 0.45);
-            color = color * (0.25 + 0.4 * n) + vec3(0.7, 0.9, 1.0) * line * 0.6;
-            a *= ragged * (0.45 + 0.45 * line);
+            color = color * (0.10 + 0.22 * n) + vec3(0.5, 0.8, 1.0) * line * 0.38;
+            a *= ragged * (0.34 + 0.4 * line);
         }
         // Lightning on the ground.
         case 12: {
@@ -142,7 +143,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let ragged = smoothstep(1.0, 0.94, v + (n - 0.5) * 0.5);
             let film = 0.5 + 0.5 * cos(6.28318 * (n * 3.0 + vec3(0.0, 0.33, 0.67)));
             let sheen = smoothstep(0.42, 0.6, n) * smoothstep(0.78, 0.6, n);
-            color = vec3(0.006, 0.005, 0.005) + film * sheen * 0.16;
+            color = vec3(0.006, 0.005, 0.005) + film * sheen * 0.045;
             a *= ragged * 0.95;
         }
         // Splashes and scorch marks.
@@ -163,6 +164,21 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let runes = ticks * smoothstep(0.84, 0.86, v) * smoothstep(0.94, 0.92, v);
             a *= clamp(line + rims + runes + 0.1 * smoothstep(1.0, 0.9, v), 0.0, 1.0) * step(v, 1.0);
             color *= 1.4;
+        }
+        // A comet. One unit is the radius of its head, which sits at the origin.
+        case 16: {
+            let v = vec2((in.uv.x - 0.707) * 5.8, q.y * 1.7);
+            let torn = cloud(vec3(v.x * 0.9 + now * 7.0, v.y * 2.2, now * 1.5 + seed));
+            let back = clamp(-v.x / 4.1, 0.0, 1.0);
+            // The tail narrows, wanders and breaks up.
+            let wide = (1.0 - back) * (0.75 + torn * 0.5);
+            let side = abs(v.y + (torn - 0.5) * back * 1.6);
+            let tail = smoothstep(wide, wide * 0.15, side) * step(v.x, 0.0) * smoothstep(0.15 + back * 0.5, 0.5 + back * 0.5, torn + 0.25);
+            let head = smoothstep(1.25, 0.2, length(v) + (torn - 0.5) * 0.5);
+            let heart = smoothstep(0.75, 0.1, length(v));
+            let f = max(tail * (1.0 - back), head);
+            a *= f;
+            color = mix(color * vec3(0.8, 0.5, 0.4), color * vec3(1.2, 1.8, 2.2), heart) * (0.6 + 1.2 * f * f);
         }
         default: {}
     }

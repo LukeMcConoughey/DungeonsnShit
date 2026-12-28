@@ -3,6 +3,8 @@
 use crate::{
     Screen,
     art::Art,
+    icons::{dodge_shape, flask_shape, icon_image, image, plain_icon},
+    materials::GaugeMaterial,
     menus::Panel,
     palette,
     session::{Content, GameEvent, Session},
@@ -17,42 +19,46 @@ use bevy::{
 };
 use das_rules::{
     content::Brain,
-    effects::{AbilityDef, DamageKind, Shape, Status},
+    effects::{DamageKind, Status},
 };
 use das_sim::{EntityKind, Pose, SimEvent, events::Notice, motor::MotorEvent};
 use das_worldgen::Tile;
 
-const GLOBE: f32 = 132.0;
-const SKILL: f32 = 58.0;
+const GLOBE: f32 = 176.0;
+const SKILL: f32 = 70.0;
+const SMALL: f32 = 54.0;
 /// Texture pixels per tile on the map.
 const MAP_SCALE: usize = 4;
 const MAP_SPAN: f32 = 46.0;
 
+type Dial = Handle<GaugeMaterial>;
+
 struct SkillSlot {
-    root: Entity,
-    icon: Entity,
-    shade: Entity,
+    dial: Dial,
     time: Entity,
     shown: Option<u16>,
+    /// Lights up for a moment when the skill comes back.
+    flash: f32,
+    waiting: bool,
 }
 
 #[derive(Resource)]
 struct Hud {
-    health: Entity,
+    health: Dial,
     health_text: Entity,
-    focus: Entity,
+    focus: Dial,
     focus_text: Entity,
     skills: Vec<SkillSlot>,
-    dodge: Entity,
+    dodge: Dial,
     flasks: Entity,
-    flask_fill: Entity,
+    flask: Dial,
     xp: Entity,
     level: Entity,
     embers: Entity,
     statuses: Entity,
     boss: Entity,
     boss_name: Entity,
-    boss_fill: Entity,
+    boss_fill: Dial,
     toasts: Entity,
     prompt: Entity,
     prompt_text: Entity,
@@ -143,125 +149,6 @@ fn tear_down(mut commands: Commands, roots: Query<Entity, With<HudRoot>>) {
 }
 
 /// A lit glass sphere, cropped from the top as it empties.
-fn globe_image(liquid: [f32; 3]) -> Image {
-    let size = 128u32;
-    let mut data = Vec::with_capacity((size * size * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            let p = (Vec2::new(x as f32, y as f32) + 0.5) / size as f32 * 2.0 - 1.0;
-            let r = p.length();
-            let rim = 1.0 - r.powi(4) * 0.75;
-            let swirl = ((p.x * 7.0 + (p.y * 5.0).sin() * 1.5).sin() * 0.5 + 0.5) * 0.18;
-            let shine = (1.0 - (p - Vec2::new(-0.34, -0.42)).length() * 2.6).max(0.0).powi(2);
-            for c in liquid {
-                let v = c * (rim * 0.85 + swirl) + shine * 0.55;
-                data.push((v.clamp(0.0, 1.0).powf(0.45) * 255.0) as u8);
-            }
-            data.push((((1.0 - r) * 40.0).clamp(0.0, 1.0) * 255.0) as u8);
-        }
-    }
-    image(size, data)
-}
-
-fn image(size: u32, data: Vec<u8>) -> Image {
-    Image::new(
-        Extent3d { width: size, height: size, depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    )
-}
-
-/// A small picture of what an ability does, in the colour of what it does it with.
-pub fn icon_image(def: &AbilityDef) -> Image {
-    const N: u32 = 64;
-    let oil = def.inflicts.iter().any(|i| i.status == Status::Oiled);
-    let c = if oil {
-        LinearRgba::rgb(0.55, 0.38, 0.62)
-    } else {
-        palette::damage(def.damage.map_or(DamageKind::Physical, |d| d.kind))
-    };
-    let mut data = Vec::with_capacity((N * N * 4) as usize);
-    // Soft-edged coverage from a signed distance.
-    let ink = |d: f32| (0.5 - d * 18.0).clamp(0.0, 1.0);
-    let halo = |d: f32| (1.0 - d.max(0.0) * 3.2).clamp(0.0, 1.0).powi(2) * 0.35;
-    let segment = |p: Vec2, a: Vec2, b: Vec2, w: f32| {
-        let t = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
-        p.distance(a.lerp(b, t)) - w * (1.0 - t * 0.75)
-    };
-    for y in 0..N {
-        for x in 0..N {
-            let p = (Vec2::new(x as f32, y as f32) + 0.5) / N as f32 * 2.0 - 1.0;
-            let d = match def.shape {
-                Shape::Arc { degrees, .. } if degrees > 100.0 => {
-                    let q = p - Vec2::new(-0.15, 0.35);
-                    let ring =
-                        (q.length() - 0.78).abs() - 0.16 * (1.0 - (q.to_angle() + 0.9).abs() * 0.55).max(0.0);
-                    ring.max((q.to_angle() + 0.9).abs() - 1.5)
-                }
-                Shape::Arc { .. } => {
-                    let head = (p - Vec2::new(0.28, -0.28)).rotate(Vec2::from_angle(0.785)).abs()
-                        - Vec2::new(0.36, 0.2);
-                    segment(p, Vec2::new(0.2, -0.2), Vec2::new(-0.7, 0.7), 0.09).min(head.max_element())
-                }
-                Shape::Projectile { count, blast, .. } => {
-                    if count > 1 {
-                        (0..count.min(5))
-                            .map(|i| {
-                                let a = -1.57 + (f32::from(i) - 2.0) * 0.36;
-                                let o = Vec2::new(0.0, 0.8);
-                                segment(
-                                    p,
-                                    o + Vec2::from_angle(a) * 1.45,
-                                    o + Vec2::from_angle(a) * 0.45,
-                                    0.09,
-                                )
-                            })
-                            .fold(9.0, f32::min)
-                    } else {
-                        let r = if blast > 0.0 { 0.36 } else { 0.22 };
-                        segment(p, Vec2::new(0.34, -0.34), Vec2::new(-0.75, 0.75), r)
-                    }
-                }
-                Shape::Nova { .. } => {
-                    let a = p.to_angle();
-                    let spikes = ((a * 4.0).cos() * 0.5 + 0.5).powi(2);
-                    (p.length() - 0.34 - spikes * 0.42).max(0.2 - p.length())
-                }
-                Shape::Dash { .. } => (0..3)
-                    .map(|i| {
-                        let o = Vec2::new(i as f32 * 0.42 - 0.62, 0.0);
-                        let q = Vec2::new(p.x - o.x, p.y.abs());
-                        segment(q, Vec2::new(0.35, 0.0), Vec2::new(-0.1, 0.55), 0.12)
-                    })
-                    .fold(9.0, f32::min),
-                Shape::Zone { delay, duration, .. } if duration == 0.0 && delay > 0.0 => {
-                    let a = segment(p, Vec2::new(0.25, -0.85), Vec2::new(-0.3, 0.05), 0.12);
-                    let b = segment(p, Vec2::new(0.35, -0.02), Vec2::new(-0.3, 0.05), 0.1);
-                    a.min(b).min(segment(p, Vec2::new(0.35, -0.05), Vec2::new(-0.25, 0.85), 0.16))
-                }
-                Shape::Zone { .. } => {
-                    let pool = Vec2::new(p.x, (p.y - 0.45) * 2.3).length() - 0.72;
-                    let drops = [(0.0, -0.45, 0.2), (-0.42, -0.1, 0.12), (0.42, -0.18, 0.14)]
-                        .iter()
-                        .map(|(x, y, r)| p.distance(Vec2::new(*x, *y)) - r)
-                        .fold(9.0, f32::min);
-                    pool.min(drops)
-                }
-            };
-            let v = (ink(d) + halo(d)).min(1.2);
-            let back = 0.05 + 0.05 * (1.0 - p.length()).max(0.0);
-            for k in [c.red, c.green, c.blue] {
-                let lit = back * (0.4 + k) + v * (k * 0.85 + 0.12);
-                data.push((lit.clamp(0.0, 1.0).powf(0.45) * 255.0) as u8);
-            }
-            data.push(255);
-        }
-    }
-    image(N, data)
-}
-
 fn absolute() -> Node {
     Node { position_type: PositionType::Absolute, ..default() }
 }
@@ -271,6 +158,7 @@ fn build(
     art: Res<Art>,
     settings: Res<Settings>,
     mut images: ResMut<Assets<Image>>,
+    mut dials: ResMut<Assets<GaugeMaterial>>,
     mut chart: ResMut<Chart>,
     mut tutorial: ResMut<Tutorial>,
     mut banner: ResMut<Banner>,
@@ -279,8 +167,8 @@ fn build(
     *banner = Banner::default();
     *tutorial = Tutorial { done: settings.tutorial_done, ..default() };
     let health_color = settings.vision.health().to_linear();
-    let red = images.add(globe_image([health_color.red, health_color.green, health_color.blue]));
-    let blue = images.add(globe_image([0.04, 0.16, 0.62]));
+    let mut red = health_color * 1.5;
+    red.alpha = 1.0;
     let map_image = images.add(image(4, vec![0; 64]));
     let text = |size: f32, color: Color| label(&art.text_font, "", size, color);
     let bold = |size: f32, color: Color| label(&art.bold_font, "", size, color);
@@ -310,42 +198,27 @@ fn build(
         ui!(root, Node { width: percent(100), height: percent(100), ..absolute() }, danger_gradient(0.0),);
 
     // Globes in the corners.
-    let mut globe = |left: bool, image: Handle<Image>| {
-        let mut frame = Node { width: px(GLOBE), height: px(GLOBE), bottom: px(18), ..absolute() };
+    let mut globe = |left: bool, color: LinearRgba| {
+        let mut frame = Node {
+            width: px(GLOBE),
+            height: px(GLOBE),
+            bottom: px(10),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..absolute()
+        };
         if left {
-            frame.left = px(24);
+            frame.left = px(16);
         } else {
-            frame.right = px(24);
+            frame.right = px(16);
         }
-        frame.border = px(4).into();
-        frame.border_radius = BorderRadius::MAX;
-        let frame = ui!(
-            root,
-            frame,
-            BackgroundColor(Color::srgba(0.02, 0.018, 0.025, 0.88)),
-            BorderColor::all(BRASS),
-            BoxShadow::new(Color::BLACK.with_alpha(0.8), px(0), px(2), px(2), px(14)),
-        );
-        let fill = ui!(
-            frame,
-            Node { left: px(0), bottom: px(0), width: percent(100), height: percent(100), ..absolute() },
-            ImageNode::new(image),
-        );
-        let cover = ui!(
-            frame,
-            Node {
-                width: percent(100),
-                height: percent(100),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..absolute()
-            },
-        );
-        let value = ui!(cover, bold(21.0, BONE));
-        (fill, value)
+        let dial = dials.add(GaugeMaterial::globe(color));
+        let frame = ui!(root, frame, MaterialNode(dial.clone()));
+        let value = ui!(frame, bold(25.0, BONE));
+        (dial, value)
     };
     let (health, health_text) = globe(true, red);
-    let (focus, focus_text) = globe(false, blue);
+    let (focus, focus_text) = globe(false, LinearRgba::rgb(0.06, 0.32, 1.1));
 
     // Everything in the middle at the bottom is one centred column.
     let bottom = ui!(
@@ -391,64 +264,43 @@ fn build(
     let statuses = ui!(bottom, Node { height: px(22), ..default() });
     let statuses = ui!(statuses, bold(17.0, GOLD));
 
-    let row = ui!(bottom, Node { align_items: AlignItems::End, ..stack(FlexDirection::Row, 8.0) });
-    let mut slot = |key: String, wide: f32| {
-        let column = ui!(row, Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 3.0) });
+    let row = ui!(bottom, Node { align_items: AlignItems::End, ..stack(FlexDirection::Row, 5.0) });
+    let mut slot = |key: String, wide: f32, icon: Option<Handle<Image>>| {
+        let column = ui!(row, Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 2.0) });
+        let mut material = GaugeMaterial::skill();
+        material.gauge.state.y = 1.0;
+        material.icon = icon;
+        let dial = dials.add(material);
         let frame = ui!(
             column,
             Node {
                 width: px(wide),
-                height: px(SKILL),
-                border: px(2).into(),
-                border_radius: BorderRadius::all(px(5)),
-                overflow: Overflow::clip(),
+                height: px(wide),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(INK),
-            BorderColor::all(BRASS),
+            MaterialNode(dial.clone()),
         );
-        ui!(column, label(&art.bold_font, key, 15.0, DIM));
-        frame
+        ui!(column, label(&art.bold_font, key, 14.0, DIM));
+        let value = ui!(frame, bold(if wide > 60.0 { 25.0 } else { 22.0 }, BONE));
+        (dial, value)
     };
-    let mut frames = Vec::new();
-    for action in [Action::Primary, Action::Secondary, Action::Skill1, Action::Skill2] {
-        frames.push(slot(settings.bind(action).label(), SKILL));
-    }
-    let dodge_frame = slot(settings.bind(Action::Dodge).label(), 46.0);
-    let flask_frame = slot(settings.bind(Action::Flask).label(), 46.0);
-    let shade_node =
-        || Node { bottom: px(0), left: px(0), width: percent(100), height: percent(0), ..absolute() };
-    let centre = || Node {
-        width: percent(100),
-        height: percent(100),
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        ..absolute()
-    };
-    let skills = frames
+    let skills = [Action::Primary, Action::Secondary, Action::Skill1, Action::Skill2]
         .into_iter()
-        .map(|root| {
-            let icon = ui!(
-                root,
-                Node { width: percent(100), height: percent(100), ..absolute() },
-                ImageNode::default()
-            );
-            let shade = ui!(root, shade_node(), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.78)));
-            let middle = ui!(root, centre());
-            let time = ui!(middle, bold(22.0, BONE));
-            SkillSlot { root, icon, shade, time, shown: None }
+        .map(|action| {
+            let (dial, time) = slot(settings.bind(action).label(), SKILL, None);
+            SkillSlot { dial, time, shown: None, flash: 0.0, waiting: false }
         })
         .collect();
-    let m = ui!(dodge_frame, centre());
-    ui!(m, label(&art.bold_font, "Dodge", 13.0, BONE));
-    let dodge = ui!(dodge_frame, shade_node(), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.8)));
-    let flask_fill = ui!(flask_frame, shade_node(), BackgroundColor(Color::srgba(0.55, 0.04, 0.06, 0.55)));
-    let m = ui!(flask_frame, centre());
-    let flasks = ui!(m, bold(24.0, BONE));
+    let picture = images.add(plain_icon(LinearRgba::rgb(0.55, 0.75, 0.9), dodge_shape));
+    let (dodge, _) = slot(settings.bind(Action::Dodge).label(), SMALL, Some(picture));
+    let picture = images.add(plain_icon(LinearRgba::rgb(0.85, 0.05, 0.06), flask_shape));
+    let (flask, flasks) = slot(settings.bind(Action::Flask).label(), SMALL, Some(picture));
 
     let xp_frame = ui!(
         bottom,
-        Node { width: px(430), height: px(7), border: px(1).into(), ..default() },
+        Node { width: px(436), height: px(8), border: px(1).into(), ..default() },
         BackgroundColor(INK),
         BorderColor::all(BRASS.with_alpha(0.6)),
     );
@@ -478,14 +330,8 @@ fn build(
         Node { display: Display::None, align_items: AlignItems::Center, ..stack(FlexDirection::Column, 4.0) }
     );
     let boss_name = ui!(boss, title(25.0, GOLD));
-    let frame = ui!(
-        boss,
-        Node { width: px(560), height: px(18), border: px(2).into(), ..default() },
-        BackgroundColor(INK),
-        BorderColor::all(BRASS),
-    );
-    let boss_fill =
-        ui!(frame, Node { height: percent(100), ..default() }, BackgroundColor(settings.vision.health()));
+    let boss_fill = dials.add(GaugeMaterial::bar(red));
+    ui!(boss, Node { width: px(680), height: px(26), ..default() }, MaterialNode(boss_fill.clone()));
     let toasts = ui!(
         top,
         Node {
@@ -531,7 +377,7 @@ fn build(
         root,
         Node {
             left: px(24),
-            bottom: px(GLOBE + 50.0),
+            bottom: px(GLOBE + 30.0),
             padding: px(16).into(),
             border: px(1.5).into(),
             max_width: px(360),
@@ -594,7 +440,7 @@ fn build(
         skills,
         dodge,
         flasks,
-        flask_fill,
+        flask,
         xp,
         level,
         embers,
@@ -631,6 +477,18 @@ fn danger_gradient(strength: f32) -> BackgroundGradient {
     .into()
 }
 
+/// Changes a dial, but only wakes the renderer when something moved.
+fn turn(dials: &mut Assets<GaugeMaterial>, dial: &Dial, change: impl FnOnce(&mut crate::materials::Gauge)) {
+    let Some(old) = dials.get(dial) else { return };
+    let mut next = old.gauge;
+    change(&mut next);
+    if next != old.gauge
+        && let Some(mut m) = dials.get_mut(dial)
+    {
+        m.gauge = next;
+    }
+}
+
 fn vitals(
     session: Res<Session>,
     content: Res<Content>,
@@ -638,26 +496,30 @@ fn vitals(
     time: Res<Time>,
     panel: Res<Panel>,
     mut paint: Painter,
+    mut dials: ResMut<Assets<GaugeMaterial>>,
     mut gradients: Query<&mut BackgroundGradient>,
-    mut shown: Local<(f32, f32)>,
+    mut shown: Local<[Vec2; 2]>,
 ) {
     let Some(me) = session.me() else { return };
     let health = me.health as f32 / me.max_health.max(1) as f32;
     let focus = session.client.predictor.motor.focus / das_sim::motor::FOCUS_MAX;
-    // Liquid levels slosh towards the truth instead of snapping.
-    let k = 1.0 - (-12.0 * time.delta_secs()).exp();
-    shown.0 += (health - shown.0) * k;
-    shown.1 += (focus - shown.1) * k;
-    for (e, level) in [(hud.health, shown.0), (hud.focus, shown.1)] {
-        let level = level.clamp(0.0, 1.0);
-        paint.node(e, |n| n.height = percent(level * 100.0));
-        paint.image(e, |i| i.rect = Some(Rect::new(0.0, 128.0 * (1.0 - level), 128.0, 128.0)));
+    // Liquid levels slosh towards the truth. What was just lost drains more slowly.
+    let ease = |rate: f32| 1.0 - (-rate * time.delta_secs()).exp();
+    for (dial, level, truth) in [(&hud.health, 0, health), (&hud.focus, 1, focus)] {
+        let v = &mut shown[level];
+        v.x += (truth - v.x) * ease(14.0);
+        v.y = if v.y < v.x { v.x } else { v.y + (truth - v.y) * ease(2.2) };
+        turn(&mut dials, dial, |m| m.state = v.clamp(Vec2::ZERO, Vec2::ONE).extend(0.0).extend(0.0));
     }
     paint.text(hud.health_text, &format!("{}", me.health));
     paint.text(hud.focus_text, &format!("{:.0}", focus * 100.0));
     paint.text(hud.flasks, &me.flasks.to_string());
     let need = f32::from(content.tuning.kills_per_flask);
-    paint.node(hud.flask_fill, |n| n.height = percent(f32::from(me.flask_progress) / need * 100.0));
+    // The next flask fills like a cooldown, and an empty belt looks empty.
+    let missing = if me.flasks == 0 { 1.0 - f32::from(me.flask_progress) / need } else { 0.0 };
+    turn(&mut dials, &hud.flask, |m| {
+        m.state = Vec4::new(missing, f32::from(u8::from(me.flasks > 0)), 0.0, 0.0);
+    });
     paint.node(hud.xp, |n| n.width = percent(me.xp as f32 / me.xp_next.max(1) as f32 * 100.0));
     paint.text(hud.level, &format!("Level {}", me.level));
     paint.text(hud.embers, &format!("{} embers", me.embers));
@@ -683,44 +545,57 @@ fn vitals(
 fn skills(
     session: Res<Session>,
     content: Res<Content>,
+    time: Res<Time>,
     mut hud: ResMut<Hud>,
     mut images: ResMut<Assets<Image>>,
+    mut dials: ResMut<Assets<GaugeMaterial>>,
     mut paint: Painter,
-    mut borders: Query<&mut BorderColor>,
 ) {
     let p = &session.client.predictor;
     if !p.ready() {
         return;
     }
-    let dodge = p.motor.dodge_cooldown / das_sim::motor::DODGE_COOLDOWN;
-    paint.node(hud.dodge, |n| n.height = percent(dodge.clamp(0.0, 1.0) * 100.0));
+    let dodge = (p.motor.dodge_cooldown / das_sim::motor::DODGE_COOLDOWN).clamp(0.0, 1.0);
+    let ready = f32::from(u8::from(dodge <= 0.0));
+    turn(&mut dials, &hud.dodge, |m| m.state = Vec4::new(dodge, 0.35 + 0.65 * ready, 0.0, 0.0));
     for (i, slot) in hud.skills.iter_mut().enumerate() {
         let id = p.params.abilities[i];
         let def = content.ability(id);
         if slot.shown != Some(id) {
             slot.shown = Some(id);
             let icon = images.add(icon_image(def));
-            paint.image(slot.icon, |n| *n = ImageNode::new(icon));
+            if let Some(mut m) = dials.get_mut(&slot.dial) {
+                m.icon = Some(icon);
+                m.gauge.color = palette::damage(def.damage.map_or(DamageKind::Physical, |d| d.kind));
+                // One pip for each blow of the combo.
+                let blows =
+                    (1..9u8).take_while(|n| content.combo(id, *n) != content.combo(id, n - 1)).count();
+                m.gauge.kind.y = if blows > 0 { blows as f32 + 1.0 } else { 0.0 };
+            }
         }
         let left = p.motor.cooldowns[i];
         let poor = p.motor.focus < def.cost as f32;
-        paint.node(slot.shade, |n| {
-            n.height = percent((left / def.cooldown.max(0.01)).clamp(0.0, 1.0) * 100.0)
-        });
+        if slot.waiting && left <= 0.0 {
+            slot.flash = 1.0;
+        }
+        slot.waiting = left > 0.0;
+        slot.flash = (slot.flash - time.delta_secs() * 3.0).max(0.0);
+        let step = match (p.motor.action, p.motor.combo) {
+            (Some(a), _) if usize::from(a.slot) == i => f32::from(a.step) + 1.0,
+            (None, Some(c)) if usize::from(c.slot) == i => f32::from(c.step),
+            _ => 0.0,
+        };
+        let state = Vec4::new(
+            (left / def.cooldown.max(0.01)).clamp(0.0, 1.0),
+            if poor { 0.0 } else { 1.0 },
+            slot.flash * slot.flash,
+            step - 0.5,
+        );
+        turn(&mut dials, &slot.dial, |m| m.state = state);
         paint.text(
             slot.time,
             &if left > 0.05 { format!("{:.1}", left / p.params.recovery.max(0.1)) } else { String::new() },
         );
-        paint.image(slot.icon, |n| {
-            let c = if poor { Color::srgb(0.32, 0.32, 0.45) } else { Color::WHITE };
-            if n.color != c {
-                n.color = c;
-            }
-        });
-        if let Ok(mut b) = borders.get_mut(slot.root) {
-            let ready = left <= 0.0 && !poor;
-            b.set_if_neq(BorderColor::all(if ready { GOLD } else { BRASS.with_alpha(0.5) }));
-        }
     }
 }
 
@@ -792,7 +667,7 @@ fn announce(
                 }
                 SimEvent::BossStage { stage } => {
                     let text = match stage {
-                        2 => "\"MY ARMY. ON YOUR FEET.\"",
+                        1 => "\"MY ARMY. ON YOUR FEET.\"",
                         _ => "\"I WAS KING WHEN THE SEA WAS A PUDDLE.\"",
                     };
                     say(text.into(), Color::srgb(0.55, 0.85, 1.0));
@@ -888,7 +763,15 @@ fn nearby(
     }
 }
 
-fn boss(session: Res<Session>, content: Res<Content>, hud: Res<Hud>, mut paint: Painter) {
+fn boss(
+    session: Res<Session>,
+    content: Res<Content>,
+    hud: Res<Hud>,
+    time: Res<Time>,
+    mut dials: ResMut<Assets<GaugeMaterial>>,
+    mut paint: Painter,
+    mut lost: Local<f32>,
+) {
     let boss = session.client.latest().and_then(|s| {
         s.entities.iter().find_map(|e| match e.kind {
             EntityKind::Monster(k) if e.pose != Pose::Asleep => {
@@ -901,7 +784,10 @@ fn boss(session: Res<Session>, content: Res<Content>, hud: Res<Hud>, mut paint: 
     paint.show(hud.boss, boss.is_some());
     if let Some((m, health)) = boss {
         paint.text(hud.boss_name, &m.name);
-        paint.node(hud.boss_fill, |n| n.width = percent(f32::from(health) / 2.55));
+        let now = f32::from(health) / 255.0;
+        *lost =
+            if *lost < now { now } else { *lost + (now - *lost) * (1.0 - (-2.5 * time.delta_secs()).exp()) };
+        turn(&mut dials, &hud.boss_fill, |m| m.state = Vec4::new(now, *lost, 0.0, 0.0));
     }
 }
 
@@ -1108,9 +994,18 @@ fn teach(
                 key(Action::Right)
             )
         },
-        format!("{} attacks and builds focus, the blue globe.", key(Action::Primary)),
-        format!("{} is a heavy attack. It spends focus.", key(Action::Secondary)),
-        format!("Red ground means a blow is coming. {} dodges through it, untouched.", key(Action::Dodge)),
+        format!(
+            "Hold {} for a three-blow combo. The last blow executes monsters that are staggered. It builds focus, the blue globe.",
+            key(Action::Primary)
+        ),
+        format!(
+            "{} is a heavy attack. It spends focus. Empty the pale bar over a monster to stagger it.",
+            key(Action::Secondary)
+        ),
+        format!(
+            "Red ground means a blow is coming. {} rolls through it. Roll at the last moment and your next blow is a critical.",
+            key(Action::Dodge)
+        ),
         format!("{} and {} are your skills. {combo}", key(Action::Skill1), key(Action::Skill2)),
         format!("Find something to wear, then press {} to look at it.", key(Action::Inventory)),
         "Take the glowing stairs when you are ready. The King is on floor three.".to_owned(),

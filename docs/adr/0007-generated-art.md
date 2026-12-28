@@ -1,6 +1,6 @@
 # 7. Art and sound made by code, for now
 
-Status: accepted, 28 December 2026
+Status: replaced by [8](0008-modelled-art.md), 28 December 2026
 
 **Context.** The slice needs a consistent look. We have no artist, and mixed free assets look like mixed free assets.
 

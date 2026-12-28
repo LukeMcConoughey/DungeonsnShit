@@ -33,6 +33,7 @@ jobs:
           copy target\release\dungeons-server.exe dist
           xcopy assets\content dist\content\ /s
           xcopy assets\fonts dist\licences\ /s
+          copy assets\ART-LICENCE.txt dist\licences
       - uses: actions/upload-artifact@v4
         with:
           name: dungeons-windows

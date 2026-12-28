@@ -1,0 +1,16 @@
+// Named powers. Every elite except the boss carries one, shown in its name and
+// the light around it. `Pulse` answers every few seconds while it fights.
+[
+    (id: "molten", name: "Molten", color: (1.0, 0.36, 0.06), on_death: "molten_end",
+        effects: [Proc(on: Pulse, chance: 1.0, action: CastOnTarget("molten_vein"))]),
+    (id: "hoarfrost", name: "Hoarfrost", color: (0.35, 0.75, 1.0),
+        effects: [Proc(on: Pulse, chance: 1.0, action: CastOnSelf("hoarfrost"))]),
+    (id: "stormbound", name: "Stormbound", color: (0.65, 0.45, 1.0),
+        effects: [Proc(on: Pulse, chance: 1.0, action: CastOnTarget("stray_bolt")), Proc(on: Hurt, chance: 0.12, action: CastOnSelf("static"))]),
+    (id: "rotting", name: "Rotting", color: (0.45, 0.85, 0.15), on_death: "creeping_rot",
+        effects: [Proc(on: Pulse, chance: 1.0, action: CastOnSelf("creeping_rot"))]),
+    (id: "swift", name: "Swift", color: (1.0, 0.95, 0.75), stats: [(MoveSpeed, 30), (Haste, 25)]),
+    (id: "splintering", name: "Splintering", color: (0.95, 0.85, 0.6),
+        effects: [Proc(on: Hurt, chance: 0.14, action: CastOnSelf("marrow_burst"))], on_death: "marrow_burst"),
+    (id: "unyielding", name: "Unyielding", color: (0.7, 0.75, 0.9), stats: [(Defence, 4), (Thorns, 3)]),
+]

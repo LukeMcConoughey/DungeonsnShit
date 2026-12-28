@@ -23,13 +23,6 @@ pub struct Piece {
 fn piece(prop: &'static str, at: Transform, scale: f32) -> Piece {
     Piece { prop, at: at.with_scale(at.scale * scale) }
 }
-
-fn ball(r: f32) -> Mesh {
-    Sphere::new(r).mesh().uv(12, 8)
-}
-fn bone(r: f32, length: f32) -> Mesh {
-    Capsule3d::new(r, length).mesh().longitudes(8).latitudes(6).build()
-}
 fn slab(x: f32, y: f32, z: f32) -> Mesh {
     Cuboid::new(x, y, z).into()
 }
@@ -58,6 +51,10 @@ impl Turn for Transform {
     }
 }
 
+fn ball(r: f32) -> Mesh {
+    Sphere::new(r).mesh().uv(12, 8)
+}
+
 fn light(r: f32, g: f32, b: f32) -> Color {
     Color::linear_rgb(r, g, b)
 }
@@ -84,6 +81,9 @@ pub fn pieces(look: Look, db: &ContentDb, seed: u32) -> Vec<Piece> {
         Look::Chest => {
             let base = at(0.0, 0.0, 0.0);
             vec![piece("chest_gold", base, 0.72), piece("chest_gold_part", at(0.0, 0.36, -0.407), 0.72)]
+        }
+        Look::Projectile(a) if db.ability(a).id.contains("bone") || db.ability(a).id.contains("marrow") => {
+            vec![piece("grave_bone_A", at(0.0, 0.0, 0.0), 0.55)]
         }
         Look::Altar => vec![
             piece("grave_plaque", at(0.0, 0.0, 0.0), 0.8),
@@ -154,10 +154,9 @@ impl Made {
 
 fn projectile(id: &str, kind: DamageKind, radius: f32) -> Made {
     if kind == DamageKind::Physical {
-        if id.contains("bone") {
-            return Made::default()
-                .glow(bone(radius * 0.3, 0.5), at(0.0, 0.0, 0.0).rx(FRAC_PI_2), light(1.7, 1.45, 1.0))
-                .glow(ball(radius * 0.42), at(0.0, 0.0, 0.25), light(2.2, 1.7, 1.1));
+        if id.contains("bone") || id.contains("marrow") {
+            // A real one, from the pack.
+            return Made::default();
         }
         return Made::default()
             .paint(tube(0.02, 0.7), at(0.0, 0.0, 0.0).rx(FRAC_PI_2), WOOD)
@@ -165,7 +164,7 @@ fn projectile(id: &str, kind: DamageKind, radius: f32) -> Made {
             .paint(slab(0.12, 0.01, 0.16), at(0.0, 0.0, -0.3), Color::srgb(0.7, 0.8, 0.6));
     }
     Made::default().glow(
-        ball(radius * 0.6),
+        ball(radius * 0.34),
         Transform::default(),
         Color::LinearRgba(palette::damage(kind) * 7.0),
     )

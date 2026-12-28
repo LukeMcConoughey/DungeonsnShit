@@ -11,7 +11,7 @@ use bevy_ecs::prelude::*;
 use das_rules::{
     ContentDb, Pcg32, TICK_DT, TICK_HZ,
     dice::{Edge, d20},
-    effects::Effect,
+    effects::{Effect, Shape},
     items::{Item, Rarity, roll_item, roll_rarity},
     stats::{Stat, Stats},
 };
@@ -38,6 +38,7 @@ pub fn apply_inputs(
     mut log: ResMut<EventLog>,
     mut rng: ResMut<SimRng>,
     mut gains: ResMut<Gains>,
+    mut echoes: ResMut<Echoes>,
     mut heroes: Query<(&mut Body, &mut Life, &mut Hero, &Fights, &Afflictions)>,
     mut events: Local<Vec<MotorEvent>>,
 ) {
@@ -87,14 +88,22 @@ pub fn apply_inputs(
                             &mut gains,
                         );
                     }
-                    MotorEvent::Fired { slot, aim } => casts.0.push(Cast {
-                        by: fights.0.clone(),
-                        ability: hero.params.abilities[slot as usize],
-                        pos: body.pos,
-                        dir: hero.motor.facing,
-                        aim: body.pos + aim,
-                        depth: 0,
-                    }),
+                    MotorEvent::Fired { ability, aim, .. } => {
+                        let cast = Cast {
+                            by: fights.0.clone(),
+                            ability,
+                            pos: body.pos,
+                            dir: hero.motor.facing,
+                            aim: body.pos + aim,
+                            depth: 0,
+                        };
+                        // A dash cannot repeat: there is only one body to throw.
+                        let dash = matches!(db.ability(ability).shape, Shape::Dash { .. });
+                        if !dash && rng.0.chance(fights.0.echo()) {
+                            echoes.0.push((0.22, Cast { depth: 1, ..cast.clone() }));
+                        }
+                        casts.0.push(cast);
+                    }
                     MotorEvent::Started { .. } => {}
                 }
             }
@@ -195,6 +204,16 @@ pub fn reap(
                 Corpse { kind: m.kind, left: 14.0 },
             ));
         }
+        if let Some(a) = m.title.checked_sub(1).and_then(|i| db.elites[i as usize].on_death.as_ref()) {
+            casts.0.push(Cast {
+                by: Arc::new(Fighter { entity: None, ..(*fights.0).clone() }),
+                ability: a.id,
+                pos: body.pos,
+                dir: Vec2::Y,
+                aim: body.pos,
+                depth: 1,
+            });
+        }
         let boss = def.brain == das_rules::content::Brain::Boss;
         if boss {
             run.phase = RunPhase::Victory;
@@ -293,7 +312,12 @@ fn gain_xp(
         let mut offer = [0u16; 3];
         for n in 0..3 {
             let weights = db.boons.iter().enumerate().map(|(i, b)| {
-                if taken(i) >= b.max_ranks || offer[..n].contains(&(i as u16)) { 0 } else { b.weight }
+                let other = b.class_id.is_some_and(|c| c != hero.archetype);
+                if other || taken(i) >= b.max_ranks || offer[..n].contains(&(i as u16)) {
+                    0
+                } else {
+                    b.weight
+                }
             });
             offer[n] = rng.weighted(weights).unwrap_or(n) as u16;
         }
@@ -388,6 +412,7 @@ pub fn tend_heroes(
     let mut present = 0;
     for (body, mut life, mut ails, mut hero) in &mut heroes {
         hero.grace = (hero.grace - TICK_DT).max(0.0);
+        hero.riposte = (hero.riposte - TICK_DT).max(0.0);
         if !hero.connected {
             continue;
         }
@@ -468,6 +493,15 @@ pub fn refresh_profiles(db: Res<Db>, mut heroes: Query<(&mut Life, &mut Hero, &m
         }
         hero.stale = false;
         let (stats, effects) = derive(&db, &hero);
+        let own = db.archetypes[hero.archetype as usize].abilities.each_ref().map(|a| a.id);
+        hero.params.abilities = own.map(|id| {
+            // The latest choice wins when two boons want the same ability.
+            let swap = |e: &Effect| match e {
+                Effect::Swap(from, to) if from.id == id => Some(to.id),
+                _ => None,
+            };
+            effects.iter().rev().find_map(swap).unwrap_or(id)
+        });
         hero.params.haste = stats.factor(Stat::Haste);
         hero.params.recovery = stats.factor(Stat::Recovery);
         let gained = stats[Stat::MaxHealth] - life.max;
@@ -553,6 +587,7 @@ pub fn new_hero(
         saved_this_floor: false,
         downed: None,
         rescue: 0.0,
+        riposte: 0.0,
         grace: 1.5,
         tally: HeroTally::default(),
         sheet_version: 1,

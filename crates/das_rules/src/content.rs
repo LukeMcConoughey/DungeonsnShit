@@ -67,6 +67,22 @@ pub enum Figure {
     King,
 }
 
+/// A named power that an elite monster carries.
+#[derive(Debug, Clone, Deserialize)]
+pub struct EliteDef {
+    pub id: String,
+    /// Goes in front of the monster's own name.
+    pub name: String,
+    pub color: [f32; 3],
+    #[serde(default)]
+    pub stats: Vec<(Stat, i32)>,
+    #[serde(default)]
+    pub effects: Vec<Effect>,
+    /// Set off where the elite falls.
+    #[serde(default)]
+    pub on_death: Option<AbilityRef>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct MonsterAttack {
     pub ability: AbilityRef,
@@ -74,6 +90,9 @@ pub struct MonsterAttack {
     pub reach: f32,
     #[serde(default)]
     pub min_reach: f32,
+    /// Bosses only: held back until this many phases have passed.
+    #[serde(default)]
+    pub stage: u8,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -91,6 +110,9 @@ pub struct MonsterDef {
     pub speed: f32,
     pub sight: f32,
     pub xp: u32,
+    /// Punishment it takes before it staggers.
+    #[serde(default = "sturdy")]
+    pub poise: f32,
     pub brain: Brain,
     pub attacks: Vec<MonsterAttack>,
     /// Set off where the monster falls.
@@ -104,6 +126,10 @@ pub struct MonsterDef {
     /// Leaves a corpse that necromancers can raise.
     #[serde(default)]
     pub corpse: bool,
+}
+
+fn sturdy() -> f32 {
+    30.0
 }
 
 fn unit() -> f32 {
@@ -187,7 +213,12 @@ pub struct BoonDef {
     pub weight: u32,
     #[serde(default = "first")]
     pub max_ranks: u32,
+    /// Only offered to this hero. These change how an ability works.
+    #[serde(default)]
+    pub class: Option<String>,
     pub effects: Vec<Effect>,
+    #[serde(skip)]
+    pub class_id: Option<u16>,
 }
 
 /// Toggleable tabletop rules. Servers send theirs to every client.
@@ -249,6 +280,7 @@ pub struct ContentDb {
     pub reactions: Vec<Reaction>,
     pub archetypes: Vec<ArchetypeDef>,
     pub monsters: Vec<MonsterDef>,
+    pub elites: Vec<EliteDef>,
     pub biomes: Vec<BiomeDef>,
     pub boons: Vec<BoonDef>,
     pub bases: Vec<ItemBase>,
@@ -271,6 +303,7 @@ embedded!(
     "statuses.ron",
     "archetypes.ron",
     "monsters.ron",
+    "elites.ron",
     "biomes.ron",
     "boons.ron",
     "items.ron"
@@ -324,6 +357,7 @@ impl ContentDb {
             reactions: status.reactions,
             archetypes: src.parse("archetypes.ron")?,
             monsters: src.parse("monsters.ron")?,
+            elites: src.parse("elites.ron")?,
             biomes: src.parse("biomes.ron")?,
             boons: src.parse("boons.ron")?,
             bases: items.bases,
@@ -348,11 +382,17 @@ impl ContentDb {
         };
         let link_effects = |effects: &mut [Effect], owner: &str| -> Result<(), ContentError> {
             for e in effects {
-                if let Effect::Proc {
-                    action: ProcAction::CastOnSelf(r) | ProcAction::CastOnTarget(r), ..
-                } = e
-                {
-                    link(r, owner)?;
+                match e {
+                    Effect::Proc {
+                        action: ProcAction::CastOnSelf(r) | ProcAction::CastOnTarget(r), ..
+                    } => {
+                        link(r, owner)?;
+                    }
+                    Effect::Swap(from, to) => {
+                        link(from, owner)?;
+                        link(to, owner)?;
+                    }
+                    _ => {}
                 }
             }
             Ok(())
@@ -369,6 +409,17 @@ impl ContentDb {
             }
             if let Some(r) = &mut m.on_death {
                 link(r, &m.id)?;
+            }
+        }
+        for a in &mut self.abilities {
+            if let Some(r) = &mut a.chain {
+                link(r, &a.id)?;
+            }
+        }
+        for e in &mut self.elites {
+            link_effects(&mut e.effects, &e.id)?;
+            if let Some(r) = &mut e.on_death {
+                link(r, &e.id)?;
             }
         }
         for r in &mut self.reactions {
@@ -393,6 +444,11 @@ impl ContentDb {
         }
         for b in &mut self.boons {
             link_effects(&mut b.effects, &b.id)?;
+            if let Some(class) = &b.class {
+                let i = self.archetypes.iter().position(|a| a.id == *class);
+                let unknown = || ContentError::Invalid(format!("'{}' is for unknown hero '{class}'", b.id));
+                b.class_id = Some(i.ok_or_else(unknown)? as u16);
+            }
         }
         for l in &mut self.legendaries {
             link_effects(&mut l.effects, &l.id)?;
@@ -419,6 +475,19 @@ impl ContentDb {
             {
                 return fail(format!("ability '{}' ticks too often", a.id));
             }
+        }
+        for a in &self.abilities {
+            // Walking a chain must end, or a combo would never finish.
+            let mut next = a.chain.as_ref();
+            for _ in 0..Self::MAX_COMBO {
+                next = next.and_then(|r| self.ability(r.id).chain.as_ref());
+            }
+            if next.is_some() {
+                return fail(format!("the combo starting with '{}' never ends", a.id));
+            }
+        }
+        if self.elites.is_empty() {
+            return fail("at least one elite power is needed".into());
         }
         for s in Status::ALL {
             if self.statuses.iter().filter(|d| d.status == s).count() != 1 {
@@ -450,6 +519,29 @@ impl ContentDb {
     #[must_use]
     pub fn ability(&self, id: u16) -> &AbilityDef {
         &self.abilities[id as usize]
+    }
+
+    const MAX_COMBO: usize = 8;
+
+    /// The ability `step` presses into the combo that starts with `first`.
+    #[must_use]
+    pub fn combo(&self, first: u16, step: u8) -> u16 {
+        (0..step).fold(first, |id, _| self.ability(id).chain.as_ref().map_or(id, |r| r.id))
+    }
+
+    /// Whether an ability belongs to the dungeon rather than to heroes.
+    #[must_use]
+    pub fn hostile(&self, ability: u16) -> bool {
+        let casts = |effects: &[Effect]| {
+            effects.iter().any(|e| {
+                matches!(e, Effect::Proc { action: ProcAction::CastOnSelf(r) | ProcAction::CastOnTarget(r), .. }
+                    if r.id == ability)
+            })
+        };
+        let is = |r: &Option<AbilityRef>| r.as_ref().is_some_and(|r| r.id == ability);
+        self.monsters.iter().any(|m| m.attacks.iter().any(|a| a.ability.id == ability) || is(&m.on_death))
+            || self.elites.iter().any(|e| casts(&e.effects) || is(&e.on_death))
+            || self.biomes.iter().any(|b| b.hazards.iter().any(|h| h.ability.id == ability))
     }
 
     /// Indexing is safe: validation guarantees one definition per status.

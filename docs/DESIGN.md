@@ -12,6 +12,10 @@ serious attack is painted on the floor before it lands, and a dodge passes clean
 *Why:* dice that make a well-aimed blow miss feel like the game cheating. Dice that never matter are
 decoration.
 
+**Offence is a rhythm.** Three blows build focus and wear down poise. A staggered monster is open to an execution,
+and a dodge at the last moment earns a certain critical. *Why:* it rewards going in, where backing away and
+shooting was once the safe answer to everything.
+
 **2. The room is a weapon.** Oil burns, water conducts, cold turns the soaked to ice, ice shatters.
 Barrels, traps and pools do not care whose side they are on.
 *Why:* it gives three heroes with different tools a reason to talk to each other, and gives a solo player
@@ -41,6 +45,15 @@ up with a shockwave around you. Once per floor.
 
 Grazes, advantage, death saves, friendly fire and monster criticals are **rules modules**: switches in
 `assets/content/tuning.ron`. Everyone in a session needs the same file.
+
+## Combos, poise and executions
+
+| | Rule |
+| --- | --- |
+| Combo | Hold the primary attack. The third blow is a different attack, with more reach and more force. |
+| Poise | Every hit has force. When it adds up to a monster's poise the monster staggers and loses its attack. |
+| Execution | The last blow of a combo, and the Warden's hammer, deal 2.2 times the damage to a staggered monster. |
+| Perfect dodge | Avoid a blow in the first moments of a roll. For three seconds the next hit is a critical, 25% stronger. |
 
 ## Builds
 

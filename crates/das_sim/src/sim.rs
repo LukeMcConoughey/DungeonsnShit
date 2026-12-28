@@ -12,7 +12,7 @@ use crate::{
 use bevy_ecs::{prelude::*, schedule::SingleThreadedExecutor};
 use das_rules::{
     ContentDb, Pcg32, TICK_HZ,
-    content::HazardKind,
+    content::{Brain, HazardKind},
     items::{Item, Rarity, Slot, reroll_affixes},
     stats::{Stat, Stats},
 };
@@ -102,6 +102,7 @@ impl Simulation {
         world.init_resource::<CastQueue>();
         world.init_resource::<HitQueue>();
         world.init_resource::<Gains>();
+        world.init_resource::<Echoes>();
         world.init_resource::<Noise>();
         world.init_resource::<EventLog>();
         world.init_resource::<SpatialGrid>();
@@ -333,6 +334,7 @@ impl Simulation {
         let floor = generate(&db.biomes[0], seed, depth);
         let start = floor.start;
         self.world.insert_resource(Dungeon { floor, broken: Vec::new() });
+        self.world.insert_resource(Echoes::default());
         self.world.resource_mut::<Run>().depth = depth;
         self.world.resource_mut::<Run>().names.clear();
         self.world.resource_mut::<Trails>().0.clear();
@@ -542,6 +544,12 @@ pub fn spawn_monster(
         stats[Stat::MoveSpeed] = 12;
     }
     let id = ids.issue();
+    // The boss is quite special enough already.
+    let title = if elite && def.brain != Brain::Boss { (id.0 as usize * 7) % db.elites.len() + 1 } else { 0 };
+    let power = title.checked_sub(1).map(|i| &db.elites[i]);
+    for (s, v) in power.iter().flat_map(|p| &p.stats) {
+        stats[*s] += v;
+    }
     let mut e = commands.spawn_empty();
     let entity = e.id();
     e.insert((
@@ -557,7 +565,7 @@ pub fn spawn_monster(
             team: Team::Monsters,
             stats,
             might: floor_might(db, run.depth) * difficulty.monster_damage * if elite { 1.25 } else { 1.0 },
-            effects: Vec::new(),
+            effects: power.map_or_else(Vec::new, |p| p.effects.clone()),
         })),
         Monster {
             kind,
@@ -571,6 +579,10 @@ pub fn spawn_monster(
                 .collect(),
             pack,
             elite,
+            title: title as u8,
+            pulse: 1.5,
+            poise: 0.0,
+            steady: 0.0,
             hollow,
             target: None,
             aim: pos,

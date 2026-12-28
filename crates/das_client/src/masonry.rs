@@ -79,6 +79,62 @@ pub fn height(map: &TileMap, t: IVec2, d: IVec2) -> f32 {
     }
 }
 
+/// How far solid rock is drawn before it is lost in the dark.
+const CRUST: i32 = 5;
+
+/// The surface of the rock around a point outside the rooms, and how much light
+/// reaches it. It stands as high as the walls it backs, and never so high that
+/// it hides a floor behind it.
+pub fn crust(map: &TileMap, p: Vec2) -> (f32, f32) {
+    let home = p.floor().as_ivec2();
+    let (mut sum, mut total, mut near) = (0.0, 0.0, f32::MAX);
+    let mut limit = f32::MAX;
+    for dy in -CRUST..=CRUST {
+        for dx in -CRUST..=CRUST {
+            let t = home + IVec2::new(dx, dy);
+            if solid(map, t) {
+                continue;
+            }
+            // From the point to the nearest part of that open tile.
+            let to = p.clamp(t.as_vec2(), t.as_vec2() + 1.0) - p;
+            let gap = to.length();
+            near = near.min(gap);
+            let toward = to.normalize_or_zero().y;
+            let high = if toward > 0.6 {
+                TALL
+            } else if toward > -0.6 {
+                MIDDLE
+            } else {
+                KERB
+            };
+            let weight = 1.0 / (0.05 + gap.powi(4));
+            sum += high * weight;
+            total += weight;
+            if to.y <= 0.0 && to.x.abs() < 1.5 {
+                limit = limit.min(KERB - 0.08 + to.y.abs() * 1.05);
+            }
+        }
+    }
+    if total == 0.0 {
+        return (KERB, 0.0);
+    }
+    let cell = (p * 2.0).round().as_ivec2();
+    let rough = (vary(cell, 21) - 0.6) * 0.3 * (near * 1.5).min(1.0);
+    let light = (1.0 - near / (CRUST as f32 - 0.5)).clamp(0.0, 1.0);
+    ((sum / total).min(limit) - 0.1 + rough - near * 0.12, light * light)
+}
+
+/// Where a corner of the rock's half-tile grid really lies. Edges that meet a
+/// floor stay put; the rest wander, or the grid would show.
+pub fn stray(map: &TileMap, c: IVec2) -> Vec2 {
+    let p = c.as_vec2() * 0.5;
+    let near = |d: IVec2| !solid(map, (p + d.as_vec2() * 0.3).floor().as_ivec2());
+    if [IVec2::ONE, IVec2::NEG_ONE, IVec2::new(1, -1), IVec2::new(-1, 1)].into_iter().any(near) {
+        return p;
+    }
+    p + Vec2::new(vary(c, 31) - 0.5, vary(c, 37) - 0.5) * 0.42
+}
+
 /// Plans tiles `min..max`. `faces` answers where torches hang.
 pub fn plan(
     map: &TileMap,
@@ -101,7 +157,7 @@ pub fn plan(
                     posts(&mut plan, map, t);
                 }
                 tile => {
-                    ground(&mut plan, map, t, tile, theme(t));
+                    ground(&mut plan, map, t, tile, theme(t), theme(block(t)));
                     if tile == Tile::Pillar {
                         pillar(&mut plan, t, theme(t));
                     } else if tile == Tile::Floor {
@@ -236,7 +292,12 @@ const DIRT: [&str; 5] = [
     "floor_dirt_small_weeds",
 ];
 
-fn ground(plan: &mut Plan, map: &TileMap, t: IVec2, tile: Tile, theme: Theme) {
+/// The corner of the even two-metre block a tile is in.
+fn block(t: IVec2) -> IVec2 {
+    t.map(|v| v.div_euclid(2) * 2)
+}
+
+fn ground(plan: &mut Plan, map: &TileMap, t: IVec2, tile: Tile, theme: Theme, shared: Theme) {
     let quarter = |salt| Quat::from_rotation_y((vary(t, salt) * 4.0).floor() * std::f32::consts::FRAC_PI_2);
     let mid = t.as_vec2() + 0.5;
     if tile == Tile::Water {
@@ -264,8 +325,9 @@ fn ground(plan: &mut Plan, map: &TileMap, t: IVec2, tile: Tile, theme: Theme) {
         return;
     }
     // Two-metre slabs where a whole even block is floor.
-    let base = t.map(|v| v.div_euclid(2) * 2);
-    let slab = match theme {
+    let base = block(t);
+    // All four tiles have to agree, or one leaves a hole for a slab that never comes.
+    let slab = match shared {
         Theme::Hall | Theme::Hoard | Theme::Shrine => 0.62,
         Theme::Crypt => 0.4,
         _ => 0.22,
@@ -282,7 +344,7 @@ fn ground(plan: &mut Plan, map: &TileMap, t: IVec2, tile: Tile, theme: Theme) {
         }
         let name = if roll < 0.05 {
             "floor_tile_big_grate"
-        } else if theme == Theme::Ruin {
+        } else if shared == Theme::Ruin {
             "floor_dirt_large"
         } else {
             "floor_tile_large"

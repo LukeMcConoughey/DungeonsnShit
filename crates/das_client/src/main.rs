@@ -10,8 +10,10 @@ mod actors;
 mod animate;
 mod art;
 mod camera;
+mod eruptions;
 mod fx;
 mod hud;
+mod icons;
 mod input;
 mod level;
 mod library;
@@ -22,6 +24,7 @@ mod menus;
 mod options;
 mod outfits;
 mod palette;
+mod plates;
 mod relics;
 mod session;
 mod settings;
@@ -94,10 +97,13 @@ fn main() -> AppExit {
         actors::plugin,
         title::plugin,
         fx::plugin,
+        eruptions::plugin,
     ))
     .add_plugins((
         hud::plugin,
+        icons::plugin,
         widgets::plugin,
+        plates::plugin,
         menus::plugin,
         settings::plugin,
         sound::plugin,

@@ -169,6 +169,7 @@ impl Bot {
                 Shape::Dash { distance, .. } => gap < distance && (melee || gap < 2.5),
                 Shape::Arc { range, .. } => gap < range,
                 Shape::Projectile { range, .. } => gap < range * 0.8,
+                Shape::Fissure { .. } => gap < threat_radius(a.shape) * 0.8,
             };
             if worth {
                 *buttons |= 1 << slot;
@@ -207,7 +208,10 @@ impl Bot {
                     let Some(a) = def.attacks.get(attack as usize) else { continue };
                     let shape = db.ability(a.ability.id).shape;
                     let facing_me = e.direction().dot(-away) < -0.3 || matches!(shape, Shape::Nova { .. });
-                    let ranged = matches!(shape, Shape::Projectile { .. } | Shape::Zone { .. });
+                    let ranged = matches!(
+                        shape,
+                        Shape::Projectile { .. } | Shape::Zone { .. } | Shape::Fissure { .. }
+                    );
                     (!ranged
                         && facing_me
                         && gap < threat_radius(shape) + 0.6
@@ -215,14 +219,9 @@ impl Bot {
                         .then_some(away + away.perp() * 0.5)
                 }
                 (EntityKind::Projectile(a), _) if gap < 3.2 => {
-                    let hostile = db.monsters.iter().any(|m| m.attacks.iter().any(|x| x.ability.id == a));
-                    (hostile && e.direction().dot(away) > 0.85).then_some(e.direction().perp())
+                    (db.hostile(a) && e.direction().dot(away) > 0.85).then_some(e.direction().perp())
                 }
-                (EntityKind::Zone(a), _) => {
-                    let mine = db.archetypes.iter().any(|c| c.abilities.iter().any(|x| x.id == a))
-                        || db.ability(a).id == "burning_trail";
-                    (!mine && gap < e.radius() + 0.4).then_some(away)
-                }
+                (EntityKind::Zone(a), _) => (db.hostile(a) && gap < e.radius() + 0.4).then_some(away),
                 _ => None,
             };
             let Some(dir) = danger else { continue };

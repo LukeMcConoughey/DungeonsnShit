@@ -18,6 +18,7 @@ pub const USAGE: &str = "dungeons [options]
   --autoplay          let the built-in bot play
   --size WxH          window size
   --shots DIR T,T..   save a screenshot at each time in seconds, then quit
+  --slow N            run N times slower than life, to study effects
   --menu NAME         with --shots: open a menu (inventory, boons, settings)";
 
 #[derive(Resource, Debug, Clone, Default)]
@@ -31,6 +32,8 @@ pub struct Options {
     pub size: Option<(u32, u32)>,
     pub shots: Option<(PathBuf, Vec<f32>)>,
     pub menu: Option<String>,
+    /// Runs the game this many times slower than life, to study effects.
+    pub slow: Option<f32>,
 }
 
 pub fn parse() -> Result<Option<Options>, String> {
@@ -68,6 +71,10 @@ pub fn parse() -> Result<Option<Options>, String> {
                 let (w, h) = v.split_once('x').ok_or_else(|| bad(&v))?;
                 o.size = Some((w.parse().map_err(|_| bad(&v))?, h.parse().map_err(|_| bad(&v))?));
             }
+            "--slow" => {
+                let v = value()?;
+                o.slow = Some(v.parse().ok().filter(|n| *n >= 1.0).ok_or_else(|| bad(&v))?);
+            }
             "--shots" => {
                 let dir = value()?;
                 let v = value()?;
@@ -99,7 +106,13 @@ pub fn load_content(o: &Options) -> Result<Content, ContentError> {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, take_shots);
+    app.add_systems(Startup, slow_down).add_systems(Update, take_shots);
+}
+
+fn slow_down(options: Res<Options>, mut time: ResMut<Time<Virtual>>) {
+    if let Some(n) = options.slow {
+        time.set_relative_speed(1.0 / n);
+    }
 }
 
 fn take_shots(

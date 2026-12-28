@@ -18,4 +18,25 @@
     (id: "reaper", name: "Reaper's Due", text: "Kills restore 6 health.", weight: 8, max_ranks: 2, effects: [Proc(on: Kill, chance: 1.0, action: Heal(6))]),
     (id: "fleet", name: "Fleet", text: "+10% movement speed.", weight: 6, max_ranks: 2, effects: [Stat(MoveSpeed, 10)]),
     (id: "lingering", name: "Lingering Malice", text: "+30% status duration, +20% damage to the poisoned and burning.", weight: 6, effects: [Stat(Affliction, 30), Versus(Poisoned, 20), Versus(Burning, 20)]),
+
+    // ----- For the brave -----
+    (id: "counterstroke", name: "Counterstroke", text: "A perfect dodge strikes everything around you and stuns it.", weight: 8, effects: [Proc(on: Perfect, chance: 1.0, action: CastOnSelf("counterstroke"))]),
+    (id: "headsman", name: "Headsman's Supper", text: "Executions restore 14 health.", weight: 7, effects: [Proc(on: Execute, chance: 1.0, action: Heal(14))]),
+    (id: "deathknell", name: "Deathknell", text: "Executions send frost racing outwards.", weight: 7, effects: [Proc(on: Execute, chance: 1.0, action: CastOnTarget("deathknell"))]),
+    (id: "echoes", name: "Twice-Told", text: "Abilities have a 20% chance to strike again.", weight: 6, max_ranks: 2, effects: [Echo(0.2)]),
+    (id: "poisebreaker", name: "Heavy Hand", text: "Stagger enemies 40% faster. +25% damage to the staggered.", weight: 7, max_ranks: 2, effects: [Force(40), Versus(Staggered, 25)]),
+
+    // ----- One hero each. These change what an ability is. -----
+    (id: "cyclone", class: "warden", name: "Oath of the Cyclone", text: "Cleave ends in a spin that strikes everyone around you.", weight: 16, effects: [Swap("cleave", "cyclone")]),
+    (id: "earthsplitter", class: "warden", name: "Oath of the Fault", text: "Skullsplitter splits the ground in a long line.", weight: 16, effects: [Swap("skullsplitter", "earthsplitter")]),
+    (id: "burning_vanguard", class: "warden", name: "Oath of the Pyre", text: "Shield Rush goes further, wider, and on fire.", weight: 16, effects: [Swap("shield_rush", "burning_vanguard")]),
+    (id: "avalanche", class: "warden", name: "Oath of the Glacier", text: "Winter's Oath races outwards along eight lines.", weight: 16, effects: [Swap("winters_oath", "avalanche")]),
+    (id: "dragons_breath", class: "ashcaller", name: "Dragon's Lung", text: "Ember becomes a gout of flame. Short, wide, and through everyone.", weight: 16, effects: [Swap("ember", "dragons_breath")]),
+    (id: "meteor", class: "ashcaller", name: "Falling Star", text: "Fireball becomes a meteor. Slower. Much larger. Executes the staggered.", weight: 16, effects: [Swap("fireball", "meteor")]),
+    (id: "hellmouth", class: "ashcaller", name: "Hellmouth", text: "Oil Flask opens burning ground instead.", weight: 16, effects: [Swap("oil_flask", "hellmouth")]),
+    (id: "tempest", class: "ashcaller", name: "Walking Storm", text: "Stormcall marches away from you along five lines.", weight: 16, effects: [Swap("stormcall", "tempest")]),
+    (id: "winter_quiver", class: "gravestalker", name: "Winter Quiver", text: "Quickshot fires ice. Freeze them, then break them.", weight: 16, effects: [Swap("quickshot", "winter_quiver")]),
+    (id: "arrow_storm", class: "gravestalker", name: "Black Rain", text: "Fan of Thorns becomes a rain of arrows wherever you point.", weight: 16, effects: [Swap("fan_of_thorns", "arrow_storm")]),
+    (id: "nightfall", class: "gravestalker", name: "Nightfall", text: "Shadow Step goes further and poisons all it passes.", weight: 16, effects: [Swap("shadow_step", "nightfall")]),
+    (id: "plague_garden", class: "gravestalker", name: "Plague Garden", text: "Blight Trap flowers in a ring around you.", weight: 16, effects: [Swap("blight_trap", "plague_garden")]),
 ]

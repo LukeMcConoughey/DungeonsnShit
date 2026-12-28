@@ -45,6 +45,8 @@ pub struct Manner {
     pub death: &'static str,
     /// By ability slot, or by place in a monster's attack list.
     pub attacks: Vec<Attack>,
+    /// How a hero ends a combo.
+    pub finish: Option<Attack>,
     /// While a channelled or charging pose lasts.
     pub channel: &'static str,
     pub charge: &'static str,
@@ -91,6 +93,7 @@ const HERO_MANNER: Manner = Manner {
     asleep: "Lie_Idle",
     death: "Death_A",
     attacks: Vec::new(),
+    finish: None,
     channel: "Spellcasting",
     charge: "Block_Attack",
     stoop: 0.0,
@@ -104,6 +107,7 @@ const BONE_MANNER: Manner = Manner {
     death: "Death_C_Skeletons",
     stride: 4.6,
     attacks: Vec::new(),
+    finish: None,
     channel: "Spellcasting",
     charge: "Block_Attack",
     stoop: 0.0,
@@ -146,7 +150,12 @@ pub fn hero(class: u8) -> Outfit {
             layers: vec![layer(
                 "Knight",
                 &[],
-                Grade { saturation: 1.05, brightness: 0.95, tint: [0.92, 0.95, 1.05], swap: None },
+                Grade {
+                    saturation: 0.85,
+                    brightness: 0.84,
+                    tint: [0.95, 0.96, 1.03],
+                    swap: Some((3.0, 22.0, 354.0, 0.95, 0.55)),
+                },
                 0.36,
             )],
             held: vec![right("axe_1handed", 1.3, 0.95), left("shield_badge_color", 1.12)],
@@ -165,6 +174,7 @@ pub fn hero(class: u8) -> Outfit {
                     attack("Block_Attack", 0.4),
                     attack("2H_Melee_Attack_Spinning", 0.3),
                 ],
+                finish: Some(attack("1H_Melee_Attack_Chop", 0.6)),
                 ..HERO_MANNER
             },
             ..base
@@ -175,10 +185,10 @@ pub fn hero(class: u8) -> Outfit {
                 &[],
                 // The blue robe becomes embers and soot.
                 Grade {
-                    saturation: 1.0,
-                    brightness: 0.95,
-                    tint: [1.05, 0.95, 0.9],
-                    swap: Some((245.0, 55.0, 6.0, 1.7, 0.6)),
+                    saturation: 0.82,
+                    brightness: 0.8,
+                    tint: [1.0, 0.95, 0.92],
+                    swap: Some((245.0, 55.0, 4.0, 1.7, 0.5)),
                 },
                 0.8,
             )],
@@ -196,6 +206,7 @@ pub fn hero(class: u8) -> Outfit {
                     attack("Throw", 0.75),
                     attack("Spellcast_Raise", 0.3),
                 ],
+                finish: Some(attack("2H_Melee_Attack_Stab", 0.7)),
                 ..HERO_MANNER
             },
             rim: LinearRgba::new(1.0, 0.55, 0.25, 0.5),
@@ -206,10 +217,10 @@ pub fn hero(class: u8) -> Outfit {
                 "Rogue_Hooded",
                 &[],
                 Grade {
-                    saturation: 0.9,
-                    brightness: 0.8,
+                    saturation: 0.68,
+                    brightness: 0.68,
                     tint: [0.95, 1.0, 0.95],
-                    swap: Some((140.0, 45.0, 152.0, 0.95, 0.8)),
+                    swap: Some((140.0, 45.0, 128.0, 0.72, 0.72)),
                 },
                 0.75,
             )],
@@ -223,6 +234,7 @@ pub fn hero(class: u8) -> Outfit {
                     attack("Dodge_Forward", 0.1),
                     attack("Throw", 0.75),
                 ],
+                finish: Some(attack("2H_Ranged_Shoot", 0.1)),
                 charge: "Dodge_Forward",
                 ..HERO_MANNER
             },
@@ -377,6 +389,8 @@ pub fn monster(figure: Figure) -> Outfit {
                     attack("2H_Melee_Attack_Stab", 0.7),
                     attack("Spellcast_Raise", 0.3),
                     attack("Spellcast_Shoot", 0.3),
+                    attack("2H_Melee_Attack_Chop", 0.82),
+                    attack("Spellcast_Raise", 0.3),
                 ],
                 charge: "2H_Melee_Attack_Spinning",
                 ..BONE_MANNER
@@ -408,7 +422,7 @@ const BLACK_IRON: Grade = Grade {
 pub fn crown() -> Sculpt {
     let gold = Color::srgb(1.0, 0.72, 0.24);
     let mut s = Sculpt::default().add(
-        Cylinder::new(0.43, 0.16).mesh().resolution(14).without_caps(),
+        Cylinder::new(0.53, 0.2).mesh().resolution(14).without_caps(),
         Transform::from_xyz(0.0, 0.0, 0.0),
         gold,
     );
@@ -417,14 +431,14 @@ pub fn crown() -> Sculpt {
         let tall = if i == 0 { 0.44 } else { 0.32 };
         s = s
             .add(
-                Cone { radius: 0.12, height: tall }.mesh().resolution(4),
-                Transform::from_translation(turn * Vec3::new(0.0, 0.06 + tall * 0.5, 0.42))
+                Cone { radius: 0.17, height: tall }.mesh().resolution(4),
+                Transform::from_translation(turn * Vec3::new(0.0, 0.05 + tall * 0.5, 0.5))
                     .with_rotation(turn),
                 gold,
             )
             .add(
                 Sphere::new(0.05).mesh().ico(1).unwrap_or_else(|_| Sphere::new(0.05).into()),
-                Transform::from_translation(turn * Vec3::new(0.0, 0.0, 0.45)),
+                Transform::from_translation(turn * Vec3::new(0.0, 0.0, 0.54)),
                 Color::srgb(0.75, 0.05, 0.08),
             );
     }
@@ -460,7 +474,7 @@ mod tests {
             for clip in [m.idle, m.walk, m.run, m.asleep, m.death, m.channel, m.charge] {
                 assert!(pack.clip(clip).is_some(), "no clip {clip}");
             }
-            for a in &m.attacks {
+            for a in m.attacks.iter().chain(&m.finish) {
                 for (clip, lands) in [Some((a.clip, a.lands)), a.alternate].into_iter().flatten() {
                     let i = pack.clip(clip).unwrap_or_else(|| panic!("no clip {clip}"));
                     assert!(lands < pack.clips[i].seconds, "{clip} is over before it lands");

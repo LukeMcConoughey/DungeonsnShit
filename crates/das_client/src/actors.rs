@@ -141,13 +141,7 @@ impl Stage {
     /// Whether an ability is one that hurts heroes.
     fn is_hostile(&mut self, db: &ContentDb, ability: u16) -> bool {
         self.hostile
-            .get_or_insert_with(|| {
-                let attacks = db.monsters.iter().flat_map(|m| {
-                    m.attacks.iter().map(|a| a.ability.id).chain(m.on_death.as_ref().map(|a| a.id))
-                });
-                let hazards = db.biomes.iter().flat_map(|b| b.hazards.iter().map(|h| h.ability.id));
-                attacks.chain(hazards).collect()
-            })
+            .get_or_insert_with(|| (0..db.abilities.len() as u16).filter(|a| db.hostile(*a)).collect())
             .contains(&ability)
     }
 }
@@ -176,7 +170,14 @@ impl Workshop<'_> {
             let (mut body, mut glow) = (ArtShape::default(), ArtShape::default());
             for p in &figure.parts {
                 if !layer.without.iter().any(|w| p.name.contains(w)) {
-                    if p.glows { &mut glow } else { &mut body }.append(&p.shape);
+                    let mut shape = p.shape.clone();
+                    if p.name.contains("Hat") {
+                        // Seen from above, the brim as modelled hides the whole wizard.
+                        for v in &mut shape.positions {
+                            *v = [v[0] * 0.66, v[1] * 1.12 - 0.12, v[2] * 0.66];
+                        }
+                    }
+                    if p.glows { &mut glow } else { &mut body }.append(&shape);
                 }
             }
             if !body.is_empty() {
@@ -245,6 +246,17 @@ fn notice(
                 // The one who swings feels it too.
                 if heavy && let Some(mut a) = stage.live.get(source).and_then(|e| actors.get_mut(*e).ok()) {
                     a.motion.hold = a.motion.hold.max(0.07);
+                }
+            }
+            GameEvent::Sim(SimEvent::Staggered { target, .. }) => {
+                if let Some(mut a) = stage.live.get(target).and_then(|e| actors.get_mut(*e).ok()) {
+                    a.flash = 1.0;
+                    a.motion.struck(true);
+                }
+            }
+            GameEvent::Sim(SimEvent::Executed { source, .. }) => {
+                if let Some(mut a) = stage.live.get(source).and_then(|e| actors.get_mut(*e).ok()) {
+                    a.motion.hold = a.motion.hold.max(0.13);
                 }
             }
             GameEvent::Sim(SimEvent::Died { id, dir, by, .. }) => {
@@ -400,7 +412,7 @@ fn trails(
         for i in 1..a.trail.len() {
             let ((a0, a1), (b0, b1)) = (a.trail[i - 1], a.trail[i]);
             let u = |i: usize| 1.0 - i as f32 / n;
-            fx.light.ribbon([a0, a1, b1, b0], [u(i - 1), u(i)], a.hot.with_alpha(0.8));
+            fx.light.ribbon([a0, a1, b1, b0], [u(i - 1), u(i)], a.hot.with_alpha(0.45));
         }
     }
 }
@@ -451,19 +463,22 @@ fn stage(
     let me = session.me();
     let dt = time.delta_secs().min(0.05);
     let mut cues = Vec::new();
-    session.client.interpolated(|e, pos, dir| cues.push(Cue { snap: *e, pos, dir, local: false }));
+    session
+        .client
+        .interpolated(|e, pos, dir| cues.push(Cue { snap: *e, pos, dir, local: false, keen: false }));
     if let Some(me) = me
         && session.client.predictor.ready()
     {
         // The local hero is drawn from prediction, not from the past.
         let p = &session.client.predictor;
-        let (pose, progress) = motor_pose(&p.motor, &p.params, me.downed.is_none() && me.health > 0, db);
+        let (pose, progress) = motor_pose(&p.motor, me.downed.is_none() && me.health > 0, db);
         for c in cues.iter_mut().filter(|c| c.snap.id == me.id) {
             c.pos = p.display_pos();
             c.dir = p.motor.facing;
             c.snap.pose = pose;
             c.snap.progress = progress;
             c.local = true;
+            c.keen = me.riposte > 0.0;
         }
     }
 
@@ -726,10 +741,16 @@ fn ability_of(cue: &Cue, session: &Session, db: &ContentDb) -> Option<u16> {
     };
     match cue.snap.kind {
         EntityKind::Monster(k) => db.monsters[k as usize].attacks.get(slot).map(|a| a.ability.id),
-        EntityKind::Hero { archetype, .. } if !cue.local => {
-            db.archetypes[archetype as usize].abilities.get(slot).map(|a| a.id)
+        EntityKind::Hero { archetype, .. } => {
+            let first = if cue.local {
+                session.client.predictor.params.abilities[slot % 4]
+            } else {
+                // What boons an ally has is not sent. The plain ability looks close enough.
+                db.archetypes[archetype as usize].abilities[slot % 4].id
+            };
+            Some(db.combo(first, (slot / 4) as u8))
         }
-        _ => session.client.predictor.params.abilities.get(slot).copied(),
+        _ => None,
     }
 }
 
@@ -770,6 +791,11 @@ pub fn place_thing(fx: &mut Fx, thing: &Thing, at: &mut Transform, cue: &Cue, db
             let kind = def.damage.map_or(DamageKind::Physical, |d| d.kind);
             let c = palette::damage(kind);
             let p = at.translation;
+            if kind != DamageKind::Physical {
+                let r = cue.snap.radius();
+                let c = (c * 2.2).with_alpha(0.95);
+                fx.comet(p, ground(cue.dir, 0.0), r * 1.35, c, thing.seed * 10.0);
+            }
             let tail = p - ground(cue.dir, 0.0) * 0.9;
             // A streak reads as speed even at low frame rates.
             let side = ground(cue.dir.perp(), 0.0) * cue.snap.radius() * 0.45;

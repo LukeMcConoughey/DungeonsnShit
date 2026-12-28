@@ -132,6 +132,8 @@ mod tests {
             progress: 0,
             status: 0,
             elite: false,
+            title: 0,
+            strain: 0,
             size: 6,
         }
     }

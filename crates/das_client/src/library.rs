@@ -70,6 +70,8 @@ pub struct Library {
     pub rest: Pose,
     /// Material for architecture and furniture that never moves, per texture.
     pub stone: Vec<Handle<StoneMaterial>>,
+    /// Raw rock behind the walls.
+    pub earth: Handle<StoneMaterial>,
     /// For furniture that moves, breaks or burns, per texture.
     pub thing: Vec<Handle<FigureMaterial>>,
     props: HashMap<&'static str, (Handle<Mesh>, u8)>,
@@ -97,7 +99,7 @@ fn unpack(
     let mut stone = Vec::new();
     let mut thing = Vec::new();
     for i in 0..pack.textures.len() {
-        let image = images.add(paint(&pack, i, Grade { saturation: 1.0, brightness: 1.0, ..Grade::PLAIN }));
+        let image = images.add(paint(&pack, i, Grade { saturation: 0.86, brightness: 0.92, ..Grade::PLAIN }));
         stone.push(stones.add(StoneMaterial {
             base: StandardMaterial { base_color_texture: Some(image.clone()), ..default() },
             extension: Stone {
@@ -111,10 +113,22 @@ fn unpack(
         }));
         thing.push(figures.add(figure_material(image, LinearRgba::new(0.4, 0.5, 0.8, 0.15), 0.7)));
     }
+    let earth = stones.add(StoneMaterial {
+        base: StandardMaterial { base_color: Color::srgb(0.24, 0.215, 0.21), ..default() },
+        extension: Stone {
+            look: StoneLook {
+                tint: LinearRgba::WHITE,
+                moss: LinearRgba::new(0.03, 0.05, 0.02, 0.6),
+                look: Vec4::new(1.0, -1.0, 6.0, 0.8),
+            },
+            detail,
+        },
+    });
     let hand = |n: &str| pack.joint(n).unwrap_or_default();
     commands.insert_resource(Library {
         rest: Pose::rest(&pack),
         stone,
+        earth,
         thing,
         props: HashMap::new(),
         clips: HashMap::new(),
@@ -136,7 +150,7 @@ pub fn figure_material(image: Handle<Image>, rim: LinearRgba, roughness: f32) ->
             cull_mode: None,
             ..default()
         },
-        extension: Figure { look: FigureLook { rim, ash: LinearRgba::new(6.0, 1.7, 0.3, 1.0) } },
+        extension: Figure { look: FigureLook { rim, ash: LinearRgba::new(3.2, 0.8, 0.12, 1.0) } },
     }
 }
 
@@ -156,7 +170,7 @@ pub fn paint(pack: &Pack, index: usize, grade: Grade) -> Image {
         Image::default()
     });
     let Some(data) = image.data.as_mut() else { return image };
-    for px in data.chunks_exact_mut(4) {
+    for px in data.as_chunks_mut::<4>().0 {
         let mut c = Hsva::from(Srgba::rgb_u8(px[0], px[1], px[2]));
         if let Some((from, width, to, saturation, value)) = grade.swap {
             let gap = ((c.hue - from + 180.0).rem_euclid(360.0) - 180.0).abs();

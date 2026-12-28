@@ -41,8 +41,8 @@ pub enum Pose {
     #[default]
     Idle,
     Asleep,
-    /// Winding up. For heroes the value is the ability slot, for monsters the
-    /// index in their attack list.
+    /// Winding up. For heroes the value is the ability slot plus four times the
+    /// step of its combo, for monsters the index in their attack list.
     Winding(u8),
     Recovering(u8),
     Raising,
@@ -67,6 +67,10 @@ pub struct EntitySnap {
     pub progress: u8,
     pub status: u16,
     pub elite: bool,
+    /// The elite's power, or 0. See `Monster::title`.
+    pub title: u8,
+    /// How close it is to staggering, 0 to 255.
+    pub strain: u8,
     /// Radius in sixteenths, for zones and projectiles.
     pub size: u8,
 }
@@ -111,6 +115,7 @@ pub struct HeroView {
     pub flask_progress: u8,
     pub status: u16,
     pub downed: Option<f32>,
+    pub riposte: f32,
     pub death_save_ready: bool,
 }
 
@@ -175,6 +180,7 @@ pub fn capture(world: &mut World, player: PlayerId) -> Snapshot {
                 flask_progress: h.flask_progress,
                 status: ails.mask(),
                 downed: h.downed,
+                riposte: h.riposte,
                 death_save_ready: db.tuning.modules.death_saves && !h.saved_this_floor,
             });
         }
@@ -233,6 +239,8 @@ pub fn capture(world: &mut World, player: PlayerId) -> Snapshot {
             progress,
             status: ails.map_or(0, Afflictions::mask),
             elite: monster.is_some_and(|m| m.elite),
+            title: monster.map_or(0, |m| m.title),
+            strain: monster.map_or(0, |m| ratio(m.poise, crate::combat::poise_limit(&db, m))),
             size: (zone.map_or(body.radius, |z| z.radius) * 16.0).min(255.0) as u8,
         });
     }
@@ -241,12 +249,12 @@ pub fn capture(world: &mut World, player: PlayerId) -> Snapshot {
 }
 
 fn hero_pose(h: &Hero, db: &das_rules::ContentDb) -> (Pose, u8) {
-    motor_pose(&h.motor, &h.params, h.standing(), db)
+    motor_pose(&h.motor, h.standing(), db)
 }
 
 /// Shared with the client, which poses its own hero from predicted state.
 #[must_use]
-pub fn motor_pose(m: &HeroMotor, p: &MotorParams, standing: bool, db: &das_rules::ContentDb) -> (Pose, u8) {
+pub fn motor_pose(m: &HeroMotor, standing: bool, db: &das_rules::ContentDb) -> (Pose, u8) {
     if !standing {
         return (Pose::Downed, 0);
     }
@@ -258,11 +266,12 @@ pub fn motor_pose(m: &HeroMotor, p: &MotorParams, standing: bool, db: &das_rules
     }
     match m.action {
         Some(a) => {
-            let def = db.ability(p.abilities[a.slot as usize]);
+            let def = db.ability(a.ability);
+            let which = a.slot + 4 * a.step;
             if a.fired {
-                (Pose::Recovering(a.slot), ratio(a.elapsed - def.windup, def.recover))
+                (Pose::Recovering(which), ratio(a.elapsed - def.windup, def.recover))
             } else {
-                (Pose::Winding(a.slot), ratio(a.elapsed, def.windup))
+                (Pose::Winding(which), ratio(a.elapsed, def.windup))
             }
         }
         None => (Pose::Idle, 0),

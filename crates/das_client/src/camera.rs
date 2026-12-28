@@ -64,7 +64,7 @@ fn spawn(mut commands: Commands, content: Res<Content>, mut images: ResMut<Asset
     commands.insert_resource(GlobalAmbientLight::NONE);
     // A faint cold key light gives shapes an edge where no torch reaches.
     commands.spawn((
-        DirectionalLight { color: Color::srgb(0.50, 0.66, 1.0), illuminance: 620.0, ..default() },
+        DirectionalLight { color: Color::srgb(0.45, 0.76, 1.0), illuminance: 700.0, ..default() },
         Transform::from_xyz(-3.0, 6.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
@@ -99,7 +99,7 @@ fn spawn(mut commands: Commands, content: Res<Content>, mut images: ResMut<Asset
         EnvironmentMapLight::hemispherical_gradient(
             &mut images,
             sky,
-            Color::srgb(0.16, 0.18, 0.27),
+            Color::srgb(0.11, 0.19, 0.24),
             Color::srgb(0.20, 0.13, 0.09),
         )
         .with_intensity(330.0),

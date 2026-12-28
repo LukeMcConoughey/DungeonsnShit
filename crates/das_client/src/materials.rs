@@ -65,6 +65,47 @@ impl MaterialExtension for Figure {
     }
 }
 
+/// Globes, skill plates and the boss bar. See `gauge.wesl` for what each number means.
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+pub struct GaugeMaterial {
+    #[uniform(0)]
+    pub gauge: Gauge,
+    #[texture(1)]
+    #[sampler(2)]
+    pub icon: Option<Handle<Image>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
+pub struct Gauge {
+    pub color: LinearRgba,
+    pub state: Vec4,
+    pub kind: Vec4,
+}
+
+impl GaugeMaterial {
+    fn new(kind: f32, color: LinearRgba, pips: f32) -> Self {
+        Self { gauge: Gauge { color, state: Vec4::ZERO, kind: Vec4::new(kind, pips, 0.0, 0.0) }, icon: None }
+    }
+
+    pub fn globe(color: LinearRgba) -> Self {
+        Self::new(0.0, color, 0.0)
+    }
+
+    pub fn skill() -> Self {
+        Self::new(1.0, LinearRgba::WHITE, 0.0)
+    }
+
+    pub fn bar(color: LinearRgba) -> Self {
+        Self::new(2.0, color, 0.0)
+    }
+}
+
+impl UiMaterial for GaugeMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://dungeons/shaders/gauge.wesl".into()
+    }
+}
+
 /// Paints everything in [`crate::fx`]. Styles are chosen per vertex.
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct SpellMaterial {
@@ -125,10 +166,12 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "shaders/stone.wesl");
     embedded_asset!(app, "shaders/figure.wesl");
     embedded_asset!(app, "shaders/spell.wesl");
+    embedded_asset!(app, "shaders/gauge.wesl");
     app.add_plugins((
         MaterialPlugin::<StoneMaterial>::default(),
         MaterialPlugin::<FigureMaterial>::default(),
         MaterialPlugin::<SpellMaterial>::default(),
+        UiMaterialPlugin::<GaugeMaterial>::default(),
     ));
 }
 

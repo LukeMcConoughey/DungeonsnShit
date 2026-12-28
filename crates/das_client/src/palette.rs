@@ -73,7 +73,7 @@ pub fn status(s: Status) -> LinearRgba {
         Status::Shocked => damage(DamageKind::Storm),
         Status::Bleeding => LinearRgba::rgb(0.7, 0.02, 0.02),
         Status::Poisoned => damage(DamageKind::Venom),
-        Status::Stunned => LinearRgba::rgb(1.0, 0.85, 0.3),
+        Status::Stunned | Status::Staggered => LinearRgba::rgb(1.0, 0.85, 0.3),
     }
 }
 

@@ -347,3 +347,97 @@ fn the_same_seed_and_inputs_replay_exactly() {
     };
     assert_eq!(play(), play());
 }
+
+/// Wears a tomb knight down until its poise gives.
+fn stagger(s: &mut Stage) -> Entity {
+    let knight = s.monster("tomb_knight", Vec2::new(1.6, 0.0), &[]);
+    s.sim.world.get_mut::<Life>(knight).expect("alive").now = 5000;
+    s.sim.world.get_mut::<Life>(knight).expect("alive").max = 5000;
+    for _ in 0..40 {
+        if s.has(knight, Status::Staggered) {
+            break;
+        }
+        let at = s.hero_pos() + Vec2::X;
+        s.cast("backhand", at);
+        s.wait(0.05);
+    }
+    assert!(s.has(knight, Status::Staggered), "enough blows break anyone's poise");
+    knight
+}
+
+#[test]
+fn a_finisher_executes_the_staggered_and_only_once() {
+    let mut s = stage(0);
+    let knight = stagger(&mut s);
+    let executions = |s: &Stage| s.seen.iter().filter(|e| matches!(e, SimEvent::Executed { .. })).count();
+    assert_eq!(executions(&s), 0, "ordinary blows do not execute");
+    let at = s.hero_pos() + Vec2::X;
+    s.cast("hewing_blow", at);
+    s.wait(0.05);
+    assert_eq!(executions(&s), 1);
+    assert!(!s.has(knight, Status::Staggered));
+    s.cast("hewing_blow", at);
+    s.wait(0.05);
+    assert_eq!(executions(&s), 1);
+    assert!(!s.has(knight, Status::Staggered), "it cannot be staggered again straight away");
+}
+
+#[test]
+fn a_perfect_dodge_makes_the_next_blow_a_certain_critical() {
+    let mut perfect = false;
+    // The blow has to land in the first moments of the dodge.
+    for lead in 4..20 {
+        let mut s = stage(0);
+        s.hero(|h, l| {
+            h.grace = 0.0;
+            l.max = 100_000;
+            l.now = l.max;
+        });
+        let knight = s.monster("tomb_knight", Vec2::new(1.8, 0.0), &[]);
+        for _ in 0..(4 * TICK_HZ) {
+            let near = s.sim.world.get::<Monster>(knight).is_some_and(|m| match m.mood {
+                Mood::Winding { left, .. } => left < lead as f32 / 60.0,
+                _ => false,
+            });
+            s.run(1.0 / 60.0, if near { Vec2::X } else { Vec2::ZERO }, if near { Buttons::DODGE } else { 0 });
+            if s.seen.iter().any(|e| matches!(e, SimEvent::Perfect { .. })) {
+                perfect = true;
+                break;
+            }
+        }
+        if !perfect {
+            continue;
+        }
+        assert!(s.hero(|h, _| h.riposte) > 0.0);
+        s.seen.clear();
+        let at = s.sim.world.get::<Body>(knight).expect("alive").pos;
+        s.cast("cleave", at);
+        s.wait(0.05);
+        assert!(
+            s.seen
+                .iter()
+                .any(|e| matches!(e, SimEvent::Hit { grade: crate::events::HitGrade::Critical, .. }))
+        );
+        assert!(s.hero(|h, _| h.riposte) <= 0.0, "spent");
+        break;
+    }
+    assert!(perfect, "no dodge slipped the blow");
+}
+
+#[test]
+fn a_boon_can_replace_an_ability() {
+    let mut s = stage(0);
+    let boon = DB.boons.iter().position(|b| b.id == "earthsplitter").expect("known boon") as u16;
+    s.hero(|h, _| h.boons.push((boon, 1)));
+    let mut q = s.sim.world.query::<&mut Hero>();
+    q.iter_mut(&mut s.sim.world).for_each(|mut h| h.stale = true);
+    s.wait(0.05);
+    let split = DB.ability_id("earthsplitter").expect("known ability");
+    assert_eq!(s.hero(|h, _| h.params.abilities[1]), split);
+    // The crack reaches further than any swing.
+    let far = s.monster("tomb_knight", Vec2::new(6.5, 0.0), &[]);
+    let at = s.hero_pos() + Vec2::X * 6.0;
+    s.cast("earthsplitter", at);
+    s.wait(0.7);
+    assert!(s.life(far).is_some_and(|l| l.now < l.max));
+}

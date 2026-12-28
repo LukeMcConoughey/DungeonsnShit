@@ -13,12 +13,19 @@ use crate::{
     spatial::SpatialGrid,
 };
 use bevy_ecs::prelude::*;
-use das_rules::{TICK_DT, content::Brain, effects::Shape, stats::Stat};
+use das_rules::{
+    TICK_DT,
+    content::Brain,
+    effects::{Shape, Trigger},
+    stats::Stat,
+};
 use das_worldgen::map::tile_of;
 use glam::Vec2;
 
 /// Aim follows the target for this share of the windup, then locks.
 const AIM_SHARE: f32 = 0.55;
+/// Seconds between the pulses of an elite's power.
+const PULSE: f32 = 3.5;
 const RAISE_TIME: f32 = 1.1;
 /// Hits from range before a melee monster starts to sprint.
 const PATIENCE: u8 = 4;
@@ -111,6 +118,7 @@ pub fn think_and_move(
     mut ids: ResMut<Ids>,
     mut casts: ResMut<CastQueue>,
     mut log: ResMut<EventLog>,
+    mut gains: ResMut<Gains>,
     heroes: Query<(Entity, &Body, &Hero), Without<Monster>>,
     corpses: Query<(Entity, &Body, &Corpse), Without<Monster>>,
     zones: Query<(&Body, &Zone), Without<Monster>>,
@@ -139,6 +147,8 @@ pub fn think_and_move(
             *c = (*c - TICK_DT).max(0.0);
         }
         m.sprint = (m.sprint - TICK_DT).max(0.0);
+        m.steady = (m.steady - TICK_DT).max(0.0);
+        m.poise = (m.poise - combat::poise_limit(&db, &m) * combat::COMPOSURE * TICK_DT).max(0.0);
         body.push *= (1.0 - 8.0 * TICK_DT).max(0.0);
         let shove = body.push * TICK_DT;
         if shove.length_squared() > 1e-7 {
@@ -181,6 +191,12 @@ pub fn think_and_move(
                 &body,
                 target,
             );
+        }
+
+        m.pulse -= TICK_DT;
+        if m.pulse <= 0.0 && sees {
+            m.pulse = PULSE;
+            fights.0.trigger(Trigger::Pulse, body.pos, target.pos, 0, &mut rng.0, &mut casts, &mut gains);
         }
 
         match m.mood {
@@ -255,7 +271,10 @@ pub fn think_and_move(
         if sees && !matches!(m.mood, Mood::Fleeing { .. }) {
             let ready = |i: usize| {
                 let a = &def.attacks[i];
-                m.cooldowns[i] <= 0.0 && gap <= a.reach + body.radius && gap >= a.min_reach
+                m.cooldowns[i] <= 0.0
+                    && a.stage <= m.stage
+                    && gap <= a.reach + body.radius
+                    && gap >= a.min_reach
             };
             let choice = if boss {
                 let open: Vec<usize> = (0..def.attacks.len()).filter(|i| ready(*i)).collect();
@@ -397,6 +416,13 @@ fn boss_stages(
     }
     m.stage += 1;
     log.0.push(SimEvent::BossStage { stage: m.stage });
+    // Each phase opens with the attack it unlocks, so it is seen at least once.
+    let attacks = &db.monsters[m.kind as usize].attacks;
+    if let Some(i) = attacks.iter().position(|a| a.stage == m.stage) {
+        let total = db.ability(attacks[i].ability.id).windup * 1.3;
+        m.mood = Mood::Winding { attack: i as u8, left: total, total };
+        m.aim = target.pos;
+    }
     let Some(guard) = db.monster_id(if m.stage == 1 { "skeleton" } else { "ghoul" }) else { return };
     for _ in 0..(2 + 2 * m.stage) {
         let dir = Vec2::from_angle(rng.range_f32(0.0, std::f32::consts::TAU));
@@ -436,6 +462,7 @@ pub fn threat_radius(shape: Shape) -> f32 {
         Shape::Nova { radius } | Shape::Zone { radius, .. } => radius,
         Shape::Dash { distance, .. } => distance,
         Shape::Projectile { range, .. } => range,
+        Shape::Fissure { count, step, radius, .. } => f32::from(count) * step + radius,
     }
 }
 
@@ -459,6 +486,7 @@ pub fn systems() -> bevy_ecs::schedule::ScheduleConfigs<bevy_ecs::system::Schedu
         think_and_move,
         combat::run_charges,
         combat::spring_traps,
+        combat::release_echoes,
         combat::move_projectiles,
         combat::tick_zones,
         combat::resolve_combat,

@@ -13,12 +13,16 @@ pub const HERO_RADIUS: f32 = 0.4;
 pub const FOCUS_MAX: f32 = 100.0;
 const FOCUS_REGEN: f32 = 5.0;
 const DODGE_TIME: f32 = 0.34;
+/// Slipping a blow this soon after starting a dodge is perfect.
+const PERFECT_TIME: f32 = 0.2;
 const DODGE_SPEED: f32 = 13.5;
 pub const DODGE_COOLDOWN: f32 = 1.1;
 const DASH_SPEED: f32 = 21.0;
 const ACCELERATION: f32 = 16.0;
 /// A press this long before it becomes possible still counts.
 const BUFFER_TIME: f32 = 0.2;
+/// How long after a swing the next one still continues the combo.
+const COMBO_TIME: f32 = 0.55;
 
 pub struct Buttons;
 
@@ -70,9 +74,20 @@ impl InputFrame {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Action {
     pub slot: u8,
+    /// How far into the slot's combo this is.
+    pub step: u8,
+    pub ability: u16,
     pub elapsed: f32,
     pub fired: bool,
     pub aim: Vec2,
+}
+
+/// The follow-up waiting for its button.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Combo {
+    pub slot: u8,
+    pub step: u8,
+    pub left: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -91,6 +106,7 @@ pub struct HeroMotor {
     pub dodge_dir: Vec2,
     pub dodge_cooldown: f32,
     pub action: Option<Action>,
+    pub combo: Option<Combo>,
     pub dash: Option<Dash>,
     pub cooldowns: [f32; 4],
     pub focus: f32,
@@ -112,7 +128,7 @@ pub struct MotorParams {
 pub enum MotorEvent {
     Dodged,
     Started { slot: u8 },
-    Fired { slot: u8, aim: Vec2 },
+    Fired { slot: u8, ability: u16, aim: Vec2 },
 }
 
 impl HeroMotor {
@@ -125,6 +141,12 @@ impl HeroMotor {
     #[must_use]
     pub fn evading(&self) -> bool {
         self.dodge_left > 0.06 || self.dash.is_some()
+    }
+
+    /// In the first moments of a dodge, when slipping a blow is perfect.
+    #[must_use]
+    pub fn sharp(&self) -> bool {
+        self.dodge_left > DODGE_TIME - PERFECT_TIME
     }
 
     /// Advances one tick. Events are appended to `out`.
@@ -149,6 +171,7 @@ impl HeroMotor {
 
         if params.disabled {
             self.action = None;
+            self.combo = None;
             self.dash = None;
             self.buffered = None;
             self.dodge_left = 0.0;
@@ -161,7 +184,7 @@ impl HeroMotor {
         self.advance_action(input, params, db, out);
 
         let wish = input.movement();
-        let mobility = self.action.map_or(1.0, |a| db.ability(params.abilities[a.slot as usize]).mobility);
+        let mobility = self.action.map_or(1.0, |a| db.ability(a.ability).mobility);
         self.velocity = self.velocity.lerp(wish * params.speed * mobility, (ACCELERATION * dt).min(1.0));
 
         let motion = if let Some(dash) = &mut self.dash {
@@ -229,13 +252,17 @@ impl HeroMotor {
         if self.action.is_some() || self.dodge_left > 0.0 || self.dash.is_some() {
             return;
         }
+        self.combo = self.combo.filter(|c| c.left > 0.0).map(|c| Combo { left: c.left - TICK_DT, ..c });
         if let Some((slot, _)) = self.buffered {
-            let ability = db.ability(params.abilities[slot as usize]);
+            let step = self.combo.filter(|c| c.slot == slot).map_or(0, |c| c.step);
+            let id = db.combo(params.abilities[slot as usize], step);
+            let ability = db.ability(id);
             if self.cooldowns[slot as usize] <= 0.0 && self.focus >= ability.cost as f32 {
                 self.buffered = None;
                 self.focus -= ability.cost.max(0) as f32;
                 self.cooldowns[slot as usize] = ability.cooldown;
-                self.action = Some(Action { slot, elapsed: 0.0, fired: false, aim: input.aim() });
+                self.action =
+                    Some(Action { slot, step, ability: id, elapsed: 0.0, fired: false, aim: input.aim() });
                 out.push(MotorEvent::Started { slot });
             }
         }
@@ -249,7 +276,7 @@ impl HeroMotor {
         out: &mut Vec<MotorEvent>,
     ) {
         let Some(mut action) = self.action else { return };
-        let ability = db.ability(params.abilities[action.slot as usize]);
+        let ability = db.ability(action.ability);
         action.elapsed += TICK_DT * params.haste;
         if !action.fired {
             // Aim stays live through the windup so shots go where you point.
@@ -263,9 +290,15 @@ impl HeroMotor {
             if let Shape::Dash { distance, .. } = ability.shape {
                 self.dash = Some(Dash { dir: self.facing, left: distance });
             }
-            out.push(MotorEvent::Fired { slot: action.slot, aim: action.aim });
+            out.push(MotorEvent::Fired { slot: action.slot, ability: action.ability, aim: action.aim });
         }
-        self.action = (action.elapsed < ability.windup + ability.recover).then_some(action);
+        let done = action.elapsed >= ability.windup + ability.recover;
+        if done && ability.chain.is_some() {
+            self.combo = Some(Combo { slot: action.slot, step: action.step + 1, left: COMBO_TIME });
+        } else if done && self.combo.is_some_and(|c| c.slot == action.slot) {
+            self.combo = None;
+        }
+        self.action = (!done).then_some(action);
     }
 }
 
@@ -326,6 +359,24 @@ mod tests {
             m.step(&cheat, &p, &DB, &map, &mut Vec::new());
         }
         assert!(m.pos.distance(Vec2::splat(5.0)) <= p.speed + 0.01);
+    }
+
+    #[test]
+    fn held_attacks_run_through_the_combo_and_start_again() {
+        let (map, p) = (arena(), params());
+        let mut m = HeroMotor::at(Vec2::splat(20.0));
+        let mut fired = Vec::new();
+        for i in 0..200 {
+            let mut out = Vec::new();
+            m.step(&InputFrame::new(i, Vec2::ZERO, Vec2::X, Buttons::PRIMARY), &p, &DB, &map, &mut out);
+            fired.extend(out.iter().filter_map(|e| match e {
+                MotorEvent::Fired { ability, .. } => Some(*ability),
+                _ => None,
+            }));
+        }
+        let first = p.abilities[0];
+        assert_eq!(fired[..4], [first, DB.combo(first, 1), DB.combo(first, 2), first]);
+        assert!(DB.ability(fired[2]).finisher);
     }
 
     proptest! {

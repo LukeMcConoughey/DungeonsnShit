@@ -1,9 +1,13 @@
 //! Floor generation.
 //!
-//! 1. Scatter rooms, 2. connect them with a spanning tree plus a few loops,
-//! 3. pick the two rooms furthest apart as start and exit, 4. give the rest a
-//! role by where they sit, 5. dress and populate them. Encounter budget rises
-//! along the route to the exit, with a quiet room now and then to breathe.
+//! 1. Scatter rooms.
+//! 2. Connect them with a spanning tree plus a few loops.
+//! 3. Pick the two rooms furthest apart as start and exit.
+//! 4. Give the rest a role by where they sit.
+//! 5. Dress and populate them.
+//!
+//! Encounter budget rises along the route to the exit, with a quiet room now
+//! and then to breathe.
 
 use crate::{
     map::{Tile, TileMap, centre_of, tile_of},

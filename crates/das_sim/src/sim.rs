@@ -146,7 +146,7 @@ impl Simulation {
         let archetype = archetype.min(db.archetypes.len() as u16 - 1);
         let hero = self.fresh_hero(player, archetype, &db);
         let pos = hero.motor.pos;
-        let id = self.world.resource_mut::<Ids>().next();
+        let id = self.world.resource_mut::<Ids>().issue();
         let (stats, effects) = heroes::derive(&db, &hero);
         let max = stats[Stat::MaxHealth];
         let entity = self.world.spawn_empty().id();
@@ -172,7 +172,7 @@ impl Simulation {
     fn fresh_hero(&mut self, player: PlayerId, archetype: u16, db: &ContentDb) -> Hero {
         let weapon_name = &db.archetypes[archetype as usize].weapon;
         let base = db.bases.iter().position(|b| b.id == *weapon_name).unwrap_or(0) as u16;
-        let uid = self.world.resource_mut::<Ids>().next().0;
+        let uid = self.world.resource_mut::<Ids>().issue().0;
         let weapon =
             Item { uid, base, level: 1, rarity: Rarity::Common, affixes: vec![], legendary: None, set: None };
         let start = self.floor().start;
@@ -358,7 +358,7 @@ impl Simulation {
         let neutral = Fights(Arc::new(Fighter::neutral(floor_might(&db, run.depth))));
         if floor.depth < biome.floors {
             commands.spawn((
-                ids.next(),
+                ids.issue(),
                 Looks(EntityKind::Stairs),
                 Body::new(floor.exit, 1.0),
                 Interactable::Stairs,
@@ -374,7 +374,7 @@ impl Simulation {
                 }
                 Placement::Hazard { index, pos } => {
                     let def = &biome.hazards[index as usize];
-                    let id = ids.next();
+                    let id = ids.issue();
                     match def.kind {
                         HazardKind::Barrel => commands.spawn((
                             id,
@@ -396,7 +396,7 @@ impl Simulation {
                 }
                 Placement::Chest { pos, luck } => {
                     commands.spawn((
-                        ids.next(),
+                        ids.issue(),
                         Looks(EntityKind::Chest),
                         Body::new(pos, 0.6),
                         Interactable::Chest { luck },
@@ -404,14 +404,14 @@ impl Simulation {
                 }
                 Placement::Altar { pos } => {
                     commands.spawn((
-                        ids.next(),
+                        ids.issue(),
                         Looks(EntityKind::Altar),
                         Body::new(pos, 0.8),
                         Interactable::Altar,
                     ));
                 }
                 Placement::Inscription { index, pos } => {
-                    commands.spawn((ids.next(), Looks(EntityKind::Inscription(index)), Body::new(pos, 0.6)));
+                    commands.spawn((ids.issue(), Looks(EntityKind::Inscription(index)), Body::new(pos, 0.6)));
                 }
             }
         }
@@ -535,7 +535,7 @@ pub fn spawn_monster(
         stats[Stat::Haste] = 15;
         stats[Stat::MoveSpeed] = 12;
     }
-    let id = ids.next();
+    let id = ids.issue();
     let mut e = commands.spawn_empty();
     let entity = e.id();
     e.insert((

@@ -10,3 +10,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+das_net.workspace = true
+das_rules.workspace = true
+das_sim.workspace = true
+
+[[bin]]
+name = "dungeons-server"
+path = "src/main.rs"

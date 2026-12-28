@@ -10,7 +10,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+das_rules.workspace = true
+das_worldgen.workspace = true
+das_sim.workspace = true
+bitcode = { workspace = true, features = ["serde"] }
+glam.workspace = true
 renet.workspace = true
 renet_netcode.workspace = true
-bitcode.workspace = true
 serde.workspace = true
+thiserror.workspace = true

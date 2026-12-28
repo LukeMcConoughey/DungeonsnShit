@@ -260,7 +260,7 @@ fn perform(
                 let mut body = Body::new(cast.pos + dir * 0.5, radius);
                 body.facing = dir;
                 commands.spawn((
-                    ids.next(),
+                    ids.issue(),
                     Looks(EntityKind::Projectile(cast.ability)),
                     body,
                     Projectile {
@@ -296,7 +296,7 @@ fn perform(
                 pos = cast.pos + dir * reach.max(0.0);
             }
             commands.spawn((
-                ids.next(),
+                ids.issue(),
                 Looks(EntityKind::Zone(cast.ability)),
                 Body::new(pos, radius * area),
                 Zone {

@@ -345,7 +345,7 @@ pub struct SimRng(pub Pcg32);
 pub struct Ids(u32);
 
 impl Ids {
-    pub fn next(&mut self) -> NetId {
+    pub fn issue(&mut self) -> NetId {
         self.0 += 1;
         NetId(self.0)
     }

@@ -2404,9 +2404,14 @@ name = "das_net"
 version = "0.1.0"
 dependencies = [
  "bitcode",
+ "das_rules",
+ "das_sim",
+ "das_worldgen",
+ "glam 0.33.12",
  "renet",
  "renet_netcode",
  "serde",
+ "thiserror 2.0.26",
 ]
 
 [[package]]
@@ -2422,6 +2427,11 @@ dependencies = [
 [[package]]
 name = "das_server"
 version = "0.1.0"
+dependencies = [
+ "das_net",
+ "das_rules",
+ "das_sim",
+]
 
 [[package]]
 name = "das_sim"

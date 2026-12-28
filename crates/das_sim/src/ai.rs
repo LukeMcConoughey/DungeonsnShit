@@ -70,7 +70,7 @@ pub fn wake_monsters(
             continue;
         }
         // A quarter of the sleepers look around each tick.
-        let my_turn = (e.index_u32() + run.tick) % 4 == 0;
+        let my_turn = (e.index_u32() + run.tick).is_multiple_of(4);
         let sight = db.monsters[m.kind as usize].sight;
         let seen = my_turn
             && heroes.iter().any(|(b, h)| {
@@ -409,7 +409,7 @@ fn boss_stages(
     }
 }
 
-fn choose_target<'a>(prey: &'a [Prey], from: Vec2, current: Option<Entity>) -> Option<&'a Prey> {
+fn choose_target(prey: &[Prey], from: Vec2, current: Option<Entity>) -> Option<&Prey> {
     // Stick with the current target unless another is clearly closer.
     prey.iter().min_by(|a, b| {
         let score = |p: &Prey| p.pos.distance(from) * if Some(p.entity) == current { 0.7 } else { 1.0 };

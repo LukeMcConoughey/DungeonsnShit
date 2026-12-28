@@ -188,7 +188,7 @@ pub fn reap(
         let intact = demise.is_none_or(|d| !d.frozen && d.kind != das_rules::effects::DamageKind::Fire);
         if def.corpse && intact && !m.hollow {
             commands.spawn((
-                ids.next(),
+                ids.issue(),
                 Looks(EntityKind::Corpse(m.kind)),
                 Body { facing: body.facing, ..Body::new(body.pos, body.radius) },
                 Corpse { kind: m.kind, left: 14.0 },
@@ -250,7 +250,7 @@ pub fn drop_item(
     pos: Vec2,
     rarity: Rarity,
 ) {
-    let id = ids.next();
+    let id = ids.issue();
     let level = (run.depth * 3 - 2 + rng.below(3)).min(200) as u8;
     let item = roll_item(db, rng, id.0, level, rarity);
     spawn_pickup(commands, ids, owner, pos, Loot::Item(item), EntityKind::Item(rarity), rng);
@@ -268,7 +268,7 @@ fn spawn_pickup(
     // Scatter, but stay within arm's reach of where it fell.
     let offset = Vec2::from_angle(rng.range_f32(0.0, std::f32::consts::TAU)) * rng.range_f32(0.1, 0.7);
     commands.spawn((
-        ids.next(),
+        ids.issue(),
         Looks(looks),
         Body::new(pos + offset, 0.3),
         Pickup { owner, loot, age: 0.0 },
@@ -623,8 +623,8 @@ fn open(world: &mut World, entity: Entity, id: u32, pos: Vec2, luck: u32, count:
     world.despawn(entity);
     for owner in owners {
         for _ in 0..count {
-            let uid = world.resource_mut::<Ids>().next();
-            let net = world.resource_mut::<Ids>().next();
+            let uid = world.resource_mut::<Ids>().issue();
+            let net = world.resource_mut::<Ids>().issue();
             let rng = &mut world.resource_mut::<SimRng>().0;
             // A chest is worth the detour: never plain.
             let rarity = roll_rarity(rng, luck).max(if luck > 50 { Rarity::Rare } else { Rarity::Magic });

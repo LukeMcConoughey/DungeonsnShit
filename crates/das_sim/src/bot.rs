@@ -124,7 +124,7 @@ impl Bot {
             self.last_pos = pos;
             if self.stuck > 1 {
                 self.goal = None;
-                self.wander = Vec2::from_angle(self.rng.range_f32(0.0, 6.28));
+                self.wander = Vec2::from_angle(self.rng.range_f32(0.0, std::f32::consts::TAU));
             } else {
                 self.wander = Vec2::ZERO;
             }

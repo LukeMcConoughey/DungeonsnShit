@@ -2485,10 +2485,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "das_art"
+version = "0.1.0"
+dependencies = [
+ "bitcode",
+ "glam 0.33.12",
+ "thiserror 2.0.26",
+]
+
+[[package]]
 name = "das_client"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "das_art",
  "das_net",
  "das_rules",
  "das_sim",
@@ -2548,10 +2558,12 @@ dependencies = [
 name = "das_tools"
 version = "0.1.0"
 dependencies = [
+ "das_art",
  "das_rules",
  "das_sim",
  "das_worldgen",
  "glam 0.33.12",
+ "gltf",
  "serde_json",
 ]
 

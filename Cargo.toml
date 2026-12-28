@@ -14,6 +14,7 @@ das_rules = { path = "crates/das_rules" }
 das_worldgen = { path = "crates/das_worldgen" }
 das_sim = { path = "crates/das_sim" }
 das_net = { path = "crates/das_net" }
+das_art = { path = "crates/das_art" }
 bevy = { version = "0.20.1", default-features = false }
 bevy_ecs = { version = "0.20.1", default-features = false, features = ["std"] }
 glam = { version = "0.33", features = ["serde"] }
@@ -24,6 +25,7 @@ ron = "0.12.3"
 bitcode = "0.6.9"
 proptest = "1.12.0"
 serde_json = "1"
+gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"] }
 thiserror = "2"
 
 [workspace.lints.rust]

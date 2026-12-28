@@ -6,14 +6,22 @@ use crate::{
     settings::{Quality, Settings},
 };
 use bevy::{
-    anti_alias::fxaa::Fxaa,
+    anti_alias::{fxaa::Fxaa, smaa::Smaa},
     camera::Hdr,
     core_pipeline::tonemapping::Tonemapping,
-    pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion},
-    post_process::{bloom::Bloom, effect_stack::Vignette},
+    light::{EnvironmentMapLight, FogVolume, VolumetricFog},
+    pbr::{ContactShadows, DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion},
+    post_process::{
+        bloom::Bloom,
+        effect_stack::{ChromaticAberration, Vignette},
+    },
     prelude::*,
-    render::view::{ColorGrading, ColorGradingGlobal},
+    render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection},
 };
+
+/// Mist that gathers around whatever the camera looks at.
+#[derive(Component)]
+struct Mist;
 
 #[derive(Component)]
 pub struct MainCamera;
@@ -37,7 +45,8 @@ impl Shake {
     }
 }
 
-const OFFSET: Vec3 = Vec3::new(0.0, 13.4, 8.6);
+const FOV: f32 = 38.0;
+const OFFSET: Vec3 = Vec3::new(0.0, 12.7, 9.5);
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Shake>()
@@ -46,42 +55,69 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
 }
 
-fn spawn(mut commands: Commands, content: Res<Content>) {
+fn spawn(mut commands: Commands, content: Res<Content>, mut images: ResMut<Assets<Image>>) {
     let fog = content.biomes[0].palette.fog;
     let ambient = content.biomes[0].palette.ambient;
     let fog = Color::linear_rgb(fog[0], fog[1], fog[2]);
     // Solid rock is darker still, so rooms read as islands of light.
     commands.insert_resource(ClearColor(Color::LinearRgba(fog.to_linear() * 0.16)));
-    commands.insert_resource(GlobalAmbientLight {
-        color: Color::srgb(ambient[0], ambient[1], ambient[2]),
-        brightness: 95.0,
-        ..default()
-    });
+    commands.insert_resource(GlobalAmbientLight::NONE);
     // A faint cold key light gives shapes an edge where no torch reaches.
     commands.spawn((
-        DirectionalLight { color: Color::srgb(0.55, 0.68, 1.0), illuminance: 420.0, ..default() },
+        DirectionalLight { color: Color::srgb(0.50, 0.66, 1.0), illuminance: 620.0, ..default() },
         Transform::from_xyz(-3.0, 6.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    commands.spawn((
+        Mist,
+        FogVolume {
+            fog_color: Color::srgb(0.75, 0.82, 1.0),
+            density_factor: 0.017,
+            absorption: 0.12,
+            scattering: 0.55,
+            scattering_asymmetry: 0.2,
+            ..default()
+        },
+        Transform::from_scale(Vec3::new(30.0, 4.5, 26.0)),
+    ));
+    let sky = Color::srgb(ambient[0], ambient[1], ambient[2]);
+    let section = |saturation, contrast, gain, lift| ColorGradingSection {
+        saturation,
+        contrast,
+        gain,
+        lift,
+        ..default()
+    };
     commands.spawn((
         MainCamera,
         Camera3d::default(),
         Hdr,
         Tonemapping::TonyMcMapface,
-        Projection::Perspective(PerspectiveProjection { fov: 42f32.to_radians(), far: 90.0, ..default() }),
+        Projection::Perspective(PerspectiveProjection { fov: FOV.to_radians(), far: 90.0, ..default() }),
         Transform::from_translation(OFFSET).looking_at(Vec3::ZERO, Vec3::Y),
-        DistanceFog { color: fog, falloff: FogFalloff::Linear { start: 17.0, end: 36.0 }, ..default() },
+        DistanceFog { color: fog, falloff: FogFalloff::Linear { start: 16.0, end: 36.0 }, ..default() },
+        // Cold from above, a little warmth thrown back by the floor.
+        EnvironmentMapLight::hemispherical_gradient(
+            &mut images,
+            sky,
+            Color::srgb(0.16, 0.18, 0.27),
+            Color::srgb(0.20, 0.13, 0.09),
+        )
+        .with_intensity(330.0),
         ColorGrading {
-            global: ColorGradingGlobal { post_saturation: 1.08, exposure: 0.35, ..default() },
-            ..default()
+            global: ColorGradingGlobal { post_saturation: 1.12, exposure: 0.45, ..default() },
+            shadows: section(1.0, 1.0, 1.0, 0.0),
+            midtones: section(1.05, 1.06, 1.02, 0.0),
+            highlights: section(1.05, 1.0, 1.04, 0.0),
         },
-        Vignette { intensity: 0.85, radius: 0.95, smoothness: 1.6, ..default() },
+        Vignette { intensity: 0.8, radius: 0.9, smoothness: 1.8, ..default() },
+        ChromaticAberration { intensity: 0.0, ..default() },
     ));
 }
 
 fn apply_quality(mut commands: Commands, settings: Res<Settings>, camera: Single<Entity, With<MainCamera>>) {
     let mut c = commands.entity(*camera);
     // Everything is removed first so that switching down really switches off.
-    c.remove::<(Bloom, ScreenSpaceAmbientOcclusion, Fxaa)>();
+    c.remove::<(Bloom, ScreenSpaceAmbientOcclusion, Fxaa, Smaa, ContactShadows, VolumetricFog)>();
     match settings.quality {
         Quality::Low => {
             c.insert(Msaa::Off);
@@ -92,9 +128,11 @@ fn apply_quality(mut commands: Commands, settings: Res<Settings>, camera: Single
         Quality::High => {
             c.insert((
                 Msaa::Off,
-                Fxaa::default(),
+                Smaa::default(),
                 Bloom { intensity: 0.2, ..Bloom::NATURAL },
                 ScreenSpaceAmbientOcclusion::default(),
+                ContactShadows::default(),
+                VolumetricFog { ambient_intensity: 0.0, step_count: 28, jitter: 0.3, ..default() },
             ));
         }
     }
@@ -107,12 +145,18 @@ fn follow(
     screen: Res<State<Screen>>,
     intent: Res<crate::input::Intent>,
     mut shake: ResMut<Shake>,
-    mut camera: Single<&mut Transform, With<MainCamera>>,
+    camera: Single<(&mut Transform, &mut Projection, &mut ChromaticAberration), With<MainCamera>>,
+    mut mist: Query<&mut Transform, (With<Mist>, Without<MainCamera>)>,
 ) {
+    let (mut camera, mut projection, mut fringe) = camera.into_inner();
     if *screen.get() == Screen::Menu {
         // Eye level with the heroes behind the title.
         let sway = (time.elapsed_secs() * 0.25).sin() * 0.12;
-        **camera = Transform::from_xyz(sway, 2.1, 8.1).looking_at(Vec3::new(0.0, 0.88, 0.0), Vec3::Y);
+        *camera = Transform::from_xyz(sway, 2.1, 8.1).looking_at(Vec3::new(0.0, 0.88, 0.0), Vec3::Y);
+        for mut m in &mut mist {
+            m.translation = Vec3::new(0.0, 1.2, 0.0);
+        }
+        fringe.intensity = 0.0;
         shake.settled = false;
         return;
     }
@@ -139,6 +183,14 @@ fn follow(
     let wobble = |f: f32, p: f32| (t * f + p).sin() * 0.6 + (t * f * 1.7 + p * 2.3).sin() * 0.4;
     let jitter = Vec3::new(wobble(47.0, 0.0), wobble(53.0, 1.3), wobble(43.0, 2.9)) * power * 0.45;
     let focus = Vec3::new(shake.focus.x, 0.0, shake.focus.y);
-    **camera = Transform::from_translation(focus + OFFSET + jitter).looking_at(focus + jitter * 0.6, Vec3::Y);
+    *camera = Transform::from_translation(focus + OFFSET + jitter).looking_at(focus + jitter * 0.6, Vec3::Y);
     camera.rotate_local_z(wobble(39.0, 4.0) * power * 0.02);
+    // Big hits push the lens in and split the light at its edges.
+    fringe.intensity = power * 0.05;
+    if let Projection::Perspective(p) = &mut *projection {
+        p.fov = (FOV - 2.2 * power).to_radians();
+    }
+    for mut m in &mut mist {
+        m.translation = focus + Vec3::Y * 1.2;
+    }
 }

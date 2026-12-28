@@ -7,20 +7,27 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actors;
+mod animate;
 mod art;
 mod camera;
 mod fx;
 mod hud;
 mod input;
 mod level;
+mod library;
+mod markers;
+mod masonry;
+mod materials;
 mod menus;
 mod options;
+mod outfits;
 mod palette;
-mod rigs;
+mod relics;
 mod session;
 mod settings;
 mod sound;
 mod telemetry;
+mod title;
 mod widgets;
 
 use bevy::{
@@ -78,11 +85,14 @@ fn main() -> AppExit {
     .init_state::<Screen>()
     .add_plugins((
         art::plugin,
+        materials::plugin,
+        library::plugin,
         session::plugin,
         input::plugin,
         camera::plugin,
         level::plugin,
         actors::plugin,
+        title::plugin,
         fx::plugin,
     ))
     .add_plugins((

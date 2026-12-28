@@ -8,6 +8,7 @@ use crate::{
     Screen,
     art::Art,
     camera::{MainCamera, Shake},
+    materials::SpellMaterial,
     palette,
     session::{Content, GameEvent, Session},
     settings::{Quality, Settings},
@@ -24,7 +25,30 @@ use das_rules::{
     effects::{AbilityDef, DamageKind, Shape, Status},
 };
 use das_sim::{SimEvent, events::HitGrade, motor::MotorEvent};
+use std::collections::VecDeque;
 
+/// How the shader paints a shape. Numbers match `spell.wesl`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    Flat = 0,
+    Soft = 1,
+    Flame = 2,
+    Smoke = 3,
+    Streak = 4,
+    Glint = 5,
+    Slash = 6,
+    Shock = 7,
+    Threat = 8,
+    Venom = 9,
+    Fire = 10,
+    Frost = 11,
+    Storm = 12,
+    Oil = 13,
+    Splat = 14,
+    Seal = 15,
+}
+
+const MAX_MARKS: usize = 160;
 const MAX_PARTICLES: usize = 6000;
 const MAX_NUMBERS: usize = 60;
 
@@ -42,6 +66,8 @@ pub struct Particle {
     pub drag: f32,
     /// Seconds since emitted.
     pub age: f32,
+    pub style: Style,
+    pub seed: f32,
 }
 
 impl Particle {
@@ -57,6 +83,8 @@ impl Particle {
             gravity: 0.0,
             drag: 1.5,
             age: 0.0,
+            style: Style::Soft,
+            seed: 0.0,
         }
     }
 
@@ -65,16 +93,36 @@ impl Particle {
             velocity: Vec3::Y * 1.0,
             scatter: 0.28,
             grow: -0.2,
-            ..Self::new(pos, LinearRgba::new(4.0, 1.25, 0.22, 0.55), 0.23, 0.55)
+            style: Style::Flame,
+            ..Self::new(pos, LinearRgba::new(3.4, 1.0, 0.16, 0.8), 0.3, 0.6)
         }
     }
 
     pub fn puff(pos: Vec3, scatter: f32, color: LinearRgba, size: f32) -> Self {
-        Self { scatter, grow: 0.7, drag: 3.5, gravity: -0.4, ..Self::new(pos, color, size, 0.9) }
+        Self {
+            scatter,
+            grow: 0.8,
+            drag: 3.5,
+            gravity: -0.4,
+            style: Style::Smoke,
+            ..Self::new(pos, color, size, 1.1)
+        }
     }
 
     pub fn spark(pos: Vec3, velocity: Vec3, scatter: f32, color: LinearRgba) -> Self {
-        Self { velocity, scatter, gravity: 9.0, drag: 1.0, ..Self::new(pos, color, 0.11, 0.45) }
+        Self {
+            velocity,
+            scatter,
+            gravity: 9.0,
+            drag: 1.0,
+            style: Style::Streak,
+            ..Self::new(pos, color, 0.1, 0.45)
+        }
+    }
+
+    /// A flash of light where something connects.
+    pub fn glint(pos: Vec3, color: LinearRgba, size: f32) -> Self {
+        Self { style: Style::Glint, grow: size * 2.0, ..Self::new(pos, color, size, 0.14) }
     }
 }
 
@@ -83,14 +131,26 @@ impl Particle {
 pub struct Canvas {
     positions: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
+    styles: Vec<[f32; 2]>,
     colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
+    /// Applied to everything drawn from now on.
+    brush: [f32; 2],
 }
 
 impl Canvas {
+    /// Sets how the next shapes are painted. `seed` is a whole number that
+    /// varies the pattern, plus the age as a fraction.
+    pub fn brush(&mut self, style: Style, seed: f32) -> &mut Self {
+        self.brush = [style as u8 as f32, seed];
+        self
+    }
+
     fn clear(&mut self) {
         self.positions.clear();
         self.uvs.clear();
+        self.styles.clear();
+        self.brush = [0.0; 2];
         self.colors.clear();
         self.indices.clear();
     }
@@ -98,6 +158,7 @@ impl Canvas {
     fn vertex(&mut self, p: Vec3, uv: [f32; 2], c: LinearRgba) -> u32 {
         self.positions.push(p.to_array());
         self.uvs.push(uv);
+        self.styles.push(self.brush);
         self.colors.push(c.to_f32_array());
         self.positions.len() as u32 - 1
     }
@@ -127,11 +188,12 @@ impl Canvas {
         let start = dir.to_angle() - half_angle;
         let mut last = None;
         for i in 0..=steps {
-            let a = start + half_angle * 2.0 * i as f32 / steps as f32;
+            let u = i as f32 / steps as f32;
+            let a = start + half_angle * 2.0 * u;
             let d = Vec3::new(a.cos(), 0.0, a.sin());
             let v = (
-                self.vertex(centre + d * r0, [0.5, 0.5], inner),
-                self.vertex(centre + d * r1, [0.5, 0.5], outer),
+                self.vertex(centre + d * r0, [u, 0.0], inner),
+                self.vertex(centre + d * r1, [u, 1.0], outer),
             );
             if let Some((a, b)) = last {
                 self.indices.extend([a, b, v.1, a, v.1, v.0]);
@@ -150,17 +212,40 @@ impl Canvas {
         self.quad([a - side, a + side, b + side, b - side], [from, from, to, to]);
     }
 
+    /// Part of a blade's path: hilt and tip now, then tip and hilt before.
+    /// `along` runs from 0 at the tail to 1 at the head.
+    pub fn ribbon(&mut self, p: [Vec3; 4], along: [f32; 2], color: LinearRgba) {
+        self.brush(Style::Slash, 3.0);
+        let base = self.positions.len() as u32;
+        let uv = [[along[0], 0.0], [along[0], 1.0], [along[1], 1.0], [along[1], 0.0]];
+        for i in 0..4 {
+            self.vertex(p[i], uv[i], color);
+        }
+        self.indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        self.brush(Style::Flat, 0.0);
+    }
+
+    /// A flat square on the ground.
+    pub fn patch(&mut self, at: Vec3, half: f32, turn: f32, color: LinearRgba) {
+        let (a, b) = (Vec2::from_angle(turn) * half, Vec2::from_angle(turn).perp() * half);
+        let c = |v: Vec2| at + Vec3::new(v.x, 0.0, v.y);
+        self.quad([c(-a - b), c(a - b), c(a + b), c(b - a)], [color; 4]);
+    }
+
     fn upload(&self, mesh: &mut Mesh) {
         // The renderer complains about empty meshes, so draw an invisible speck.
         let speck = Self {
             positions: vec![[0.0; 3]; 3],
             uvs: vec![[0.0; 2]; 3],
+            styles: vec![[0.0; 2]; 3],
             colors: vec![[0.0; 4]; 3],
             indices: vec![0, 1, 2],
+            brush: [0.0; 2],
         };
         let c = if self.indices.is_empty() { &speck } else { self };
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, c.positions.clone());
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, c.uvs.clone());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, c.styles.clone());
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, c.colors.clone());
         mesh.insert_indices(Indices::U32(c.indices.clone()));
     }
@@ -183,8 +268,18 @@ struct Ring {
     life: f32,
 }
 
+/// Blood, soot and the like. Stays a while.
+struct Mark {
+    at: Vec2,
+    size: f32,
+    turn: f32,
+    color: LinearRgba,
+    age: f32,
+}
+
 #[derive(Resource)]
 pub struct Fx {
+    marks: VecDeque<Mark>,
     glow: Vec<Particle>,
     smoke: Vec<Particle>,
     slashes: Vec<Slash>,
@@ -205,6 +300,7 @@ pub struct Fx {
 impl Default for Fx {
     fn default() -> Self {
         Self {
+            marks: VecDeque::new(),
             glow: Vec::new(),
             smoke: Vec::new(),
             slashes: Vec::new(),
@@ -227,6 +323,7 @@ impl Fx {
             Vec3::new(r.range_f32(-1.0, 1.0), r.range_f32(-0.6, 1.0), r.range_f32(-1.0, 1.0)) * p.scatter;
         p.life *= r.range_f32(0.65, 1.2);
         p.size *= r.range_f32(0.7, 1.25);
+        p.seed = (r.unit() * 60.0).floor();
         p
     }
 
@@ -246,6 +343,16 @@ impl Fx {
 
     pub fn ring(&mut self, pos: Vec3, radius: f32, color: LinearRgba, life: f32) {
         self.rings.push(Ring { pos, radius, color, age: 0.0, life });
+    }
+
+    /// Leaves a stain on the floor.
+    pub fn mark(&mut self, at: Vec2, size: f32, color: LinearRgba) {
+        if self.marks.len() >= MAX_MARKS {
+            self.marks.pop_front();
+        }
+        let r = &mut self.rng;
+        let (size, turn) = (size * r.range_f32(0.7, 1.3), r.range_f32(0.0, 6.28));
+        self.marks.push_back(Mark { at, size, turn, color, age: 0.0 });
     }
 
     pub fn chance(&mut self, p: f32) -> bool {
@@ -343,6 +450,10 @@ impl Fx {
     }
 }
 
+/// When the frame's drawing is handed over. Draw before this.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Submit;
+
 #[derive(Component)]
 enum Layer {
     Glow,
@@ -375,44 +486,32 @@ pub fn plugin(app: &mut App) {
         .add_systems(First, begin_frame)
         .add_systems(Update, react.run_if(in_state(Screen::Game).and_then(resource_exists::<Session>)))
         .add_systems(Update, (float_texts, fade_flashes, draw_swings))
-        .add_systems(PostUpdate, (simulate, submit).chain().after(TransformSystems::Propagate))
+        .add_systems(PostUpdate, (simulate, submit).chain().in_set(Submit).after(TransformSystems::Propagate))
         .add_systems(OnExit(Screen::Game), sweep);
 }
 
 fn setup(
     mut commands: Commands,
-    art: Res<Art>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<SpellMaterial>>,
 ) {
-    for (layer, alpha_mode, textured) in [
-        (Layer::Glow, AlphaMode::Add, true),
-        (Layer::Smoke, AlphaMode::Blend, true),
-        (Layer::Ground, AlphaMode::Blend, false),
-        (Layer::Overlay, AlphaMode::Blend, false),
-        (Layer::Light, AlphaMode::Add, false),
+    // Later layers are drawn over earlier ones. Floor markings float just
+    // clear of the paving, which is not perfectly flat.
+    for (layer, adds, bias, lift) in [
+        (Layer::Ground, 0.0, 0.0, 0.03),
+        (Layer::Smoke, 0.0, 100.0, 0.0),
+        (Layer::Glow, 1.0, 200.0, 0.0),
+        (Layer::Light, 1.0, 200.0, 0.0),
+        (Layer::Overlay, 0.0, 300.0, 0.0),
     ] {
-        let bias = match layer {
-            Layer::Ground => 0.0,
-            Layer::Smoke => 100.0,
-            _ => 200.0,
-        };
         let empty = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
         let mut mesh = empty;
         Canvas::default().upload(&mut mesh);
         commands.spawn((
             layer,
             Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color_texture: textured.then(|| art.soft_dot.clone()),
-                unlit: true,
-                alpha_mode,
-                cull_mode: None,
-                depth_bias: bias,
-                fog_enabled: false,
-                ..default()
-            })),
-            Transform::default(),
+            MeshMaterial3d(materials.add(SpellMaterial { mode: Vec4::new(adds, 0.0, 0.0, 0.0), bias })),
+            Transform::from_xyz(0.0, lift, 0.0),
             NoFrustumCulling,
             NotShadowCaster,
             NotShadowReceiver,
@@ -545,6 +644,8 @@ fn react(
                 if *blast > 0.0 && def.damage.is_some() {
                     fx.burst(ground(*pos, 0.3), *blast, kind);
                     fx.ring(ground(*pos, 0.12), *blast, palette::damage(kind), 0.35);
+                    fx.glow(Particle::glint(ground(*pos, 0.8), palette::damage(kind) * 3.0, *blast * 0.9));
+                    scorch(&mut fx, *pos, *blast, kind);
                     flash(&mut commands, ground(*pos, 1.6), palette::damage(kind), blast * 190_000.0);
                     let gap = pos.distance(session.hero_pos());
                     shake.add((blast * 0.13 * (1.0 - gap / 14.0)).max(0.0));
@@ -570,7 +671,10 @@ fn react(
                 let mine = *target == me;
                 if *grade != HitGrade::Tick {
                     let c = palette::damage(*kind);
-                    let n = if *grade == HitGrade::Critical { 22 } else { 9 };
+                    let crit = *grade == HitGrade::Critical;
+                    let n = if crit { 24 } else { 10 };
+                    let bright = LinearRgba::new(c.red * 3.0, c.green * 3.0, c.blue * 3.0, 1.0);
+                    fx.glow(Particle::glint(at, bright, if crit { 1.0 } else { 0.55 }));
                     for _ in 0..n {
                         fx.glow(Particle::spark(
                             at,
@@ -578,6 +682,9 @@ fn react(
                             2.4,
                             LinearRgba::new(c.red * 2.6, c.green * 2.6, c.blue * 2.6, 1.0),
                         ));
+                    }
+                    if *on_hero {
+                        fx.mark(*pos + *dir * 0.5, 0.4, LinearRgba::new(0.055, 0.002, 0.002, 0.85));
                     }
                     if *on_hero || *kind == DamageKind::Physical {
                         for _ in 0..n / 2 {
@@ -709,6 +816,17 @@ fn react(
     }
 }
 
+/// What an explosion leaves behind.
+fn scorch(fx: &mut Fx, at: Vec2, radius: f32, kind: DamageKind) {
+    let color = match kind {
+        DamageKind::Fire | DamageKind::Storm => LinearRgba::new(0.004, 0.003, 0.003, 0.8),
+        DamageKind::Cold => LinearRgba::new(0.18, 0.3, 0.42, 0.35),
+        DamageKind::Venom => LinearRgba::new(0.03, 0.07, 0.01, 0.6),
+        DamageKind::Physical => return,
+    };
+    fx.mark(at, radius * 1.05, color);
+}
+
 fn cast_effect(fx: &mut Fx, ability: &AbilityDef, pos: Vec2, dir: Vec2, area: f32, own: bool) {
     let kind = ability.damage.map_or(DamageKind::Physical, |d| d.kind);
     let color = palette::damage(kind);
@@ -723,6 +841,7 @@ fn cast_effect(fx: &mut Fx, ability: &AbilityDef, pos: Vec2, dir: Vec2, area: f3
         }),
         Shape::Nova { radius } => {
             fx.burst(ground(pos, 0.3), radius * area, kind);
+            scorch(fx, pos, radius * area, kind);
             fx.ring(ground(pos, 0.12), radius * area, color, 0.4);
         }
         Shape::Projectile { .. } => {
@@ -750,7 +869,7 @@ fn draw_swings(time: Res<Time>, mut fx: ResMut<Fx>) {
     let fx = &mut *fx;
     fx.slashes.retain_mut(|s| {
         s.age += dt;
-        let t = s.age / 0.19;
+        let t = s.age / 0.24;
         if t >= 1.0 {
             return false;
         }
@@ -759,15 +878,16 @@ fn draw_swings(time: Res<Time>, mut fx: ResMut<Fx>) {
         let tail = (t * 1.6 - 0.6).clamp(0.0, 1.0);
         let middle = Vec2::from_angle(s.half * (head + tail - 1.0)).rotate(s.dir);
         let half = s.half * (head - tail);
-        let bright = s.color * 2.6 * (1.0 - t);
-        fx.light.sector(
+        let fade = 1.0 - t * t;
+        let bright = s.color * 1.5;
+        fx.light.brush(Style::Slash, (s.pos.x * 7.0).round().abs()).sector(
             s.pos,
             middle,
             half,
-            s.range * 0.55,
-            s.range * 0.96,
-            bright.with_alpha(0.0),
-            bright.with_alpha(0.9 * (1.0 - t)),
+            s.range * 0.34,
+            s.range,
+            bright.with_alpha(fade),
+            bright.with_alpha(fade),
         );
         true
     });
@@ -780,9 +900,22 @@ fn draw_swings(time: Res<Time>, mut fx: ResMut<Fx>) {
         let ease = 1.0 - (1.0 - t).powi(3);
         let outer = r.radius * ease;
         let c = r.color * 2.4 * (1.0 - t);
-        fx.light.ring(r.pos, outer * 0.72, outer, c.with_alpha(0.0), c.with_alpha(0.9 * (1.0 - t)));
+        let fade = c.with_alpha(0.9 * (1.0 - t));
+        fx.light.brush(Style::Shock, 0.0).ring(r.pos, outer * 0.55, outer, fade, fade);
         true
     });
+    fx.marks.retain_mut(|m| {
+        m.age += dt;
+        let left = ((40.0 - m.age) / 8.0).min(1.0);
+        // Splashes spread as they land.
+        let size = m.size * (0.6 + 0.4 * (m.age * 9.0).min(1.0));
+        let color = m.color.with_alpha(m.color.alpha * left);
+        fx.ground.brush(Style::Splat, (m.turn * 9.0).floor());
+        fx.ground.patch(ground(m.at, 0.025), size, m.turn, color);
+        left > 0.0
+    });
+    fx.ground.brush(Style::Flat, 0.0);
+    fx.light.brush(Style::Flat, 0.0);
 }
 
 fn float_texts(
@@ -891,10 +1024,11 @@ fn submit(
         for p in particles {
             let t = p.age / p.life;
             // Quick fade in, long fade out.
-            let alpha = p.color.alpha * (t * 8.0).min(1.0) * (1.0 - t);
+            let fade = if p.style == Style::Flame { (1.0 - t).sqrt() } else { 1.0 - t };
+            let alpha = p.color.alpha * (t * 8.0 + 0.2).min(1.0) * fade;
             let mut c = p.color.with_alpha(alpha);
             // Anything hot cools from yellow through orange to red.
-            if c.red > c.green && c.green > c.blue {
+            if p.style != Style::Smoke && c.red > c.green && c.green > c.blue {
                 c.green *= 1.25 - 0.8 * t;
             }
             let (mut r, mut u) = (fx.right * p.size, fx.up * p.size);
@@ -905,9 +1039,10 @@ fn submit(
                 let d = flat / speed;
                 let along = fx.right * d.x + fx.up * d.y;
                 let across = fx.right * -d.y + fx.up * d.x;
-                r = along * (p.size * 0.7 + speed * 0.028);
-                u = across * p.size * 0.5;
+                r = along * (p.size * 0.9 + speed * 0.045);
+                u = across * p.size * 0.6;
             }
+            scratch.brush(p.style, p.seed + t.min(0.999));
             scratch.quad([p.pos - r + u, p.pos + r + u, p.pos + r - u, p.pos - r - u], [c; 4]);
         }
         scratch.upload(&mut mesh);

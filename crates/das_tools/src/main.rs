@@ -1,5 +1,6 @@
 //! Developer tools: balance simulation, performance check, telemetry report.
 
+mod bake;
 mod balance;
 mod telemetry;
 
@@ -11,7 +12,8 @@ const USAGE: &str = "das-tools <command>
   balance [runs] [--content DIR]   bots play full runs; reports win rate, killers, boons
   bench                            worst-case tick time with a full floor awake
   telemetry DIR                    summarise recorded play sessions
-  check [--content DIR]            validate content files";
+  check [--content DIR]            validate content files
+  bake-art DIR OUT                 pack the KayKit repositories under DIR into one art file";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -37,6 +39,15 @@ fn main() -> ExitCode {
                 }
             }
             None => println!("{USAGE}"),
+        },
+        Some("bake-art") => match (args.get(1), args.get(2)) {
+            (Some(from), Some(to)) => {
+                if let Err(e) = bake::bake(Path::new(from), Path::new(to)) {
+                    eprintln!("could not bake the art: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+            _ => println!("{USAGE}"),
         },
         Some("check") => println!(
             "content ok: {} abilities, {} monsters, {} boons, {} item bases, {} legendaries",

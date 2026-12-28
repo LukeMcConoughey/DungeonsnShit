@@ -5,17 +5,19 @@ use crate::{
     art::{Art, Sculpt},
     camera::Shake,
     fx::{Fx, Particle},
+    library::{self, Library},
+    masonry::{self, Theme, vary},
     session::{Content, GameEvent, Session},
     settings::{Quality, Settings},
 };
-use bevy::{light::NotShadowCaster, prelude::*};
-use das_worldgen::{Floor, Tile};
+use bevy::{
+    light::{NotShadowCaster, VolumetricLight},
+    mesh::MeshTag,
+    prelude::*,
+};
+use das_worldgen::{Floor, RoomRole, Tile};
 
 const CHUNK: i32 = 16;
-const WALL_HEIGHT: f32 = 2.7;
-/// Walls between the camera and the floor are cut down so nothing hides.
-const FRONT_HEIGHT: f32 = 0.75;
-const WATER_DEPTH: f32 = 0.38;
 
 /// Everything that belongs to the current floor.
 #[derive(Component)]
@@ -30,6 +32,13 @@ struct Torch {
     base: f32,
 }
 
+/// A candle flame, and how big it is.
+#[derive(Component)]
+struct Wick(f32);
+
+/// Only the torches nearest the hero cast shadows and light the mist.
+const BRIGHT_TORCHES: usize = 2;
+
 /// The light that follows the hero.
 #[derive(Component)]
 struct Lantern;
@@ -37,7 +46,7 @@ struct Lantern;
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (rebuild, flicker, carry_lantern, ripple)
+        (rebuild, flicker, favour, carry_lantern, ripple)
             .run_if(in_state(Screen::Game).and_then(resource_exists::<Session>)),
     )
     .add_systems(OnExit(Screen::Game), clear);
@@ -57,7 +66,7 @@ fn rebuild(
     settings: Res<Settings>,
     art: Res<Art>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut library: ResMut<Library>,
     mut shake: ResMut<Shake>,
     mut fx: ResMut<Fx>,
     parts: Query<Entity, With<LevelPart>>,
@@ -73,10 +82,10 @@ fn rebuild(
                 shake.jump();
                 for y in 0..=floor.map.height / CHUNK {
                     for x in 0..=floor.map.width / CHUNK {
-                        spawn_chunk(&mut commands, &art, &mut meshes, floor, IVec2::new(x, y));
+                        spawn_chunk(&mut commands, &art, &library, &mut meshes, floor, IVec2::new(x, y));
                     }
                 }
-                spawn_lights(&mut commands, &content, &settings, &mut meshes, &mut materials, &art, floor);
+                spawn_lights(&mut commands, &content, &settings, &mut meshes, &mut library, floor);
             }
             GameEvent::WallBroken(tile) => {
                 shake.add(0.4);
@@ -98,7 +107,7 @@ fn rebuild(
                 for c in touched {
                     if !done.contains(&c) {
                         done.push(c);
-                        spawn_chunk(&mut commands, &art, &mut meshes, floor, c);
+                        spawn_chunk(&mut commands, &art, &library, &mut meshes, floor, c);
                     }
                 }
             }
@@ -107,168 +116,82 @@ fn rebuild(
     }
 }
 
-/// Stable per-tile variation without storing anything.
-fn vary(t: IVec2) -> f32 {
-    let h = (t.x.wrapping_mul(73_856_093) ^ t.y.wrapping_mul(19_349_663)) as u32;
-    ((h ^ (h >> 15)).wrapping_mul(2_654_435_761) >> 16) as f32 / 65535.0
+/// What each room is dressed as.
+fn themes(floor: &Floor) -> Vec<Theme> {
+    floor
+        .rooms
+        .iter()
+        .map(|r| match r.role {
+            RoomRole::Start | RoomRole::Exit | RoomRole::Boss => Theme::Hall,
+            RoomRole::Altar | RoomRole::Rest => Theme::Shrine,
+            RoomRole::Treasure | RoomRole::Secret => Theme::Hoard,
+            RoomRole::Elite => Theme::Crypt,
+            RoomRole::Combat => {
+                let options = [Theme::Crypt, Theme::Store, Theme::Ruin, Theme::Hall];
+                options[(vary(r.min, 1) * 3.999) as usize]
+            }
+        })
+        .collect()
 }
 
-fn spawn_chunk(commands: &mut Commands, art: &Art, meshes: &mut Assets<Mesh>, floor: &Floor, chunk: IVec2) {
+fn spawn_chunk(
+    commands: &mut Commands,
+    art: &Art,
+    library: &Library,
+    meshes: &mut Assets<Mesh>,
+    floor: &Floor,
+    chunk: IVec2,
+) {
     let map = &floor.map;
-    let (mut ground, mut walls, mut caps, mut water) =
-        (Sculpt::default(), Sculpt::default(), Sculpt::default(), Sculpt::default());
-    let solid = |t: IVec2| !matches!(map.get(t), Tile::Floor | Tile::Water | Tile::Pillar);
-    for y in 0..CHUNK {
-        for x in 0..CHUNK {
-            let t = chunk * CHUNK + IVec2::new(x, y);
-            let (fx, fz) = (t.x as f32, t.y as f32);
-            let shade = 0.82 + vary(t) * 0.3;
-            match map.get(t) {
-                Tile::Floor | Tile::Pillar | Tile::Water => {
-                    let wet = map.get(t) == Tile::Water;
-                    let h = if wet { -WATER_DEPTH } else { 0.0 };
-                    // Corners darken next to walls: cheap, stable occlusion.
-                    let corner = |dx: i32, dz: i32| {
-                        let near = [(dx - 1, dz - 1), (dx, dz - 1), (dx - 1, dz), (dx, dz)]
-                            .iter()
-                            .filter(|(a, b)| solid(t + IVec2::new(*a, *b)))
-                            .count();
-                        (1.0 - 0.17 * near as f32) * shade * if wet { 0.45 } else { 1.0 }
-                    };
-                    floor_quad(
-                        &mut ground,
-                        fx,
-                        fz,
-                        h,
-                        [corner(0, 0), corner(0, 1), corner(1, 1), corner(1, 0)],
-                    );
-                    if wet {
-                        flat(&mut water, fx, fz, -0.10, 0.31, [1.0; 4]);
-                        for d in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
-                            if map.get(t + d) != Tile::Water {
-                                face(&mut ground, t, d, -WATER_DEPTH, 0.0, 0.4, true);
-                            }
-                        }
-                    }
-                }
-                Tile::Rock | Tile::Cracked => {
-                    let open = |d: IVec2| !solid(t + d);
-                    let touches = (-1..=1).any(|dy| (-1..=1).any(|dx| open(IVec2::new(dx, dy))));
-                    if !touches {
-                        continue;
-                    }
-                    let height = wall_height(floor, t);
-                    let cracked = map.get(t) == Tile::Cracked;
-                    let shade = if cracked { 1.25 } else { shade };
-                    flat(&mut caps, fx, fz, height, 0.5, [shade; 4]);
-                    for d in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
-                        if open(d) {
-                            face(&mut walls, t, d, 0.0, height, shade, false);
-                        } else if wall_height(floor, t + d) < height {
-                            face(&mut walls, t, d, FRONT_HEIGHT, height, shade * 0.7, false);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    for (sculpt, material) in
-        [(ground, &art.floor), (walls, &art.wall), (caps, &art.cap), (water, &art.water)]
-    {
-        if sculpt.is_empty() {
-            continue;
-        }
-        let mut mesh = sculpt.build();
-        // Needed by the normal maps. Flat quads always have valid tangents.
-        if let Err(e) = mesh.generate_tangents() {
-            warn!("level mesh has no tangents: {e}");
-        }
-        let mut e = commands.spawn((
+    let min = chunk * CHUNK;
+    let themes = themes(floor);
+    let theme =
+        |t: IVec2| floor.rooms.iter().position(|r| r.contains(t)).map_or(Theme::Passage, |i| themes[i]);
+    let torch = |t: IVec2, d: IVec2| floor.torches.contains(&(t, d));
+    let plan = masonry::plan(map, min, min + CHUNK, &theme, &torch);
+    for heap in masonry::raise(&library.pack, map, &plan) {
+        let mut mesh = library::mesh(&heap.shape);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, heap.colors);
+        commands.spawn((
             LevelPart,
             Chunk(chunk),
             Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(material.clone()),
+            MeshMaterial3d(library.stone[usize::from(heap.texture)].clone()),
             Transform::default(),
         ));
-        if material == &art.water {
-            e.insert(NotShadowCaster);
-        }
     }
-    for y in 0..CHUNK {
-        for x in 0..CHUNK {
-            let t = chunk * CHUNK + IVec2::new(x, y);
-            if map.get(t) == Tile::Pillar {
-                // Broken off low, so nobody can hide behind one from the camera.
-                let h = 1.05 + vary(t) * 0.5;
-                let stone = Color::srgb(0.36, 0.37, 0.42);
-                let mesh = Sculpt::default()
-                    .add(
-                        Cuboid::new(0.98, 0.3, 0.98),
-                        Transform::from_xyz(0.0, 0.15, 0.0),
-                        stone.darker(0.05),
-                    )
-                    .add(
-                        Cylinder::new(0.36, h).mesh().resolution(10),
-                        Transform::from_xyz(0.0, h * 0.5, 0.0),
-                        stone,
-                    )
-                    .add(Torus::new(0.3, 0.44), Transform::from_xyz(0.0, 0.36, 0.0), stone)
-                    .add(Cuboid::new(0.9, 0.26, 0.9), Transform::from_xyz(0.0, h, 0.0), stone.darker(0.1))
-                    .build();
-                commands.spawn((
-                    LevelPart,
-                    Chunk(chunk),
-                    Mesh3d(meshes.add(mesh)),
-                    MeshMaterial3d(art.painted.clone()),
-                    Transform::from_xyz(t.x as f32 + 0.5, 0.0, t.y as f32 + 0.5)
-                        .with_rotation(Quat::from_rotation_y(vary(t) * 0.3)),
-                ));
+    for c in plan.candles {
+        commands.spawn((LevelPart, Chunk(chunk), Wick(c.size), Transform::from_translation(c.at)));
+    }
+    let mut water = Sculpt::default();
+    for y in min.y..min.y + CHUNK {
+        for x in min.x..min.x + CHUNK {
+            if map.get(IVec2::new(x, y)) == Tile::Water {
+                let corners = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)];
+                let (x, z) = (x as f32, y as f32);
+                water.quad(
+                    corners.map(|(a, b)| Vec3::new(x + a, -0.13, z + b)),
+                    corners.map(|(a, b)| Vec2::new(x + a, z + b) * 0.31),
+                    [1.0; 4],
+                );
             }
         }
     }
-}
-
-/// Low when there is floor on the far side, which is what it would hide.
-fn wall_height(floor: &Floor, t: IVec2) -> f32 {
-    let open = |d: IVec2| floor.map.walkable(t + d);
-    let hides = (1..=2).any(|n| (-1..=1).any(|x| open(IVec2::new(x, -n))));
-    let shows = (1..=1).any(|n| open(IVec2::new(0, n)));
-    if hides && !shows { FRONT_HEIGHT } else { WALL_HEIGHT + (vary(t) - 0.5) * 0.25 }
-}
-
-fn floor_quad(s: &mut Sculpt, x: f32, z: f32, y: f32, light: [f32; 4]) {
-    flat(s, x, z, y, 0.25, light);
-}
-
-/// A horizontal tile. `scale` sets texture repeats per metre.
-fn flat(s: &mut Sculpt, x: f32, z: f32, y: f32, scale: f32, light: [f32; 4]) {
-    let corners = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)];
-    let p = corners.map(|(a, b)| Vec3::new(x + a, y, z + b));
-    let uv = corners.map(|(a, b)| Vec2::new(x + a, z + b) * scale);
-    s.quad_shaded(p, uv, light.map(|l| [l, l, l, 1.0]));
-}
-
-/// The side of a tile facing `d`, between two heights. `inward` flips it to
-/// face the tile itself, for the banks of a pool.
-fn face(s: &mut Sculpt, t: IVec2, d: IVec2, low: f32, high: f32, shade: f32, inward: bool) {
-    let centre = t.as_vec2() + 0.5 + d.as_vec2() * 0.5;
-    let side = if inward { d.as_vec2().perp() } else { -d.as_vec2().perp() } * 0.5;
-    let (a, b) = (centre - side, centre + side);
-    let along = |p: Vec2| if d.x != 0 { p.y } else { p.x };
-    let p = [
-        Vec3::new(a.x, low, a.y),
-        Vec3::new(b.x, low, b.y),
-        Vec3::new(b.x, high, b.y),
-        Vec3::new(a.x, high, a.y),
-    ];
-    let uv = [
-        Vec2::new(along(a), -low) * 0.36,
-        Vec2::new(along(b), -low) * 0.36,
-        Vec2::new(along(b), -high) * 0.36,
-        Vec2::new(along(a), -high) * 0.36,
-    ];
-    let (foot, head) = (shade * 0.5, shade);
-    s.quad_shaded(p, uv, [foot, foot, head, head].map(|l| [l, l, l, 1.0]));
+    if !water.is_empty() {
+        let mut mesh = water.build();
+        // Needed by the normal map. Flat quads always have valid tangents.
+        if let Err(e) = mesh.generate_tangents() {
+            warn!("water has no tangents: {e}");
+        }
+        commands.spawn((
+            LevelPart,
+            Chunk(chunk),
+            NotShadowCaster,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(art.water.clone()),
+            Transform::default(),
+        ));
+    }
 }
 
 fn spawn_lights(
@@ -276,56 +199,32 @@ fn spawn_lights(
     content: &Content,
     settings: &Settings,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    art: &Art,
+    library: &mut Library,
     floor: &Floor,
 ) {
     let glow = content.biomes[0].palette.torch;
     let color = Color::srgb(glow[0], glow[1], glow[2]);
-    let wood = Color::srgb(0.16, 0.10, 0.06);
-    let bracket = meshes.add(
-        Sculpt::default()
-            .add(Cylinder::new(0.05, 0.6), Transform::from_xyz(0.0, -0.15, 0.0), wood)
-            .add(
-                ConicalFrustum { radius_top: 0.16, radius_bottom: 0.07, height: 0.2 },
-                Transform::from_xyz(0.0, 0.18, 0.0),
-                Color::srgb(0.2, 0.2, 0.22),
-            )
-            .build(),
-    );
-    let ember = meshes.add(Sphere::new(0.11).mesh().ico(2).unwrap_or_else(|_| Sphere::new(0.11).into()));
-    let coal = materials.add(StandardMaterial {
-        base_color: Color::BLACK,
-        emissive: color.to_linear() * 28.0,
-        ..default()
-    });
+    let (mesh, texture) = library.prop(meshes, "torch_mounted");
+    let material = &library.thing[usize::from(texture)];
     for (i, (tile, dir)) in floor.torches.iter().enumerate() {
-        let at = tile.as_vec2() + 0.5 + dir.as_vec2() * 0.66;
-        let pos = Vec3::new(at.x, 1.75, at.y);
-        let lean = Quat::from_rotation_arc(
-            Vec3::Y,
-            Vec3::new(dir.x as f32 * 0.35, 1.0, dir.y as f32 * 0.35).normalize(),
-        );
+        let at = tile.as_vec2() + 0.5 + dir.as_vec2() * 0.52;
+        let high = masonry::height(&floor.map, *tile, *dir);
+        let pos = Vec3::new(at.x, (high - 0.55).clamp(0.45, 1.6), at.y);
+        let turn = Quat::from_rotation_y((dir.x as f32).atan2(dir.y as f32));
         commands.spawn((
             LevelPart,
-            Mesh3d(bracket.clone()),
-            MeshMaterial3d(art.painted.clone()),
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            MeshTag::default(),
             NotShadowCaster,
-            Transform::from_translation(pos).with_rotation(lean),
-        ));
-        commands.spawn((
-            LevelPart,
-            Mesh3d(ember.clone()),
-            MeshMaterial3d(coal.clone()),
-            NotShadowCaster,
-            Transform::from_translation(pos + lean * Vec3::Y * 0.3),
+            Transform::from_translation(pos).with_rotation(turn).with_scale(Vec3::splat(0.75)),
         ));
         let base = 95_000.0;
         commands.spawn((
             LevelPart,
             Torch { seed: i as f32 * 1.7, base },
             PointLight { color, intensity: base, range: 11.0, radius: 0.1, ..default() },
-            Transform::from_translation(pos + Vec3::new(dir.x as f32 * 0.35, 0.55, dir.y as f32 * 0.35)),
+            Transform::from_translation(pos + Vec3::new(dir.x as f32 * 0.35, 0.75, dir.y as f32 * 0.35)),
         ));
     }
     commands.spawn((
@@ -333,10 +232,11 @@ fn spawn_lights(
         Lantern,
         PointLight {
             color: Color::srgb(1.0, 0.82, 0.62),
-            intensity: 330_000.0,
+            intensity: 400_000.0,
             range: 17.0,
             radius: 0.2,
             shadow_maps_enabled: settings.quality != Quality::Low,
+            contact_shadows_enabled: true,
             shadow_depth_bias: 0.06,
             shadow_normal_bias: 1.2,
             ..default()
@@ -350,6 +250,7 @@ fn flicker(
     session: Res<Session>,
     mut fx: ResMut<Fx>,
     mut torches: Query<(&Torch, &mut PointLight, &Transform)>,
+    wicks: Query<(&Wick, &Transform)>,
     mut spark: Local<f32>,
 ) {
     let t = time.elapsed_secs();
@@ -364,7 +265,43 @@ fn flicker(
         light.intensity = torch.base * (1.0 + n * 0.13);
         let p = at.translation;
         if emit && Vec2::new(p.x, p.z).distance(hero) < 20.0 {
-            fx.glow(Particle::flame(p - Vec3::Y * 0.25));
+            fx.glow(Particle::flame(p - Vec3::Y * 0.3));
+        }
+    }
+    for (wick, at) in &wicks {
+        let p = at.translation;
+        if emit && p.xz().distance(hero) < 16.0 {
+            let mut flame = Particle::flame(p);
+            flame.size *= 0.42 * wick.0;
+            flame.velocity *= 0.3;
+            flame.scatter *= 0.15;
+            flame.life *= 0.7;
+            fx.glow(flame);
+        }
+    }
+}
+
+/// Spends shadows where they show.
+fn favour(
+    mut commands: Commands,
+    session: Res<Session>,
+    settings: Res<Settings>,
+    mut torches: Query<(Entity, &mut PointLight, &Transform), With<Torch>>,
+) {
+    let hero = session.hero_pos();
+    let mut near: Vec<(f32, Entity)> =
+        torches.iter().map(|(e, _, t)| (t.translation.xz().distance_squared(hero), e)).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.truncate(if settings.quality == Quality::High { BRIGHT_TORCHES } else { 0 });
+    for (e, mut light, _) in &mut torches {
+        let chosen = near.iter().any(|n| n.1 == e);
+        if light.shadow_maps_enabled != chosen {
+            light.shadow_maps_enabled = chosen;
+            if chosen {
+                commands.entity(e).insert(VolumetricLight);
+            } else {
+                commands.entity(e).remove::<VolumetricLight>();
+            }
         }
     }
 }
@@ -372,7 +309,7 @@ fn flicker(
 fn carry_lantern(session: Res<Session>, mut lantern: Query<&mut Transform, With<Lantern>>) {
     let p = session.hero_pos();
     for mut t in &mut lantern {
-        t.translation = Vec3::new(p.x, 3.6, p.y + 0.9);
+        t.translation = Vec3::new(p.x, 4.6, p.y + 1.7);
     }
 }
 

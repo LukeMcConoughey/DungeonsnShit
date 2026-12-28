@@ -9,7 +9,7 @@ use bevy::{
 use das_art::{Pack, Shape, pose::Pose};
 use std::collections::HashMap;
 
-static PACK: &[u8] = include_bytes!("../../../assets/art.pack");
+pub static PACK: &[u8] = include_bytes!("../../../assets/art.pack");
 
 #[derive(Resource)]
 pub struct Library {

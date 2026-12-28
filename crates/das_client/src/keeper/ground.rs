@@ -376,36 +376,7 @@ impl Builder<'_, '_, '_, '_> {
 
     /// What the people above have lost, buried or hidden down here.
     fn relic(&mut self, land: usize, t: IVec2) {
-        // The name, how large, and how high up it burns, if it does.
-        let all: &[(&'static str, f32, f32)] = match land {
-            1 => &[
-                ("headstone", 1.2, 0.0),
-                ("grave_cross", 1.2, 0.0),
-                ("bell", 1.0, 0.0),
-                ("tomb_effigy", 0.7, 0.0),
-            ],
-            2 => &[("brazier", 1.0, 1.0), ("stake", 1.0, 0.0), ("fire", 1.0, 0.3), ("coals", 1.2, 0.0)],
-            3 => &[("gibbet", 0.8, 0.0), ("bone_heap", 1.0, 0.0), ("stocks", 0.9, 0.0), ("stake", 1.0, 0.0)],
-            4 => &[
-                ("candelabrum", 1.0, 1.5),
-                ("altar", 0.8, 0.0),
-                ("candelabrum", 1.0, 1.5),
-                ("bank", 0.9, 0.0),
-            ],
-            5 => &[
-                ("bone_heap", 1.0, 0.0),
-                ("coldfire", 1.0, 0.0),
-                ("tomb_open", 0.7, 0.0),
-                ("headstone", 1.2, 0.0),
-            ],
-            _ => &[
-                ("grave_cross", 1.1, 0.0),
-                ("bone_heap", 0.8, 0.0),
-                ("boulder", 0.7, 0.0),
-                ("stake", 1.0, 0.0),
-            ],
-        };
-        let (name, size, high) = pick(t, 29, all);
+        let (name, size, high) = pick(t, 29, relics(land));
         let turn = Quat::from_rotation_y(vary(t, 31) * TAU);
         let at = centre(t, TALL);
         self.set(name, at, turn, size);
@@ -770,11 +741,47 @@ fn bite(time: Res<Time>, reign: Res<Reign>, mut teeth: Query<(&Teeth, &mut Trans
     }
 }
 
+/// The name, how large, and how high up it burns, if it does.
+fn relics(land: usize) -> &'static [(&'static str, f32, f32)] {
+    match land {
+        1 => &[
+            ("headstone", 1.2, 0.0),
+            ("grave_cross", 1.2, 0.0),
+            ("bell", 1.0, 0.0),
+            ("tomb_effigy", 0.7, 0.0),
+        ],
+        2 => &[("brazier", 1.0, 1.0), ("stake", 1.0, 0.0), ("stocks", 0.9, 0.0), ("coals", 1.2, 0.0)],
+        3 => &[("gibbet", 0.8, 0.0), ("bone_heap", 1.0, 0.0), ("stocks", 0.9, 0.0), ("stake", 1.0, 0.0)],
+        4 => &[("candelabrum", 1.0, 1.5), ("altar", 0.8, 0.0), ("candelabrum", 1.0, 1.5), ("bank", 0.9, 0.0)],
+        5 => {
+            &[("bone_heap", 1.0, 0.0), ("gibbet", 0.8, 0.0), ("tomb_open", 0.7, 0.0), ("headstone", 1.2, 0.0)]
+        }
+        _ => {
+            &[("grave_cross", 1.1, 0.0), ("bone_heap", 0.8, 0.0), ("boulder", 0.7, 0.0), ("stake", 1.0, 0.0)]
+        }
+    }
+}
+
 /// Everything a flat outline on a tile needs: how high its top is.
 pub fn top(k: &Keep, t: IVec2) -> f32 {
     match k.map.ground(t) {
         Ground::Crag => 2.9,
         g if g.solid() && !square(k.map.heart, 1).any(|h| h == t) => TALL + 0.12,
         _ => 0.08,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_relic_was_sculpted() {
+        let pack = das_art::Pack::decode(crate::library::PACK).expect("a pack");
+        for land in 0..6 {
+            for (name, ..) in relics(land) {
+                assert!(pack.prop(name).is_some(), "nobody made a {name}");
+            }
+        }
     }
 }

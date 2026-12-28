@@ -39,7 +39,7 @@ pub fn of(land: usize) -> Air {
             [1.0, 0.50, 0.22],
             [3.2, 0.50, 0.05],
             [0.90, 0.86, 0.86],
-            1900.0,
+            1500.0,
         ),
         // Buried: violet fire over bruised stone.
         3 => (
@@ -81,7 +81,7 @@ pub fn of(land: usize) -> Air {
         // Weed, and the river that came in and stayed.
         1 => ([0.030, 0.075, 0.030, 0.62], 1.5, 3),
         // Ash, on everything that lies flat.
-        2 => ([0.62, 0.60, 0.60, 1.25], -1.4, 5),
+        2 => ([0.150, 0.158, 0.170, 1.05], -1.4, 5),
         // Nobody is wasting oil on the buried.
         3 => ([0.06, 0.05, 0.09, 0.30], -0.4, 5),
         5 => ([0.10, 0.14, 0.20, 0.42], -0.2, 4),

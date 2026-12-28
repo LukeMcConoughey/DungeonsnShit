@@ -30,7 +30,7 @@ const GLASS: Paint = Paint::new(Matter::Iron, [0.16, 0.20, 0.13], [0.09, 0.12, 0
     .stain([0.10, 0.07, 0.04], 0.4);
 
 /// Things only ever seen in pictures.
-fn subjects() -> Vec<Model> {
+pub fn subjects() -> Vec<Model> {
     let tongue = |x: f32, h: f32, lean: f32| {
         chain(
             &[
@@ -601,10 +601,10 @@ fn portraits() -> Vec<Picture> {
         ("Gravestalker", "keep/gravestalker", BILE, "Idle", 0.46),
         ("King", "keep/lord", BLOOD, "2H_Melee_Idle", 0.50),
         // The Lords, land by land.
-        ("Vane", "lord/0", DUST, "2H_Melee_Idle", 0.40),
+        ("Vane", "lord/0", DUST, "2H_Melee_Idle", 0.52),
         ("Saint", "lord/1", STORM, "Spellcasting", 0.44),
         ("Regent", "lord/2", FIRE, "Spellcasting", 0.42),
-        ("Huntsman", "lord/3", BILE, "Idle_Combat", 0.40),
+        ("Huntsman", "lord/3", BILE, "Idle", 0.60),
         ("King", "lord/4", FIRE, "Spellcasting", 0.50),
         ("TombKnight", "lord/5", COLD, "Idle_Combat", 0.46),
     ];

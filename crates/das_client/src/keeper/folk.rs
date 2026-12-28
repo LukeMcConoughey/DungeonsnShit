@@ -229,7 +229,7 @@ fn walk(
         // Theirs always, yours only when it matters, or nobody can tell what is what.
         let hurt = if foe { share < 0.995 } else { u.kind != Kind::Imp && share < 0.55 };
         if foe && u.kind == Kind::Lord && !bare {
-            crowned(&mut fx, place(pos, high + 0.30), place(pos, 0.13), wide.max(0.9));
+            crowned(&mut fx, place(pos, 0.13), wide.max(0.9));
         }
         // The Lord has one at the top of the screen.
         if u.kind != Kind::Lord && (hovered || hurt) && !bare {
@@ -333,29 +333,14 @@ const DIGITS: [u16; 10] = [
     0b111_101_111_001_111,
 ];
 
-/// Nobody should have to look for the Lord.
-fn crowned(fx: &mut Fx, at: Vec3, feet: Vec3, wide: f32) {
+/// Nobody should have to look for the Lord. The clothes do the rest.
+fn crowned(fx: &mut Fx, feet: Vec3, wide: f32) {
     let gold = LinearRgba::new(1.9, 1.15, 0.30, 0.95);
     let clear = gold.with_alpha(0.0);
-    let beat = 1.0 + fx.pulse(2.4) * 0.05;
-    let r = wide * beat;
+    let r = wide * (1.0 + fx.pulse(2.4) * 0.05);
     fx.light.ring(feet, r - 0.22, r, clear, gold);
     fx.light.ring(feet, r, r + 0.10, gold, clear);
     fx.light.ring(feet, r + 0.20, r + 0.26, gold.with_alpha(0.5), gold.with_alpha(0.5));
-    let (right, up) = (fx.right, fx.up);
-    let p = |x: f32, y: f32| at + right * x + up * y;
-    for (grow, c) in
-        [(0.05, LinearRgba::new(0.0, 0.0, 0.0, 0.9)), (0.0, LinearRgba::new(1.0, 0.66, 0.16, 1.0))]
-    {
-        let g = grow;
-        fx.overlay
-            .quad([p(-0.30 - g, -g), p(0.30 + g, -g), p(0.30 + g, 0.11 + g), p(-0.30 - g, 0.11 + g)], [c; 4]);
-        for (x, tall) in [(-0.22, 0.30), (0.0, 0.42), (0.22, 0.30)] {
-            let half = 0.10 + g;
-            let tip = p(x, tall + g * 1.6);
-            fx.overlay.quad([p(x - half, 0.08), p(x + half, 0.08), tip, tip], [c; 4]);
-        }
-    }
 }
 
 /// Health, with the level beside it.

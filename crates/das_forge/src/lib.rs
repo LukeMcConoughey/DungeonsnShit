@@ -164,6 +164,8 @@ pub fn models() -> Vec<Model> {
     all.extend(things::all());
     all.extend(keep::all());
     all.extend(pomp::all());
+    // One of the things in the pictures also hangs about in the Parish.
+    all.extend(stills::subjects().into_iter().filter(|m| m.name == "bell"));
     all
 }
 

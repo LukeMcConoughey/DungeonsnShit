@@ -57,8 +57,12 @@ fn unpack(
             extension: Stone { look: StoneLook { moss, look, tint, cast }, detail: detail.clone() },
         })
     };
-    let stone =
-        weathered(LinearRgba::new(0.040, 0.052, 0.022, 0.38), Vec4::new(1.0, 0.18, 2.6, 5.0), Vec4::ZERO, Vec4::ONE);
+    let stone = weathered(
+        LinearRgba::new(0.040, 0.052, 0.022, 0.38),
+        Vec4::new(1.0, 0.18, 2.6, 5.0),
+        Vec4::ZERO,
+        Vec4::ONE,
+    );
     let dry = Vec4::new(1.0, -1.4, 3.5, 4.0);
     let bare = LinearRgba::new(0.05, 0.06, 0.02, 0.22);
     let yard = weathered(bare, dry, Vec4::ZERO, Vec4::new(0.84, 0.78, 0.74, 0.55));

@@ -930,10 +930,12 @@ fn portal() -> Model {
         let r = Vec2::new(p.x, p.z).length();
         (p.y + 0.33 - r * 0.14).max(r - 2.0).max(-0.39 - p.y) * 0.7
     });
-    Model::prop("portal")
-        .with(ring, CRAG, 0.050, 2600)
-        .with(horns, BONE, 0.035, 1500)
-        .with(dark, ember([0.020, 0.003, 0.045]), 0.07, 300)
+    Model::prop("portal").with(ring, CRAG, 0.050, 2600).with(horns, BONE, 0.035, 1500).with(
+        dark,
+        ember([0.020, 0.003, 0.045]),
+        0.07,
+        300,
+    )
 }
 
 /// Where the heroes come from: a rope, a hole and daylight.

@@ -328,7 +328,12 @@ fn build(
             e.insert((
                 label(&art.text_font, name, 14.0, DIM),
                 TextLayout::justify(Justify::Center),
-                Node { bottom: px(-24), width: percent(100), justify_content: JustifyContent::Center, ..absolute() },
+                Node {
+                    bottom: px(-24),
+                    width: percent(100),
+                    justify_content: JustifyContent::Center,
+                    ..absolute()
+                },
             ));
         });
         value
@@ -439,7 +444,8 @@ fn build(
         e.insert((text(17.0, BONE), Node { flex_shrink: 1.0, ..default() }));
     });
     let close = add(advice, &mut |e| {
-        let node = Node { padding: UiRect::axes(px(9), px(2)), align_self: AlignSelf::FlexStart, ..default() };
+        let node =
+            Node { padding: UiRect::axes(px(9), px(2)), align_self: AlignSelf::FlexStart, ..default() };
         e.insert(pressable(Act::Hush, node)).insert(Pickable::default());
     });
     add(close, &mut |e| {
@@ -670,7 +676,12 @@ fn deal(
     let pictures = &mut deck.pictures;
     commands.entity(deck.cards).with_children(|p| {
         if learnt {
-            p.spawn(label(&art.text_font, "There is nothing left to learn. Nobody has told the Bloaters.", 18.0, DIM));
+            p.spawn(label(
+                &art.text_font,
+                "There is nothing left to learn. Nobody has told the Bloaters.",
+                18.0,
+                DIM,
+            ));
         }
         for (i, card) in cards.into_iter().enumerate() {
             let name = still(card);
@@ -881,7 +892,11 @@ fn about(k: &Keep, card: Card) -> (String, String) {
         Card::Topic(w) => {
             let (name, text) = about(k, Card::Work(w));
             let whole = k.def.research.iter().find(|r| r.what == w).map_or(0.0, |r| r.study);
-            let _ = write!(s, "{}\n\nClick to set your readers to it. It is {whole:.0} pages long.", text.replace(missing, "").trim_end());
+            let _ = write!(
+                s,
+                "{}\n\nClick to set your readers to it. It is {whole:.0} pages long.",
+                text.replace(missing, "").trim_end()
+            );
             (name, s)
         }
         Card::Work(What::Craft(c)) => {
@@ -941,7 +956,8 @@ fn about(k: &Keep, card: Card) -> (String, String) {
             let mine = |u: &&Unit| u.kind == c && u.side == Side::Keeper && c != Kind::Imp;
             for u in k.units.iter().filter(mine).take(7) {
                 let t = &k.def.temper(u.temper).name;
-                let _ = write!(s, "\n{}, {}, level {}, {} killed", u.name, t.to_lowercase(), u.level, u.kills);
+                let _ =
+                    write!(s, "\n{}, {}, level {}, {} killed", u.name, t.to_lowercase(), u.level, u.kills);
             }
             s.push_str("\n\nClick to pick one up. Right click to see where it is.");
             (d.name.clone(), s)
@@ -1001,12 +1017,7 @@ fn explain(
         && let Some(u) = grasp.unit.and_then(|u| k.unit(u))
     {
         let temper = k.def.temper(u.temper);
-        let mut s = format!(
-            "Level {}   {:.0} of {:.0} health",
-            u.level,
-            u.health.max(0.0),
-            u.max_health,
-        );
+        let mut s = format!("Level {}   {:.0} of {:.0} health", u.level, u.health.max(0.0), u.max_health,);
         if u.kind != Kind::Imp {
             let _ = write!(s, "\n{}. {}\n{}", temper.name, temper.text, state(u));
             let _ = write!(s, ".  {} killed.  Paid {}.", u.kills, k.wage(u));
@@ -1098,7 +1109,10 @@ fn speak(
         *turn += 1;
         deck.said = 4.0 + text.len() as f32 * 0.035;
         paint.text(deck.voice_text, &text);
-        let grave = matches!(*line, "heart" | "wave" | "lord" | "warning" | "unpaid" | "lost" | "thief" | "burning" | "door");
+        let grave = matches!(
+            *line,
+            "heart" | "wave" | "lord" | "warning" | "unpaid" | "lost" | "thief" | "burning" | "door"
+        );
         paint.color(deck.voice_text, if grave { BAD } else { BONE });
     }
     deck.said -= dt;
@@ -1125,8 +1139,14 @@ fn advice(k: &Keep, charged: bool, held: bool) -> [(bool, &'static str); 10] {
             k.map.portal_open(),
             "Dig a way to the portal, the purple light on the map. Minions come from there once its edge is yours.",
         ),
-        (has(Room::Training, 6), "Lay a Training Pit. Six tiles bring Archers, and everybody learns to hit harder."),
-        (has(Room::Library, 6), "Lay a Library. Choose under Study what those who read there should work on."),
+        (
+            has(Room::Training, 6),
+            "Lay a Training Pit. Six tiles bring Archers, and everybody learns to hit harder.",
+        ),
+        (
+            has(Room::Library, 6),
+            "Lay a Library. Choose under Study what those who read there should work on.",
+        ),
         (
             Room::ALL.iter().any(|r| has(*r, 9)),
             "A room of three by three tiles gets a centrepiece. It is how one tells a dungeon from a hole.",
@@ -1135,7 +1155,10 @@ fn advice(k: &Keep, charged: bool, held: bool) -> [(bool, &'static str); 10] {
             held || k.wave > 1,
             "Click minions to pick them up, with Shift for all of them nearby, and click again to drop them beside the heroes. Space stops time while you think.",
         ),
-        (charged, "Choose a spell and hold the button down. The rings fill, and it lands harder. Try it with Bolt."),
+        (
+            charged,
+            "Choose a spell and hold the button down. The rings fill, and it lands harder. Try it with Bolt.",
+        ),
     ]
 }
 
@@ -1380,7 +1403,13 @@ fn conclude(
             p.spawn(stack(FlexDirection::Row, 22.0)).with_children(|p| {
                 let frame = |size: f32| {
                     (
-                        Node { width: px(size), height: px(size), border: px(2).into(), flex_shrink: 0.0, ..default() },
+                        Node {
+                            width: px(size),
+                            height: px(size),
+                            border: px(2).into(),
+                            flex_shrink: 0.0,
+                            ..default()
+                        },
                         BorderColor::all(BRASS),
                     )
                 };
@@ -1388,19 +1417,29 @@ fn conclude(
                 p.spawn(Node { width: px(290), ..stack(FlexDirection::Column, 5.0) }).with_children(|p| {
                     let mut rows = vec![
                         ("Heroes killed".to_owned(), k.kills.to_string()),
-                        ("Attacks survived".into(), if won { land.waves.len() } else { k.wave.saturating_sub(1) }.to_string()),
+                        (
+                            "Attacks survived".into(),
+                            if won { land.waves.len() } else { k.wave.saturating_sub(1) }.to_string(),
+                        ),
                         ("Minions left".into(), k.minions().count().to_string()),
                         ("Time".into(), clock(k.time)),
                     ];
                     if let Some(u) = best {
-                        rows.push((format!("Best of them, {}", k.called(u.id)), format!("{} killed", u.kills)));
+                        rows.push((
+                            format!("Best of them, {}", k.called(u.id)),
+                            format!("{} killed", u.kills),
+                        ));
                     }
                     for (name, value) in rows {
-                        p.spawn(Node { justify_content: JustifyContent::SpaceBetween, column_gap: px(8), ..default() })
-                            .with_children(|p| {
-                                p.spawn(label(&art.text_font, name, 17.0, DIM));
-                                p.spawn(label(&art.bold_font, value, 17.0, GOLD));
-                            });
+                        p.spawn(Node {
+                            justify_content: JustifyContent::SpaceBetween,
+                            column_gap: px(8),
+                            ..default()
+                        })
+                        .with_children(|p| {
+                            p.spawn(label(&art.text_font, name, 17.0, DIM));
+                            p.spawn(label(&art.bold_font, value, 17.0, GOLD));
+                        });
                     }
                 });
                 // How it went, for whoever was not there.
@@ -1429,11 +1468,14 @@ fn conclude(
                                 ImageNode::new(still),
                                 Pickable::IGNORE,
                             ));
-                            p.spawn((Node { flex_shrink: 1.0, ..stack(FlexDirection::Column, 3.0) }, Pickable::IGNORE))
-                                .with_children(|p| {
-                                    p.spawn(label(&art.bold_font, &d.name, 18.0, GOLD));
-                                    p.spawn(label(&art.text_font, &d.text, 15.0, BONE));
-                                });
+                            p.spawn((
+                                Node { flex_shrink: 1.0, ..stack(FlexDirection::Column, 3.0) },
+                                Pickable::IGNORE,
+                            ))
+                            .with_children(|p| {
+                                p.spawn(label(&art.bold_font, &d.name, 18.0, GOLD));
+                                p.spawn(label(&art.text_font, &d.text, 15.0, BONE));
+                            });
                         });
                     }
                 });

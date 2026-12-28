@@ -207,8 +207,10 @@ mod tests {
 
     #[test]
     fn everybody_can_be_heard_and_nobody_breaks_the_speakers() {
-        let calls = Kind::ALL.into_iter().flat_map(|k| Call::ALL.map(|c| (format!("{k:?} {c:?}"), call(k, c))));
-        let others = [("mumble", mumble(1)), ("thump", thump(false)), ("thump", thump(true)), ("drum", drum())];
+        let calls =
+            Kind::ALL.into_iter().flat_map(|k| Call::ALL.map(|c| (format!("{k:?} {c:?}"), call(k, c))));
+        let others =
+            [("mumble", mumble(1)), ("thump", thump(false)), ("thump", thump(true)), ("drum", drum())];
         for (name, s) in calls.chain(others.map(|(n, s)| (n.to_owned(), s))) {
             let top = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(s.iter().all(|v| v.is_finite()), "{name} is not a sound");

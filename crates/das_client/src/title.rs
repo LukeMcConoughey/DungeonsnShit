@@ -33,7 +33,12 @@ pub fn plugin(app: &mut App) {
         // Not on entering the state: the first entry comes before start-up systems.
         .add_systems(
             Update,
-            (set_table.run_if(not(any_with_component::<Table>)), set_hearth.run_if(not(any_with_component::<Hearth>)), pose_table, warm)
+            (
+                set_table.run_if(not(any_with_component::<Table>)),
+                set_hearth.run_if(not(any_with_component::<Hearth>)),
+                pose_table,
+                warm,
+            )
                 .chain()
                 .run_if(in_state(Screen::Menu)),
         )

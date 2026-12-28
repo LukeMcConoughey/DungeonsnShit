@@ -4,7 +4,7 @@
 use crate::{
     def::{Kind, Spell, What},
     map::{Ground, middle, square, tile},
-    world::{Blaze, Banner, Doing, Event, Field, Goal, Keep, Side},
+    world::{Banner, Blaze, Doing, Event, Field, Goal, Keep, Side},
 };
 use glam::Vec2;
 

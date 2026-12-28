@@ -606,7 +606,11 @@ fn throb(
             commands.spawn((
                 Hum,
                 AudioPlayer(sounds.charge.clone()),
-                PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.40 * effects), ..default() },
+                PlaybackSettings {
+                    mode: PlaybackMode::Loop,
+                    volume: Volume::Linear(0.40 * effects),
+                    ..default()
+                },
             ));
         } else if now > *level {
             // Each step is a note higher.

@@ -361,7 +361,8 @@ fn feel(
         grasp.away = true;
         return;
     };
-    grasp.away = *panel != Panel::None || super::panel::covers(at / scale.0, size / scale.0)
+    grasp.away = *panel != Panel::None
+        || super::panel::covers(at / scale.0, size / scale.0)
         || buttons.iter().any(Hovered::get);
     let Ok(ray) = camera.0.viewport_to_world(camera.1, at) else { return };
     let (from, dir) = (ray.origin, *ray.direction);
@@ -439,10 +440,7 @@ fn act(
     }
     if let Some(u) = k.ridden.and_then(|r| k.unit(r)) {
         let held = |a: Action| f32::from(u8::from(devices.held(settings.bind(a))));
-        let go = Vec2::new(
-            held(Action::Right) - held(Action::Left),
-            held(Action::Down) - held(Action::Up),
-        );
+        let go = Vec2::new(held(Action::Right) - held(Action::Left), held(Action::Down) - held(Action::Up));
         let to = (g.cursor - u.pos).normalize_or(u.dir);
         let strike = mouse.pressed(MouseButton::Left) && !g.away;
         let dir = if strike { to } else { Vec2::from_angle(-g.yaw).rotate(go).clamp_length_max(1.0) };

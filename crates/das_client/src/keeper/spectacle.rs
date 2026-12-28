@@ -404,7 +404,8 @@ fn strike(fx: &mut Fx, b: &Bolt) {
         }
         p
     };
-    let trunk = path(b.at + Vec3::new(kink(seed, 5.0) * 2.0, HIGH, kink(seed, 6.0) * 2.0), b.at, 1.7, seed, 5);
+    let trunk =
+        path(b.at + Vec3::new(kink(seed, 5.0) * 2.0, HIGH, kink(seed, 6.0) * 2.0), b.at, 1.7, seed, 5);
     let right = fx.right;
     let mut draw = |line: &[Vec3], width: f32, fade: f32| {
         let n = line.len() as f32;
@@ -427,7 +428,11 @@ fn strike(fx: &mut Fx, b: &Bolt) {
         let i = 6 + (kink(seed, f as f32 + 20.0).abs() * 20.0) as usize;
         let from = trunk[i.min(trunk.len() - 1)];
         let to = from
-            + Vec3::new(kink(seed, f as f32 + 40.0) * 3.0, -1.6 - kink(seed, f as f32).abs() * 1.8, kink(seed, f as f32 + 60.0) * 2.4);
+            + Vec3::new(
+                kink(seed, f as f32 + 40.0) * 3.0,
+                -1.6 - kink(seed, f as f32).abs() * 1.8,
+                kink(seed, f as f32 + 60.0) * 2.4,
+            );
         draw(&path(from, to, 0.6, seed + f as f32 * 3.0, 3), wide * 0.45, fade * 0.8);
     }
 }
@@ -468,7 +473,8 @@ fn linger(
             let soot = LinearRgba::new(0.006, 0.005, 0.008, 0.9);
             fx.mark(b.at.xz(), 0.8 + b.power * 0.15, soot);
             for i in 0..5 {
-                let d = Vec2::from_angle(i as f32 * 1.257 + b.seed) * (0.7 + (b.seed * 3.1 + i as f32).sin() * 0.25);
+                let d = Vec2::from_angle(i as f32 * 1.257 + b.seed)
+                    * (0.7 + (b.seed * 3.1 + i as f32).sin() * 0.25);
                 fx.mark(b.at.xz() + d, 0.34, soot);
             }
             for _ in 0..9 {

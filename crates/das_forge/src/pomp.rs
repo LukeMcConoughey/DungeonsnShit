@@ -80,7 +80,8 @@ fn door() -> Model {
             .collect::<Vec<_>>(),
         0.0,
     );
-    let ring = |s: f32| hoop(Vec3::ZERO, 0.13, Vec2::splat(0.026)).rx(FRAC_PI_2).moved(v(0.0, 0.92, 0.17 * s));
+    let ring =
+        |s: f32| hoop(Vec3::ZERO, 0.13, Vec2::splat(0.026)).rx(FRAC_PI_2).moved(v(0.0, 0.92, 0.17 * s));
     let faces = skull().sized(2.3).moved(v(0.0, 1.10, 0.06));
     let back = faces.ry(PI);
     Model::prop("keep_door")
@@ -112,13 +113,11 @@ fn idol() -> Model {
     .worn(0.03, |p| ((p.x.abs() * 22.0 + p.y * 14.0).sin() * 0.5 + 0.5) * 0.022);
     let eyes = ball(v(0.135, 0.93, 0.30), 0.062).both();
     let crown = join(
-        [hoop(v(0.0, 1.28, -0.02), 0.31, Vec2::new(0.035, 0.05))]
-            .into_iter()
-            .chain((0..7).map(|i| {
-                limb(v(0.31, 1.28, 0.0), v(0.37, 1.56, 0.0), 0.040, 0.008)
-                    .ry(i as f32 * TAU / 7.0)
-                    .moved(v(0.0, 0.0, -0.02))
-            })),
+        [hoop(v(0.0, 1.28, -0.02), 0.31, Vec2::new(0.035, 0.05))].into_iter().chain((0..7).map(|i| {
+            limb(v(0.31, 1.28, 0.0), v(0.37, 1.56, 0.0), 0.040, 0.008)
+                .ry(i as f32 * TAU / 7.0)
+                .moved(v(0.0, 0.0, -0.02))
+        })),
         0.02,
     );
     let coins = join(
@@ -198,7 +197,11 @@ fn cauldron() -> Model {
         .within(&block(v(0.0, 0.5, 0.0), v(1.0, 0.56, 1.0), 0.0))
         .and(&hoop(v(0.0, 1.05, 0.0), 0.61, Vec2::new(0.055, 0.045)), 0.02)
         .lumpy(0.12, 0.010, 4);
-    let legs = ringed(3, chain(&[(v(0.42, 0.40, 0.0), 0.075), (v(0.62, 0.18, 0.0), 0.06), (v(0.60, 0.0, 0.0), 0.085)], 0.04), 0.4);
+    let legs = ringed(
+        3,
+        chain(&[(v(0.42, 0.40, 0.0), 0.075), (v(0.62, 0.18, 0.0), 0.06), (v(0.60, 0.0, 0.0), 0.085)], 0.04),
+        0.4,
+    );
     let stew = drum(v(0.0, 0.96, 0.0), 0.05, 0.57, 0.57, 0.02)
         .worn(0.05, |p| rough(p * 5.0, 6) * 0.03 + ((p.x * 11.0).sin() * (p.z * 9.0).cos()) * 0.012);
     let bits = join(
@@ -210,19 +213,17 @@ fn cauldron() -> Model {
         0.0,
     );
     let hand = join(
-        [limb(v(-0.28, 0.90, 0.34), v(-0.32, 1.26, 0.40), 0.055, 0.042)]
-            .into_iter()
-            .chain((0..4).map(|i| {
-                let a = i as f32 * 0.4 - 0.6;
-                chain(
-                    &[
-                        (v(-0.32, 1.26, 0.40), 0.030),
-                        (v(-0.32 + a.sin() * 0.09, 1.38, 0.42), 0.020),
-                        (v(-0.32 + a.sin() * 0.13, 1.42, 0.50), 0.012),
-                    ],
-                    0.02,
-                )
-            })),
+        [limb(v(-0.28, 0.90, 0.34), v(-0.32, 1.26, 0.40), 0.055, 0.042)].into_iter().chain((0..4).map(|i| {
+            let a = i as f32 * 0.4 - 0.6;
+            chain(
+                &[
+                    (v(-0.32, 1.26, 0.40), 0.030),
+                    (v(-0.32 + a.sin() * 0.09, 1.38, 0.42), 0.020),
+                    (v(-0.32 + a.sin() * 0.13, 1.42, 0.50), 0.012),
+                ],
+                0.02,
+            )
+        })),
         0.02,
     );
     let logs = join(
@@ -233,7 +234,12 @@ fn cauldron() -> Model {
     let fire = ringed(5, egg(v(0.26, 0.20, 0.0), v(0.075, 0.16, 0.06)), 0.3);
     Model::prop("great_cauldron")
         .with(bowl.and(&legs, 0.03), IRON, 0.026, 2200)
-        .with(stew, Paint { base: [0.34, 0.33, 0.085], alt: [0.24, 0.20, 0.05], rough: 0.18, ..GORE }, 0.026, 700)
+        .with(
+            stew,
+            Paint { base: [0.34, 0.33, 0.085], alt: [0.24, 0.20, 0.05], rough: 0.18, ..GORE },
+            0.026,
+            700,
+        )
         .with(bits, BONE, 0.016, 1700)
         .with(hand, Paint::new(Matter::Flesh, [0.42, 0.37, 0.30], [0.32, 0.26, 0.24], 0.5), 0.013, 700)
         .with(logs, OAK, 0.020, 600)
@@ -303,20 +309,26 @@ fn orrery() -> Model {
         [ring(0.82, 0.25, 0.10, 0.030), ring(0.70, 1.25, 0.55, 0.026), ring(0.58, -0.85, 1.1, 0.024)],
         0.0,
     );
-    let cradle = chain(&[(v(0.0, 0.62, 0.0), 0.05), (v(0.46, 0.72, 0.0), 0.040), (v(0.80, 1.18, 0.0), 0.030)], 0.03).both();
+    let cradle =
+        chain(&[(v(0.0, 0.62, 0.0), 0.05), (v(0.46, 0.72, 0.0), 0.040), (v(0.80, 1.18, 0.0), 0.030)], 0.03)
+            .both();
     let head = skull().sized(3.3).moved(v(0.0, 1.00, -0.02));
     let world = |a: f32, r: f32, y: f32, s: f32| ball(mid + v(a.cos() * r, y, a.sin() * r), s);
-    let worlds = join([world(0.6, 0.82, 0.14, 0.085), world(2.9, 0.70, -0.30, 0.070), world(4.4, 0.60, 0.33, 0.055)], 0.0);
-    let eyes = ball(v(0.096, 1.365, 0.215), 0.045).both();
-    let books = join(
-        (0..7).map(|i| {
-            let a = i as f32 * 0.9;
-            block(v(0.0, 0.06 + (i % 3) as f32 * 0.11, 0.0), v(0.17, 0.05, 0.12), 0.012)
-                .ry(a * 1.7)
-                .moved(v(a.cos() * 0.68, 0.0, a.sin() * 0.68))
-        }),
+    let worlds = join(
+        [world(0.6, 0.82, 0.14, 0.085), world(2.9, 0.70, -0.30, 0.070), world(4.4, 0.60, 0.33, 0.055)],
         0.0,
     );
+    let eyes = ball(v(0.096, 1.365, 0.215), 0.045).both();
+    let books =
+        join(
+            (0..7).map(|i| {
+                let a = i as f32 * 0.9;
+                block(v(0.0, 0.06 + (i % 3) as f32 * 0.11, 0.0), v(0.17, 0.05, 0.12), 0.012)
+                    .ry(a * 1.7)
+                    .moved(v(a.cos() * 0.68, 0.0, a.sin() * 0.68))
+            }),
+            0.0,
+        );
     Model::prop("great_orrery")
         .with(foot, BASALT, 0.024, 900)
         .with(rings.and(&cradle, 0.0), GILT, 0.014, 2800)
@@ -366,18 +378,36 @@ fn effigy() -> Model {
         }),
         0.035,
     )
-    .and(&chain(&[(v(0.05, 1.45, -0.10), 0.07), (v(0.26, 1.90, -0.18), 0.06), (v(0.50, 2.02, -0.24), 0.035)], 0.04), 0.03)
+    .and(
+        &chain(
+            &[(v(0.05, 1.45, -0.10), 0.07), (v(0.26, 1.90, -0.18), 0.06), (v(0.50, 2.02, -0.24), 0.035)],
+            0.04,
+        ),
+        0.03,
+    )
     .both();
     let candles = join(
-        [v(0.70, 0.70, 0.42), v(-0.70, 0.70, 0.42), v(0.58, 0.70, 0.50), v(-0.50, 0.70, 0.48), v(0.0, 0.70, 0.50)]
-            .into_iter()
-            .enumerate()
-            .map(|(i, p)| limb(p, p + v(0.0, 0.10 + (i % 3) as f32 * 0.05, 0.0), 0.036, 0.030)),
+        [
+            v(0.70, 0.70, 0.42),
+            v(-0.70, 0.70, 0.42),
+            v(0.58, 0.70, 0.50),
+            v(-0.50, 0.70, 0.48),
+            v(0.0, 0.70, 0.50),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| limb(p, p + v(0.0, 0.10 + (i % 3) as f32 * 0.05, 0.0), 0.036, 0.030)),
         0.0,
     );
     let flames = join(
-        [v(0.70, 0.86, 0.42), v(-0.70, 0.91, 0.42), v(0.58, 0.96, 0.50), v(-0.50, 0.86, 0.48), v(0.0, 0.91, 0.50)]
-            .map(|p| egg(p, v(0.022, 0.050, 0.022))),
+        [
+            v(0.70, 0.86, 0.42),
+            v(-0.70, 0.91, 0.42),
+            v(0.58, 0.96, 0.50),
+            v(-0.50, 0.86, 0.48),
+            v(0.0, 0.91, 0.50),
+        ]
+        .map(|p| egg(p, v(0.022, 0.050, 0.022))),
         0.0,
     );
     Model::prop("great_effigy")
@@ -424,21 +454,27 @@ fn maiden() -> Model {
     let front = spikes(true).moved(-hinge).ry(-1.95).moved(hinge);
     let base = drum(v(0.0, 0.05, 0.0), 0.05, 0.62, 0.56, 0.02).lumpy(0.1, 0.012, 7);
     let pool = egg(v(0.12, 0.10, 0.34), v(0.40, 0.022, 0.30)).lumpy(0.12, 0.02, 8);
-    let chains = join(
-        (0..14).map(|i| {
-            let t = i as f32 / 13.0;
-            hoop(Vec3::ZERO, 0.042, Vec2::splat(0.013))
-                .rx(if i % 2 == 0 { 0.0 } else { FRAC_PI_2 })
-                .moved(v(0.42 + t * 0.32, 1.30 - t * 1.18 + (t * PI).sin() * -0.1, 0.12))
-        }),
-        0.0,
-    );
+    let chains =
+        join(
+            (0..14).map(|i| {
+                let t = i as f32 / 13.0;
+                hoop(Vec3::ZERO, 0.042, Vec2::splat(0.013))
+                    .rx(if i % 2 == 0 { 0.0 } else { FRAC_PI_2 })
+                    .moved(v(0.42 + t * 0.32, 1.30 - t * 1.18 + (t * PI).sin() * -0.1, 0.12))
+            }),
+            0.0,
+        );
     let face = skull().sized(1.9).moved(v(0.0, 1.70, -0.10));
     Model::prop("great_maiden")
         .with(back.and(&lid, 0.0), IRON, 0.020, 3600)
         .with(spikes(false).and(&front, 0.0), STEEL, 0.010, 1300)
         .with(base, BASALT, 0.026, 500)
-        .with(pool, Paint { base: [0.42, 0.018, 0.014], alt: [0.28, 0.010, 0.010], rough: 0.10, ..GORE }, 0.024, 300)
+        .with(
+            pool,
+            Paint { base: [0.42, 0.018, 0.014], alt: [0.28, 0.010, 0.010], rough: 0.10, ..GORE },
+            0.024,
+            300,
+        )
         .with(chains, IRON, 0.009, 800)
         .with(face, BONE, 0.016, 700)
 }
@@ -453,8 +489,11 @@ fn war_drum() -> Model {
         let stave = ((q.y.atan2(q.x) / TAU * 22.0).fract() - 0.5).abs();
         ((r - belly).max(q.z.abs() - 0.49) + (1.0 - (stave / 0.06).min(1.0)) * 0.014) * 0.6
     });
-    let skin = |s: f32| drum(Vec3::ZERO, 0.045, 0.70, 0.70, 0.01).rx(FRAC_PI_2).moved(mid + v(0.0, 0.0, 0.50 * s));
-    let hoops = |s: f32| hoop(Vec3::ZERO, 0.745, Vec2::new(0.040, 0.045)).rx(FRAC_PI_2).moved(mid + v(0.0, 0.0, 0.48 * s));
+    let skin =
+        |s: f32| drum(Vec3::ZERO, 0.045, 0.70, 0.70, 0.01).rx(FRAC_PI_2).moved(mid + v(0.0, 0.0, 0.50 * s));
+    let hoops = |s: f32| {
+        hoop(Vec3::ZERO, 0.745, Vec2::new(0.040, 0.045)).rx(FRAC_PI_2).moved(mid + v(0.0, 0.0, 0.48 * s))
+    };
     let studs = join(
         (0..18).flat_map(|i| {
             let a = i as f32 * TAU / 18.0;
@@ -492,15 +531,30 @@ fn war_drum() -> Model {
         0.0,
     );
     let horns = chain(
-        &[(v(0.52, 1.72, 0.0), 0.10), (v(0.86, 1.98, 0.0), 0.075), (v(0.88, 2.38, 0.0), 0.045), (v(0.66, 2.62, 0.0), 0.010)],
+        &[
+            (v(0.52, 1.72, 0.0), 0.10),
+            (v(0.86, 1.98, 0.0), 0.075),
+            (v(0.88, 2.38, 0.0), 0.045),
+            (v(0.66, 2.62, 0.0), 0.010),
+        ],
         0.05,
     )
     .both();
     Model::prop("great_drum")
         .with(shell, Paint { base: [0.42, 0.075, 0.055], alt: [0.28, 0.05, 0.04], ..OAK }, 0.026, 1700)
-        .with(skin(1.0).and(&skin(-1.0), 0.0), Paint { base: [0.60, 0.50, 0.36], alt: [0.48, 0.38, 0.26], ..LINEN }, 0.024, 700)
+        .with(
+            skin(1.0).and(&skin(-1.0), 0.0),
+            Paint { base: [0.60, 0.50, 0.36], alt: [0.48, 0.38, 0.26], ..LINEN },
+            0.024,
+            700,
+        )
         .with(hoops(1.0).and(&hoops(-1.0), 0.0).and(&studs, 0.0), IRON, 0.018, 1700)
-        .with(sign(1.0).and(&sign(-1.0), 0.0), Paint { base: [0.40, 0.018, 0.014], alt: [0.28, 0.01, 0.01], ..GORE }, 0.014, 900)
+        .with(
+            sign(1.0).and(&sign(-1.0), 0.0),
+            Paint { base: [0.40, 0.018, 0.014], alt: [0.28, 0.01, 0.01], ..GORE },
+            0.014,
+            900,
+        )
         .with(trestle, OAK, 0.024, 700)
         .with(horns, BONE, 0.018, 900)
 }
@@ -586,7 +640,12 @@ fn maw() -> Model {
 /// What comes out of it.
 fn claws() -> Model {
     let arm = chain(
-        &[(v(0.0, -0.3, 0.0), 0.10), (v(0.05, 0.40, 0.0), 0.075), (v(-0.05, 0.95, 0.05), 0.055), (v(0.0, 1.10, 0.10), 0.075)],
+        &[
+            (v(0.0, -0.3, 0.0), 0.10),
+            (v(0.05, 0.40, 0.0), 0.075),
+            (v(-0.05, 0.95, 0.05), 0.055),
+            (v(0.0, 1.10, 0.10), 0.075),
+        ],
         0.05,
     )
     .worn(0.03, |p| ((p.y * 18.0 + noise(p * 5.0, 2) * 3.0).sin() * 0.5 + 0.5) * 0.02);

@@ -316,7 +316,8 @@ impl Settings {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (apply_settings.run_if(resource_changed::<Settings>), fit_interface, ease_off)).add_systems(Last, hold_back);
+    app.add_systems(Update, (apply_settings.run_if(resource_changed::<Settings>), fit_interface, ease_off))
+        .add_systems(Last, hold_back);
 }
 
 /// Waits out the rest of a frame when there is a limit.

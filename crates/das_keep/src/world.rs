@@ -1135,7 +1135,7 @@ impl Keep {
                 for j in i + 1..self.units.len() {
                     let (a, b) = (&self.units[i], &self.units[j]);
                     let gap = a.pos - b.pos;
-                    if gap.length_squared() > 1.4 || a.held() || b.held() || !a.alive() || !b.alive() {
+                    if gap.length_squared() > 1.9 || a.held() || b.held() || !a.alive() || !b.alive() {
                         continue;
                     }
                     let strolling = |u: &Unit| u.doing == Doing::Walk || u.kind == Kind::Imp;
@@ -1143,7 +1143,7 @@ impl Keep {
                     let room = girth(a.kind) + girth(b.kind);
                     // An army marches in open order; everyone else has a corridor to share.
                     let room = match a.side == b.side && (strolling(a) || strolling(b)) {
-                        true if a.side == Side::Heroes => room * 0.85,
+                        true if a.side == Side::Heroes => room * 1.45,
                         true => room * 0.55,
                         false => room,
                     };

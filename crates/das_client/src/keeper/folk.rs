@@ -157,7 +157,8 @@ fn walk(
         let foe = u.side == Side::Heroes;
         let cue = cue(u, pos, k.time + reign.blend * das_keep::DT);
         let Some(e) = folk.live.get(&u.id) else {
-            let e = spawn_kept(&mut commands, &mut stage, &mut shop, &content, u.kind, foe, k.charter.land, &cue);
+            let e =
+                spawn_kept(&mut commands, &mut stage, &mut shop, &content, u.kind, foe, k.charter.land, &cue);
             folk.live.insert(u.id, e);
             continue;
         };
@@ -201,7 +202,11 @@ fn walk(
         let hurt = if foe { share < 0.98 } else { share < 0.55 && u.kind != Kind::Imp };
         // The Lord has one at the top of the screen.
         if u.kind != Kind::Lord && (hovered || hurt) {
-            let c = if foe { LinearRgba::new(0.10, 0.36, 0.85, 1.0) } else { settings.vision.health().to_linear() };
+            let c = if foe {
+                LinearRgba::new(0.10, 0.36, 0.85, 1.0)
+            } else {
+                settings.vision.health().to_linear()
+            };
             bar(&mut fx, place(pos, high + 0.35), u, c);
         }
         if u.load > 0 && fx.chance(dt * 5.0) {
@@ -422,7 +427,7 @@ fn blaze(fx: &mut Fx, k: &Keep, f: &Field, dt: f32) {
     let gas = f.sort == Blaze::Gas;
     let (c, style) = match f.sort {
         Blaze::Gas => (LinearRgba::new(0.42, 0.72, 0.10, 0.62 * fade), Style::Venom),
-        Blaze::Hell(_) => (LinearRgba::new(0.62, 0.105, 0.016, 0.8 * fade), Style::Fire),
+        Blaze::Hell(_) => (LinearRgba::new(0.44, 0.066, 0.010, 0.8 * fade), Style::Fire),
         _ => (LinearRgba::new(1.0, 0.34, 0.07, 0.8 * fade), Style::Fire),
     };
     let open = |t: IVec2| !k.map.ground(t).solid();
@@ -437,7 +442,7 @@ fn blaze(fx: &mut Fx, k: &Keep, f: &Field, dt: f32) {
     }
     fx.ground.brush(Style::Flat, 0.0);
     if !gas {
-        let edge = LinearRgba::new(1.6, 0.42, 0.06, 0.5 * fade);
+        let edge = LinearRgba::new(0.75, 0.10, 0.01, 0.35 * fade);
         fx.light.ring(at, r * 0.90, r, c.with_alpha(0.0), edge);
     }
     for _ in 0..(r * dt * if gas { 26.0 } else { 38.0 }).ceil() as usize {

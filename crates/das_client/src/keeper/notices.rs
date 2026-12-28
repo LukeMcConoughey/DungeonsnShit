@@ -99,7 +99,12 @@ fn build(
         n
     };
     let column = add(root, &mut |e| {
-        let n = Node { left: px(16), bottom: px(BAR + 14.0), width: px(340), ..stack(FlexDirection::Column, 5.0) };
+        let n = Node {
+            left: px(16),
+            bottom: px(BAR + 14.0),
+            width: px(340),
+            ..stack(FlexDirection::Column, 5.0)
+        };
         e.insert(pinned(n));
     });
     let captives = add(root, &mut |e| {
@@ -117,7 +122,15 @@ fn build(
         e.insert(pinned(n));
     });
     let lord_name = add(lord, &mut |e| {
-        e.insert(label(&art.display_font, "", 25.0, GOLD));
+        e.insert((
+            label(&art.display_font, "", 25.0, GOLD),
+            Node { padding: UiRect::axes(px(26), px(1)), ..default() },
+            BackgroundGradient::from(LinearGradient::to_right(vec![
+                ColorStop::auto(INK.with_alpha(0.0)),
+                ColorStop::auto(INK),
+                ColorStop::auto(INK.with_alpha(0.0)),
+            ])),
+        ));
     });
     add(lord, &mut |e| {
         e.insert((Node { width: px(620), height: px(26), ..default() }, MaterialNode(dial.clone())));
@@ -252,7 +265,12 @@ fn hear(
                 let entity = commands
                     .spawn((ChildOf(notes.column), pressable(act, node)))
                     .insert(BorderColor::all(color))
-                    .with_child(label(&art.text_font, text.clone(), 16.0, if color == DIM { DIM } else { BONE }))
+                    .with_child(label(
+                        &art.text_font,
+                        text.clone(),
+                        16.0,
+                        if color == DIM { DIM } else { BONE },
+                    ))
                     .id();
                 notes.list.push(Notice { text, place: at, color, age: 0.0, entity });
                 if notes.list.len() > MOST {
@@ -304,7 +322,14 @@ fn answer(
     }
 }
 
-fn age(mut commands: Commands, time: Res<Time<Real>>, reign: Res<Reign>, panel: Res<Panel>, mut notes: ResMut<Notices>, mut paint: Painter) {
+fn age(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    reign: Res<Reign>,
+    panel: Res<Panel>,
+    mut notes: ResMut<Notices>,
+    mut paint: Painter,
+) {
     let dt = if reign.frozen() { 0.0 } else { time.delta_secs() };
     notes.list.retain_mut(|n| {
         n.age += dt;
@@ -318,12 +343,7 @@ fn age(mut commands: Commands, time: Res<Time<Real>>, reign: Res<Reign>, panel: 
 }
 
 /// A card for everybody on the rack.
-fn docket(
-    mut commands: Commands,
-    reign: Res<Reign>,
-    art: Res<Art>,
-    mut notes: ResMut<Notices>,
-) {
+fn docket(mut commands: Commands, reign: Res<Reign>, art: Res<Art>, mut notes: ResMut<Notices>) {
     let k = &reign.keep;
     let on: Vec<_> = k.bodies.iter().filter(|b| b.racked.is_some() && b.breathing).take(3).collect();
     let now: Vec<(u32, Sentence)> = on.iter().map(|b| (b.id, b.sentence)).collect();
@@ -333,15 +353,17 @@ fn docket(
     notes.docket = now;
     commands.entity(notes.captives).despawn_related::<Children>().with_children(|p| {
         for b in on {
-            let node = Node {
-                padding: px(12).into(),
-                border: px(1.5).into(),
-                ..stack(FlexDirection::Column, 6.0)
-            };
+            let node =
+                Node { padding: px(12).into(), border: px(1.5).into(), ..stack(FlexDirection::Column, 6.0) };
             p.spawn((node, BackgroundColor(INK), BorderColor::all(BRASS))).with_children(|p| {
                 let name = das_keep::world::title(&k.def, b.kind, &b.name);
                 p.spawn(label(&art.display_font, name, 20.0, GOLD));
-                p.spawn(label(&art.text_font, format!("On the rack, level {}. What is it to be?", b.level), 15.0, DIM));
+                p.spawn(label(
+                    &art.text_font,
+                    format!("On the rack, level {}. What is it to be?", b.level),
+                    15.0,
+                    DIM,
+                ));
                 p.spawn(stack(FlexDirection::Row, 5.0)).with_children(|p| {
                     for (text, s) in [
                         ("Turn".to_owned(), Sentence::Turn),

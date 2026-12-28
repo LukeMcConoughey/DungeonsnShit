@@ -634,7 +634,12 @@ struct Views {
     boons: Vec<Handle<Image>>,
 }
 
-fn hang(mut views: ResMut<Views>, rules: Res<Rules>, library: Res<Library>, mut images: ResMut<Assets<Image>>) {
+fn hang(
+    mut views: ResMut<Views>,
+    rules: Res<Rules>,
+    library: Res<Library>,
+    mut images: ResMut<Assets<Image>>,
+) {
     let mut all = |n: usize, f: &dyn Fn(usize) -> String| -> Vec<_> {
         (0..n).map(|i| images.add(picture(&library.pack, &f(i)))).collect()
     };
@@ -666,7 +671,10 @@ fn title(
         ],
     );
     p.spawn((whole, BackgroundGradient::from(shade), Pickable::IGNORE)).with_children(|p| {
-        p.spawn((label(&art.display_font, "Dungeons\nand Shit", 104.0, GOLD), LineHeight::RelativeToFont(0.88)));
+        p.spawn((
+            label(&art.display_font, "Dungeons\nand Shit", 104.0, GOLD),
+            LineHeight::RelativeToFont(0.88),
+        ));
         p.spawn(label(&art.text_font, "Somebody has to live down here.", 24.0, BONE));
         p.spawn(Node { height: px(22), ..default() });
         let mut entry = |text: String, note: String, act: Act, first: bool| {
@@ -713,7 +721,12 @@ fn title(
             (l, _) => format!("Attacks survived in the Long Night: {l}"),
         });
         p.spawn(label(&art.text_font, line, 17.0, if menu.notice.is_some() { BAD } else { DIM }));
-        p.spawn(label(&art.text_font, concat!("Version ", env!("CARGO_PKG_VERSION")), 14.0, DIM.with_alpha(0.6)));
+        p.spawn(label(
+            &art.text_font,
+            concat!("Version ", env!("CARGO_PKG_VERSION")),
+            14.0,
+            DIM.with_alpha(0.6),
+        ));
     });
 }
 
@@ -782,35 +795,45 @@ fn lands(
                     };
                     p.spawn(label(&art.text_font, long, 16.0, DIM));
                 });
-                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..stack(FlexDirection::Column, 9.0) }).with_children(|p| {
-                    p.spawn(stack(FlexDirection::Row, 6.0)).with_children(|p| {
-                        // The heroes' names for how hard it is would be the wrong way round.
-                        for (i, name) in ["Gentle", "Fair", "Cruel"].iter().enumerate().take(db.tuning.difficulties.len()) {
-                            let on = usize::from(settings.difficulty) == i;
-                            button(p, art, *name, Act::Difficulty(i as u8), on);
-                        }
-                    });
-                    let line = if campaign.boons.is_empty() {
-                        "The first victory over each Lord is worth a gift that lasts.".to_owned()
-                    } else {
-                        "What you have brought away:".into()
-                    };
-                    p.spawn(label(&art.text_font, line, 16.0, DIM));
-                    p.spawn(Node { flex_wrap: FlexWrap::Wrap, ..stack(FlexDirection::Row, 6.0) }).with_children(|p| {
-                        for b in campaign.boons.iter().filter(|b| **b < rules.boons.len()) {
-                            let node = Node { width: px(76), align_items: AlignItems::Center, ..stack(FlexDirection::Column, 2.0) };
-                            p.spawn(node).with_children(|p| {
-                                picture(p, &views.boons[*b], 58.0, Color::WHITE);
-                                let name = label(&art.text_font, &rules.boons[*b].name, 12.0, BONE);
-                                p.spawn((name, TextLayout::justify(Justify::Center)));
+                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..stack(FlexDirection::Column, 9.0) })
+                    .with_children(|p| {
+                        p.spawn(stack(FlexDirection::Row, 6.0)).with_children(|p| {
+                            // The heroes' names for how hard it is would be the wrong way round.
+                            for (i, name) in ["Gentle", "Fair", "Cruel"]
+                                .iter()
+                                .enumerate()
+                                .take(db.tuning.difficulties.len())
+                            {
+                                let on = usize::from(settings.difficulty) == i;
+                                button(p, art, *name, Act::Difficulty(i as u8), on);
+                            }
+                        });
+                        let line = if campaign.boons.is_empty() {
+                            "The first victory over each Lord is worth a gift that lasts.".to_owned()
+                        } else {
+                            "What you have brought away:".into()
+                        };
+                        p.spawn(label(&art.text_font, line, 16.0, DIM));
+                        p.spawn(Node { flex_wrap: FlexWrap::Wrap, ..stack(FlexDirection::Row, 6.0) })
+                            .with_children(|p| {
+                                for b in campaign.boons.iter().filter(|b| **b < rules.boons.len()) {
+                                    let node = Node {
+                                        width: px(76),
+                                        align_items: AlignItems::Center,
+                                        ..stack(FlexDirection::Column, 2.0)
+                                    };
+                                    p.spawn(node).with_children(|p| {
+                                        picture(p, &views.boons[*b], 58.0, Color::WHITE);
+                                        let name = label(&art.text_font, &rules.boons[*b].name, 12.0, BONE);
+                                        p.spawn((name, TextLayout::justify(Justify::Center)));
+                                    });
+                                }
                             });
+                        if !campaign.captives.is_empty() {
+                            let line = format!("In your service: {}", campaign.captives.join(", "));
+                            p.spawn(label(&art.text_font, line, 16.0, GOLD));
                         }
                     });
-                    if !campaign.captives.is_empty() {
-                        let line = format!("In your service: {}", campaign.captives.join(", "));
-                        p.spawn(label(&art.text_font, line, 16.0, GOLD));
-                    }
-                });
             });
             p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
                 if campaign.open(rules, chosen) {
@@ -851,7 +874,12 @@ fn raid(
         p.spawn(Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 2.0) }).with_children(
             |p| {
                 p.spawn(label(&art.display_font, "Who goes down first?", 58.0, GOLD));
-                p.spawn(label(&art.text_font, "The other way in. The dungeon has standards. You will do.", 23.0, DIM));
+                p.spawn(label(
+                    &art.text_font,
+                    "The other way in. The dungeon has standards. You will do.",
+                    23.0,
+                    DIM,
+                ));
             },
         );
 
@@ -926,7 +954,10 @@ fn pause_panel(p: &mut ChildSpawnerCommands, art: &Art, session: Option<&Session
     p.spawn(panel(Node { align_items: AlignItems::Stretch, ..column(360.0) })).with_children(|p| {
         heading(p, art, "A moment's rest");
         let line = match session {
-            _ if keeper => "The imps have noticed that you are not looking. Everything is written down when you leave.".into(),
+            _ if keeper => {
+                "The imps have noticed that you are not looking. Everything is written down when you leave."
+                    .into()
+            }
             Some(s) if s.hosting => {
                 format!("Others can join you on port {}. The dungeon does not wait.", das_net::DEFAULT_PORT)
             }
@@ -950,62 +981,66 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
     p.spawn(panel(column(1240.0))).with_children(|p| {
         heading(p, art, "Settings");
         p.spawn(Node { flex_wrap: FlexWrap::Wrap, ..stack(FlexDirection::Row, 10.0) }).with_children(|p| {
-        for (name, value, note, act) in [
-            (
-                "Graphics quality",
-                s.quality.label().to_owned(),
-                "Shadows, bloom and particle density",
-                Act::Quality,
-            ),
-            ("Shadows", on(s.shadows), "", Act::Shadows),
-            ("Dark corners", on(s.occlusion), "Ambient occlusion, on High only", Act::Occlusion),
-            ("Glow", on(s.bloom), "Bloom round anything bright", Act::Bloom),
-            (
-                "Colour vision",
-                s.vision.label().to_owned(),
-                "Recolours danger zones, health and allies",
-                Act::Vision,
-            ),
-            ("Interface size", tenth(s.ui_scale), "", Act::Scale),
-            ("Screen shake", tenth(s.screen_shake), "", Act::Shake),
-            ("Damage numbers", on(s.damage_numbers), "", Act::Numbers),
-            ("Volume", tenth(s.volume), "", Act::Volume),
-            ("Effects", tenth(s.effects), "Blows, spells and voices", Act::Effects),
-            (
-                "Music and moans",
-                tenth(s.ambience),
-                "The drone and the noises off. 0% is silence.",
-                Act::Ambience,
-            ),
-            (
-                "Click to move",
-                on(s.click_to_move),
-                "Left click walks and attacks. Shift stands still.",
-                Act::ClickToMove,
-            ),
-            (
-                "Window",
-                if s.borderless { "Whole screen" } else { "In a window" }.to_owned(),
-                "",
-                Act::Window,
-            ),
-            ("Vertical sync", on(s.vsync), "", Act::Vsync),
-            (
-                "Frame limit",
-                if s.frame_cap == 0 { "None".to_owned() } else { format!("{} fps", s.frame_cap) },
-                "",
-                Act::FrameCap,
-            ),
-            ("Keep the cursor in", on(s.confine), "For more than one screen", Act::Confine),
-            ("Keeper's hints", on(s.hints), "", Act::Hints),
-            (
-                "Play diary",
-                on(s.telemetry),
-                "Notes about your runs, kept in a file on this computer. Never sent.",
-                Act::Telemetry,
-            ),
-        ] {
-            p.spawn(Node { width: px(590), align_items: AlignItems::Center, ..stack(FlexDirection::Row, 14.0) })
+            for (name, value, note, act) in [
+                (
+                    "Graphics quality",
+                    s.quality.label().to_owned(),
+                    "Shadows, bloom and particle density",
+                    Act::Quality,
+                ),
+                ("Shadows", on(s.shadows), "", Act::Shadows),
+                ("Dark corners", on(s.occlusion), "Ambient occlusion, on High only", Act::Occlusion),
+                ("Glow", on(s.bloom), "Bloom round anything bright", Act::Bloom),
+                (
+                    "Colour vision",
+                    s.vision.label().to_owned(),
+                    "Recolours danger zones, health and allies",
+                    Act::Vision,
+                ),
+                ("Interface size", tenth(s.ui_scale), "", Act::Scale),
+                ("Screen shake", tenth(s.screen_shake), "", Act::Shake),
+                ("Damage numbers", on(s.damage_numbers), "", Act::Numbers),
+                ("Volume", tenth(s.volume), "", Act::Volume),
+                ("Effects", tenth(s.effects), "Blows, spells and voices", Act::Effects),
+                (
+                    "Music and moans",
+                    tenth(s.ambience),
+                    "The drone and the noises off. 0% is silence.",
+                    Act::Ambience,
+                ),
+                (
+                    "Click to move",
+                    on(s.click_to_move),
+                    "Left click walks and attacks. Shift stands still.",
+                    Act::ClickToMove,
+                ),
+                (
+                    "Window",
+                    if s.borderless { "Whole screen" } else { "In a window" }.to_owned(),
+                    "",
+                    Act::Window,
+                ),
+                ("Vertical sync", on(s.vsync), "", Act::Vsync),
+                (
+                    "Frame limit",
+                    if s.frame_cap == 0 { "None".to_owned() } else { format!("{} fps", s.frame_cap) },
+                    "",
+                    Act::FrameCap,
+                ),
+                ("Keep the cursor in", on(s.confine), "For more than one screen", Act::Confine),
+                ("Keeper's hints", on(s.hints), "", Act::Hints),
+                (
+                    "Play diary",
+                    on(s.telemetry),
+                    "Notes about your runs, kept in a file on this computer. Never sent.",
+                    Act::Telemetry,
+                ),
+            ] {
+                p.spawn(Node {
+                    width: px(590),
+                    align_items: AlignItems::Center,
+                    ..stack(FlexDirection::Row, 14.0)
+                })
                 .with_children(|p| {
                     p.spawn(Node { width: px(180), ..default() }).with_child(label(
                         &art.bold_font,
@@ -1029,7 +1064,7 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
                         DIM,
                     ));
                 });
-        }
+            }
         });
         p.spawn(label(
             &art.text_font,
@@ -1053,7 +1088,12 @@ fn keys_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings, menu: &Menu
             for a in Action::ALL {
                 if a == Action::Primary || a == Action::Halt {
                     let text = if a.keeps() { "Only for Keepers" } else { "Only for heroes" };
-                    p.spawn(Node { width: percent(100), ..default() }).with_child(label(&art.bold_font, text, 17.0, DIM));
+                    p.spawn(Node { width: percent(100), ..default() }).with_child(label(
+                        &art.bold_font,
+                        text,
+                        17.0,
+                        DIM,
+                    ));
                 }
                 p.spawn(Node {
                     width: px(275),

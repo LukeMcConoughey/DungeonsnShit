@@ -4,7 +4,9 @@ use crate::{
     DT,
     def::{Kind, Room, Special, Temper},
     map::{Ground, middle, tile},
-    world::{Blaze, Body, Doing, Event, Field, Goal, Keep, Mark, Missile, Plan, Sentence, Shot, Side, Unit, vigour},
+    world::{
+        Blaze, Body, Doing, Event, Field, Goal, Keep, Mark, Missile, Plan, Sentence, Shot, Side, Unit, vigour,
+    },
 };
 use glam::Vec2;
 

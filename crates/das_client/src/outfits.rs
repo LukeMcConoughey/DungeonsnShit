@@ -392,7 +392,12 @@ mod tests {
             Figure::Knight,
             Figure::King,
         ];
-        for o in (0..3).map(hero).chain(monsters.map(monster)).chain(das_keep::Kind::ALL.map(kept)).chain((0..6).map(lord)) {
+        for o in (0..3)
+            .map(hero)
+            .chain(monsters.map(monster))
+            .chain(das_keep::Kind::ALL.map(kept))
+            .chain((0..6).map(lord))
+        {
             assert!(pack.figure(o.figure).is_some(), "no figure {}", o.figure);
             for h in &o.held {
                 assert!(pack.prop(h.prop).is_some(), "no prop {}", h.prop);

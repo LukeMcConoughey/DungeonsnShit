@@ -101,7 +101,15 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, start_from_options)
         .add_systems(PreUpdate, reign.run_if(resource_exists::<Reign>))
         .add_systems(Update, (enthrone, abdicate, hold_breath));
-    app.add_plugins((ground::plugin, folk::plugin, hand::plugin, spectacle::plugin, panel::plugin, notices::plugin, campaign::plugin));
+    app.add_plugins((
+        ground::plugin,
+        folk::plugin,
+        hand::plugin,
+        spectacle::plugin,
+        panel::plugin,
+        notices::plugin,
+        campaign::plugin,
+    ));
 }
 
 /// Systems that need a dungeon to look at.

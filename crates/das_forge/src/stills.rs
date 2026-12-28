@@ -706,8 +706,16 @@ fn works() -> Vec<Still> {
         still("keep/door", DUST, one("keep_door", [0.0, 0.45, 0.0])),
         still("craft/0", DUST, one("Pickaxe", [0.0, 1.0, 0.8])),
         still("craft/1", FIRE, one("great_gauntlet", [0.0, 0.9, 0.0])),
-        still("craft/2", BLOOD, [("larder", [0.0; 3], [0.0, 0.6, 0.0], 1.0), ("rat", [0.5, 0.0, 0.3], [0.0, 2.6, 0.0], 1.2)]),
-        still("craft/3", BLOOD, [("spikes", [0.0; 3], [0.2, 0.2, 0.0], 1.0), ("boulder", [0.1, 0.9, -0.3], [0.4, 0.2, 0.3], 0.5)]),
+        still(
+            "craft/2",
+            BLOOD,
+            [("larder", [0.0; 3], [0.0, 0.6, 0.0], 1.0), ("rat", [0.5, 0.0, 0.3], [0.0, 2.6, 0.0], 1.2)],
+        ),
+        still(
+            "craft/3",
+            BLOOD,
+            [("spikes", [0.0; 3], [0.2, 0.2, 0.0], 1.0), ("boulder", [0.1, 0.9, -0.3], [0.4, 0.2, 0.3], 0.5)],
+        ),
         still("craft/4", BLOOD, one("great_heart", [0.0, 0.2, 0.0])),
         still("craft/5", STORM, one("great_orrery", [0.0, 0.3, 0.0])),
         still("craft/6", DUST, one("great_idol", [0.0, 0.3, 0.0])),
@@ -732,7 +740,12 @@ fn vistas(props: &HashMap<String, Shape>) -> Vec<Picture> {
         }
         for z in 0..2i32 {
             for s in [-1.0, 1.0] {
-                all.push((about[(z as usize + 1) % about.len()], [s * 4.0, 0.0, -2.0 + z as f32 * 2.0], UP, 1.0));
+                all.push((
+                    about[(z as usize + 1) % about.len()],
+                    [s * 4.0, 0.0, -2.0 + z as f32 * 2.0],
+                    UP,
+                    1.0,
+                ));
             }
         }
         all
@@ -793,10 +806,7 @@ fn vistas(props: &HashMap<String, Shape>) -> Vec<Picture> {
             "land/5",
             COLD,
             ground("claimed_a", &["crag_a", "crag_b"]),
-            vec![
-                ("plinth", [0.0, 0.0, -0.8], UP, 0.85),
-                ("great_heart", [0.0, 1.35, -0.8], UP, 0.9),
-            ],
+            vec![("plinth", [0.0, 0.0, -0.8], UP, 0.85), ("great_heart", [0.0, 1.35, -0.8], UP, 0.9)],
         ),
     ];
     map(&lands, |(title, haze, floor, things)| {
@@ -817,9 +827,32 @@ fn vistas(props: &HashMap<String, Shape>) -> Vec<Picture> {
 
 /// The props that only vistas ask for.
 const SCENERY: [&str; 26] = [
-    "dug_a", "dug_b", "earth_a", "earth_b", "earth_c", "gold_a", "way_in", "war_banner", "lord_standard",
-    "floor_grave", "brick_a", "brick_b", "brick_c", "crag_a", "crag_b", "great_effigy", "headstone", "molten",
-    "maw", "hell_arm", "great_den", "great_gauntlet", "great_cauldron", "great_idol", "great_drum", "claimed_a",
+    "dug_a",
+    "dug_b",
+    "earth_a",
+    "earth_b",
+    "earth_c",
+    "gold_a",
+    "way_in",
+    "war_banner",
+    "lord_standard",
+    "floor_grave",
+    "brick_a",
+    "brick_b",
+    "brick_c",
+    "crag_a",
+    "crag_b",
+    "great_effigy",
+    "headstone",
+    "molten",
+    "maw",
+    "hell_arm",
+    "great_den",
+    "great_gauntlet",
+    "great_cauldron",
+    "great_idol",
+    "great_drum",
+    "claimed_a",
 ];
 
 fn compose(s: &Still, props: &HashMap<String, Shape>) -> Picture {

@@ -86,8 +86,7 @@ impl Campaign {
         }
         if !self.won.contains(&land) {
             self.won.push(land);
-            let mut left: Vec<usize> =
-                (0..k.def.boons.len()).filter(|b| !self.boons.contains(b)).collect();
+            let mut left: Vec<usize> = (0..k.def.boons.len()).filter(|b| !self.boons.contains(b)).collect();
             let mut dice = Pcg32::new(k.charter.seed, 41);
             self.offer = (0..3.min(left.len()))
                 .map(|_| left.swap_remove(dice.below(left.len() as u32) as usize))
@@ -189,7 +188,8 @@ fn keep_safe(
 
 fn last_words(mut exits: MessageReader<AppExit>, reign: Res<Reign>, options: Res<Options>) {
     let k = &reign.keep;
-    if exits.read().count() == 0 || options.autoplay || options.shots.is_some() || k.outcome != Outcome::Going {
+    if exits.read().count() == 0 || options.autoplay || options.shots.is_some() || k.outcome != Outcome::Going
+    {
         return;
     }
     let w = describe(k);

@@ -4,7 +4,7 @@
 use super::{Happening, Reign};
 use crate::{options::Options, session::Leave, settings::data_dir};
 use bevy::{app::AppExit, prelude::*};
-use das_keep::{Event, Keep, KeepDef, Outcome};
+use das_keep::{Event, Follower, Keep, KeepDef, Kind, Outcome, Side};
 use das_rules::Pcg32;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, sync::Arc};
@@ -13,6 +13,8 @@ use std::{fs, path::Path, sync::Arc};
 const EVERY: f32 = 45.0;
 /// Lords who may follow the Keeper around.
 const RETINUE: usize = 2;
+/// Minions who may.
+const FRIENDS: usize = 3;
 
 /// Enough to say on the title what is waiting.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,8 +30,16 @@ pub struct Campaign {
     /// Lands whose Lords have been seen to, by their place in the list.
     pub won: Vec<usize>,
     pub boons: Vec<usize>,
-    /// Names of the Lords who changed sides.
-    pub captives: Vec<String>,
+    /// Lands whose Lords changed sides, the latest first.
+    pub lords: Vec<usize>,
+    /// Minions who come along, for as long as they live.
+    pub friends: Vec<Follower>,
+    /// Who is asking to.
+    pub hopefuls: Vec<Follower>,
+    /// Friends who did not make it, for the epilogue.
+    pub lost: Vec<String>,
+    /// Heroes buried, over all the lands.
+    pub buried: u32,
     /// Boons still to choose one of.
     pub offer: Vec<usize>,
     /// Attacks survived where they never end.
@@ -37,8 +47,9 @@ pub struct Campaign {
     /// The land that is being looked at.
     #[serde(skip)]
     pub chosen: usize,
+    /// Dungeons that were left, the latest first. One for each land.
     #[serde(skip)]
-    pub waiting: Option<Waiting>,
+    pub waiting: Vec<Waiting>,
 }
 
 impl Campaign {
@@ -48,7 +59,16 @@ impl Campaign {
             .ok()
             .and_then(|t| ron::from_str(&t).map_err(|e| warn!("unreadable campaign: {e}")).ok())
             .unwrap_or_default();
-        c.waiting = fs::read_to_string(dir.join("dungeon.ron")).ok().and_then(|t| heading(&t));
+        let mut left: Vec<_> = (0..12)
+            .filter_map(|land| {
+                let path = dir.join(file(land));
+                let when = fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+                let w = heading(&fs::read_to_string(path).ok()?).filter(|w| w.land == land)?;
+                Some((when, w))
+            })
+            .collect();
+        left.sort_by_key(|l| std::cmp::Reverse(l.0));
+        c.waiting = left.into_iter().map(|l| l.1).collect();
         c.chosen = c.won.iter().map(|w| w + 1).max().unwrap_or(0).min(4);
         c
     }
@@ -67,6 +87,35 @@ impl Campaign {
         }
     }
 
+    /// The dungeon that was left in a land.
+    pub fn left(&self, land: usize) -> Option<Waiting> {
+        self.waiting.iter().find(|w| w.land == land).copied()
+    }
+
+    /// Everybody who goes to the next land.
+    pub fn retinue(&self, def: &KeepDef) -> Vec<Follower> {
+        let lords = self.lords.iter().filter(|l| **l < def.lands.len()).take(RETINUE);
+        lords
+            .map(|l| Follower::turned(&def.lands[*l].lord.name, *l))
+            .chain(self.friends.iter().cloned())
+            .collect()
+    }
+
+    /// Lets one of those who asked come along.
+    pub fn bring(&mut self, i: usize) {
+        if i < self.hopefuls.len() {
+            let f = self.hopefuls.swap_remove(i);
+            if self.friends.len() >= FRIENDS {
+                // Whoever has done least stays behind.
+                self.friends.sort_by_key(|f| std::cmp::Reverse(f.kills));
+                self.friends.truncate(FRIENDS - 1);
+            }
+            self.friends.push(f);
+        }
+        self.hopefuls.clear();
+        self.save();
+    }
+
     /// Takes one of the boons that are on offer.
     pub fn take(&mut self, boon: usize) {
         if self.offer.contains(&boon) {
@@ -79,11 +128,32 @@ impl Campaign {
     /// Writes a victory down. The first over each Lord is worth a boon.
     fn win(&mut self, k: &Keep) {
         let land = k.charter.land;
-        let name = &k.land().lord.name;
-        if k.racked && !self.captives.contains(name) {
-            self.captives.insert(0, name.clone());
-            self.captives.truncate(RETINUE);
+        if k.racked && !self.lords.contains(&land) {
+            self.lords.insert(0, land);
         }
+        self.buried += k.kills;
+        // Only the living go on, and they are not who they were.
+        let came = k.charter.retinue.iter().filter(|f| f.lord.is_none());
+        for f in came {
+            // They may have earned a longer name since.
+            let still = k.units.iter().find(|u| {
+                u.side == Side::Keeper && u.kind == f.kind && u.name.starts_with(f.name.as_str()) && u.alive()
+            });
+            let Some(i) = self.friends.iter().position(|o| o.name == f.name) else { continue };
+            match still {
+                Some(u) => {
+                    let o = &mut self.friends[i];
+                    (o.name, o.kills, o.level) = (u.name.to_string(), u.kills, u.level.clamp(o.level, 7));
+                }
+                None => self.lost.push(self.friends.remove(i).name),
+            }
+        }
+        self.hopefuls = k
+            .veterans(8)
+            .into_iter()
+            .filter(|f| f.kind != Kind::Skeleton && !self.friends.iter().any(|o| o.name == f.name))
+            .take(3)
+            .collect();
         if !self.won.contains(&land) {
             self.won.push(land);
             let mut left: Vec<usize> = (0..k.def.boons.len()).filter(|b| !self.boons.contains(b)).collect();
@@ -117,13 +187,17 @@ fn heading(text: &str) -> Option<Waiting> {
     })
 }
 
+fn file(land: usize) -> String {
+    format!("dungeon-{land}.ron")
+}
+
 fn describe(k: &Keep) -> Waiting {
     Waiting { land: k.charter.land, wave: k.wave, time: k.time }
 }
 
 /// Reads the dungeon that was left.
-pub fn resume(def: Arc<KeepDef>) -> Result<Keep, String> {
-    let text = fs::read_to_string(data_dir().join("dungeon.ron")).map_err(|e| e.to_string())?;
+pub fn resume(def: Arc<KeepDef>, land: usize) -> Result<Keep, String> {
+    let text = fs::read_to_string(data_dir().join(file(land))).map_err(|e| e.to_string())?;
     Keep::restore(def, &text).map_err(|e| e.to_string())
 }
 
@@ -137,10 +211,11 @@ fn put_away(k: &Keep, campaign: &mut Campaign) {
     let w = describe(k);
     match k.save() {
         Ok(text) => {
-            campaign.waiting = Some(w);
+            campaign.waiting.retain(|o| o.land != w.land);
+            campaign.waiting.insert(0, w);
             // The disk may take its time. The dungeon does not wait for it.
             std::thread::spawn(move || {
-                write(&data_dir(), "dungeon.ron", &format!("// {} {} {}\n{text}", w.land, w.wave, w.time));
+                write(&data_dir(), &file(w.land), &format!("// {} {} {}\n{text}", w.land, w.wave, w.time));
             });
         }
         Err(e) => warn!("{e}"),
@@ -175,8 +250,8 @@ fn keep_safe(
             campaign.longest = campaign.longest.max(k.wave);
         }
         campaign.save();
-        campaign.waiting = None;
-        if let Err(e) = fs::remove_file(data_dir().join("dungeon.ron")) {
+        campaign.waiting.retain(|w| w.land != k.charter.land);
+        if let Err(e) = fs::remove_file(data_dir().join(file(k.charter.land))) {
             debug!("no dungeon to forget: {e}");
         }
     }
@@ -194,7 +269,7 @@ fn last_words(mut exits: MessageReader<AppExit>, reign: Res<Reign>, options: Res
     }
     let w = describe(k);
     if let Ok(text) = k.save() {
-        write(&data_dir(), "dungeon.ron", &format!("// {} {} {}\n{text}", w.land, w.wave, w.time));
+        write(&data_dir(), &file(w.land), &format!("// {} {} {}\n{text}", w.land, w.wave, w.time));
     }
 }
 

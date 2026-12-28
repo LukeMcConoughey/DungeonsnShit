@@ -76,8 +76,10 @@ pub enum Act {
     Begin(usize),
     /// The same land once more.
     Again,
-    /// The dungeon that was left.
-    Resume,
+    /// The dungeon that was left in a land.
+    Resume(usize),
+    /// Let somebody come along to the next land. Past the end is nobody.
+    Bring(u8),
     /// What the Library works on.
     Study(What),
     /// Do not wait for the next attack.
@@ -122,6 +124,8 @@ pub enum Act {
     Occlusion,
     Bloom,
     Confine,
+    EdgeScroll,
+    ScrollSpeed,
     Effects,
     Hints,
     Telemetry,
@@ -410,15 +414,16 @@ fn act(
             Act::Again => {
                 enthrone.write(Enthrone::Again);
             }
-            Act::Resume => {
+            Act::Resume(l) => {
                 menu.notice = None;
-                enthrone.write(Enthrone::Resume);
+                enthrone.write(Enthrone::Resume(l));
             }
             // The Keeper's panel sees to these.
             Act::Tab(_)
             | Act::Tool(_)
             | Act::Fetch(_)
             | Act::Study(_)
+            | Act::Bring(_)
             | Act::Hasten
             | Act::Halt
             | Act::Speed(_)
@@ -482,10 +487,12 @@ fn act(
             Act::Occlusion => settings.occlusion ^= true,
             Act::Bloom => settings.bloom ^= true,
             Act::Confine => settings.confine ^= true,
+            Act::EdgeScroll => settings.edge_scroll ^= true,
+            Act::ScrollSpeed => settings.scroll_speed = notch(settings.scroll_speed, 0.4, 2.0, back),
             Act::Effects => settings.effects = notch(settings.effects, 0.0, 1.0, back),
             Act::Hints => settings.hints ^= true,
             Act::Telemetry => settings.telemetry ^= true,
-            Act::ReplayTutorial => settings.tutorial_done = false,
+            Act::ReplayTutorial => (settings.tutorial_done, settings.hints_over) = (false, 0),
             Act::Rebind(a) => menu.rebinding = Some(a),
             Act::ResetKeys => settings.binds = default_binds(),
             Act::Bag(uid) => {
@@ -695,7 +702,7 @@ fn title(
                 }
             });
         };
-        let going = campaign.waiting.filter(|w| w.land < rules.lands.len());
+        let going = campaign.waiting.iter().find(|w| w.land < rules.lands.len());
         if let Some(w) = going {
             let note = format!(
                 "{}, attack {}, {} minutes in",
@@ -703,7 +710,7 @@ fn title(
                 w.wave + 1,
                 (w.time / 60.0).ceil()
             );
-            entry("Go on digging".into(), note, Act::Resume, true);
+            entry("Go on digging".into(), note, Act::Resume(w.land), true);
         }
         let fallen = campaign.won.iter().filter(|l| !rules.lands[**l].endless).count();
         let note = match fallen {
@@ -787,6 +794,9 @@ fn lands(
                     p.spawn(label(&art.display_font, &land.lord.name, 30.0, GOLD));
                     p.spawn(label(&art.text_font, &land.lord.title, 17.0, DIM));
                     p.spawn(label(&art.text_font, &land.text, 19.0, BONE));
+                    if !land.custom.is_empty() {
+                        p.spawn(label(&art.text_font, &land.custom, 17.0, GOLD));
+                    }
                     let long = if land.endless {
                         "Attacks: as many as you can stand".to_owned()
                     } else {
@@ -813,6 +823,12 @@ fn lands(
                         } else {
                             "What you have brought away:".into()
                         };
+                        let harder = [
+                            "Heroes come a level lower.",
+                            "As it was meant to be.",
+                            "Heroes come a level higher, and one in four brings a friend.",
+                        ][usize::from(settings.difficulty).min(2)];
+                        p.spawn(label(&art.text_font, harder, 16.0, BONE));
                         p.spawn(label(&art.text_font, line, 16.0, DIM));
                         p.spawn(Node { flex_wrap: FlexWrap::Wrap, ..stack(FlexDirection::Row, 6.0) })
                             .with_children(|p| {
@@ -829,14 +845,31 @@ fn lands(
                                     });
                                 }
                             });
-                        if !campaign.captives.is_empty() {
-                            let line = format!("In your service: {}", campaign.captives.join(", "));
+                        let mut court: Vec<String> =
+                            campaign.retinue(rules).into_iter().map(|f| f.name).collect();
+                        if !court.is_empty() {
+                            let last = court.pop().unwrap_or_default();
+                            let all = if court.is_empty() {
+                                last
+                            } else {
+                                format!("{} and {last}", court.join(", "))
+                            };
+                            let line = format!("Coming along: {all}.");
                             p.spawn(label(&art.text_font, line, 16.0, GOLD));
                         }
                     });
             });
             p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
-                if campaign.open(rules, chosen) {
+                if let Some(w) = campaign.left(chosen) {
+                    let node = Node { padding: UiRect::axes(px(30), px(10)), ..default() };
+                    p.spawn((pressable(Act::Resume(chosen), node), Chosen)).with_child(label(
+                        &art.display_font,
+                        format!("Go on digging, attack {}", w.wave + 1),
+                        28.0,
+                        GOLD,
+                    ));
+                    button(p, art, "Start over", Act::Begin(chosen), false);
+                } else if campaign.open(rules, chosen) {
                     let node = Node { padding: UiRect::axes(px(44), px(10)), ..default() };
                     p.spawn((pressable(Act::Begin(chosen), node), Chosen)).with_child(label(
                         &art.display_font,
@@ -1028,6 +1061,8 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
                     Act::FrameCap,
                 ),
                 ("Keep the cursor in", on(s.confine), "For more than one screen", Act::Confine),
+                ("Scroll at the edges", on(s.edge_scroll), "The Keeper's view", Act::EdgeScroll),
+                ("Scroll speed", tenth(s.scroll_speed), "Or drag with the middle button", Act::ScrollSpeed),
                 ("Keeper's hints", on(s.hints), "", Act::Hints),
                 (
                     "Play diary",
@@ -1074,8 +1109,9 @@ fn settings_panel(p: &mut ChildSpawnerCommands, art: &Art, s: &Settings) {
         ));
         p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
             button(p, art, "Controls", Act::Open(Panel::Keys), false);
-            let text = if s.tutorial_done { "Show the hints again" } else { "Hints are on" };
-            button(p, art, text, Act::ReplayTutorial, !s.tutorial_done);
+            let read = s.tutorial_done || s.hints_over != 0;
+            let text = if read { "Show the hints again" } else { "Hints are on" };
+            button(p, art, text, Act::ReplayTutorial, !read);
             button(p, art, "Done", Act::Back, false);
         });
     });

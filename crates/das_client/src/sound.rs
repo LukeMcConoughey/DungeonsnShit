@@ -137,7 +137,7 @@ fn chime(t: f32, notes: &[f32], step: f32, rate: f32) -> f32 {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PreStartup, (compose, train)).add_systems(
+    app.add_systems(PreStartup, (compose, train)).add_systems(OnEnter(Screen::Keep), tune).add_systems(
         Update,
         (
             clicks,
@@ -418,6 +418,19 @@ fn train(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
     commands.insert_resource(Throats { calls, mumbles, thumps, drum, sides });
 }
 
+/// The five notes of the Lord overhead, coming and going.
+#[derive(Resource)]
+struct Motifs([Handle<AudioSource>; 2]);
+
+/// They take a moment to work out, so only once somebody will want them.
+fn tune(mut commands: Commands, reign: Res<Reign>, mut store: ResMut<Assets<AudioSource>>) {
+    let land = reign.keep.charter.land;
+    commands.insert_resource(Motifs([false, true].map(|going| {
+        let s = voices::motif(land, going);
+        store.add(stereo(&s, &s))
+    })));
+}
+
 /// The same for the Keeper, who hears whatever is in the middle of the screen.
 fn keeping(
     mut commands: Commands,
@@ -426,6 +439,7 @@ fn keeping(
     reign: Res<Reign>,
     sounds: Res<Sounds>,
     throats: Res<Throats>,
+    motifs: Option<Res<Motifs>>,
     settings: Res<Settings>,
     time: Res<Time>,
     mut dice: Local<Option<Pcg32>>,
@@ -537,7 +551,16 @@ fn keeping(
             Event::Levelled { pos, .. } => emit(&sounds.perfect, 0.4 * near(*pos), *pos),
             Event::Banked { pos, .. } => emit(&sounds.pickup, 0.3 * near(*pos), *pos),
             Event::Learned(_) => emit(&sounds.treasure, 0.5, middle),
-            Event::Spoke { id, pos, .. } => {
+            Event::Spoke { id, pos, act } => {
+                // His own five notes: in full when he comes and when he goes.
+                let (which, loud) = match act {
+                    0 => (0, 0.95),
+                    3 => (1, 1.0),
+                    _ => (0, 0.5),
+                };
+                if let Some(m) = &motifs {
+                    emit(&m.0[which], loud, middle);
+                }
                 emit(&sounds.death, 0.7, *pos);
                 if let Some(v) = voice(*id, Call::Cry) {
                     emit(v, 0.9, *pos);

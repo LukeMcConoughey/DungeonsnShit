@@ -201,6 +201,62 @@ pub fn drum() -> Vec<f32> {
         .collect()
 }
 
+/// Five notes for each Lord, on something between a horn and a choir that has
+/// been told to be quiet. Going rather than coming, they sag.
+pub fn motif(land: usize, going: bool) -> Vec<f32> {
+    // Steps from the lowest note. Nobody down here gets a major third.
+    let notes: [i32; 5] = match land {
+        0 => [0, 7, 5, 3, 0],
+        1 => [0, 1, 5, 3, 1],
+        2 => [0, 6, 5, 1, 0],
+        3 => [0, 3, 2, -2, 0],
+        4 => [0, 7, 8, 5, -5],
+        _ => [0, -1, 3, 2, -5],
+    };
+    let (beat, root) = if going { (0.84, 65.4) } else { (0.56, 73.4) };
+    let total = beat * 5.0 + 2.4;
+    let mut out = vec![0.0f32; (total * RATE as f32) as usize];
+    let mut rng = Pcg32::new(land as u32 as u64 + 60, 3);
+    for (n, step) in notes.into_iter().enumerate() {
+        let start = beat * n as f32;
+        let long = if n == 4 { beat + 2.2 } else { beat * 1.25 };
+        let hz = root * 2f32.powf(step as f32 / 12.0);
+        let first = (start * RATE as f32) as usize;
+        let mut breath = Low::default();
+        for i in 0..(long * RATE as f32) as usize {
+            let Some(slot) = out.get_mut(first + i) else { break };
+            let t = i as f32 / RATE as f32;
+            let swell = (t / 0.09).min(1.0) * ((long - t) / (long * 0.55)).clamp(0.0, 1.0);
+            let sag = if going { 1.0 - 0.035 * (t / long).powi(2) } else { 1.0 };
+            let wave = 1.0 + 0.004 * (TAU * 4.6 * t).sin() * (t * 2.0).min(1.0);
+            let f = hz * sag * wave;
+            // Brass opens up as it is blown harder.
+            let open = swell * if going { 0.45 } else { 0.75 };
+            let mut v = 0.0;
+            for h in 1..=9 {
+                let h = h as f32;
+                let loud = open.powf(h * 0.42) / h.powf(0.75);
+                v += (tone(t, f * h) + 0.5 * tone(t, f * h * 1.004)) * loud;
+            }
+            // Somebody a fifth below, and an octave above, very far away.
+            v += tone(t, f * 0.6674) * 0.55 + tone(t, f * 2.003) * 0.18 * swell;
+            let air = breath.pass(hiss(&mut rng), 700.0) * 0.12;
+            *slot += (v * 0.20 + air) * swell;
+        }
+    }
+    // The room it is played in: a few late, dull copies.
+    for (late, share) in [(0.113, 0.30), (0.197, 0.24), (0.331, 0.17), (0.487, 0.11)] {
+        let d = (late * RATE as f32) as usize;
+        let mut dull = Low::default();
+        for i in d..out.len() {
+            let v = dull.pass(out[i - d], 900.0) * share;
+            out[i] += v;
+        }
+    }
+    let top = out.iter().fold(0.01f32, |m, v| m.max(v.abs()));
+    out.iter().map(|v| v / top * 0.85).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,7 +267,8 @@ mod tests {
             Kind::ALL.into_iter().flat_map(|k| Call::ALL.map(|c| (format!("{k:?} {c:?}"), call(k, c))));
         let others =
             [("mumble", mumble(1)), ("thump", thump(false)), ("thump", thump(true)), ("drum", drum())];
-        for (name, s) in calls.chain(others.map(|(n, s)| (n.to_owned(), s))) {
+        let motifs = (0..12).map(|i| (format!("motif {i}"), motif(i / 2, i % 2 == 1)));
+        for (name, s) in motifs.chain(calls).chain(others.map(|(n, s)| (n.to_owned(), s))) {
             let top = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(s.iter().all(|v| v.is_finite()), "{name} is not a sound");
             assert!((0.15..3.5).contains(&top), "{name} peaks at {top}");

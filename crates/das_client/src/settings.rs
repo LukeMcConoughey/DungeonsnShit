@@ -177,8 +177,13 @@ pub struct Settings {
     pub bloom: bool,
     /// Keeps the cursor inside the window.
     pub confine: bool,
+    /// The view moves when the cursor touches the edge of the window.
+    pub edge_scroll: bool,
+    pub scroll_speed: f32,
     /// Advice for new Keepers.
     pub hints: bool,
+    /// Which of it has been taken, a bit for each.
+    pub hints_over: u16,
     /// Blows, spells and voices. Half is as intended.
     pub effects: f32,
     pub difficulty: u8,
@@ -212,7 +217,10 @@ impl Default for Settings {
             occlusion: true,
             bloom: true,
             confine: false,
+            edge_scroll: true,
+            scroll_speed: 1.0,
             hints: true,
+            hints_over: 0,
             effects: 0.5,
             difficulty: 1,
             telemetry: false,

@@ -522,6 +522,7 @@ fn press(
     mut grasp: ResMut<Grasp>,
     mut deck: ResMut<Deck>,
     mut campaign: ResMut<Campaign>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut turn: Local<usize>,
 ) {
     for Pressed { act, alternate } in pressed.read() {
@@ -549,18 +550,33 @@ fn press(
                 deck.dirty = true;
             }
             Act::Boon(b) if deck.ending.is_some() => campaign.take(usize::from(*b)),
+            Act::Bring(i) if deck.ending.is_some() => campaign.bring(usize::from(*i)),
             Act::Fetch(kind) => {
                 let k = &mut reign.keep;
-                let mine: Vec<(u32, Vec2)> = k
+                let mut mine: Vec<&Unit> = k
                     .units
                     .iter()
-                    .filter(|u| u.kind == *kind && u.side == Side::Keeper && !u.held())
-                    .map(|u| (u.id, u.pos))
+                    .filter(|u| u.kind == *kind && u.side == Side::Keeper && !u.held() && u.alive())
                     .collect();
+                // The one most worth having: whole, seasoned, and not in a fight already.
+                let worth = |u: &Unit| {
+                    let busy = matches!(u.goal, das_keep::world::Goal::Fight(_));
+                    f32::from(u.level) + 6.0 * u.health / u.max_health - if busy { 9.0 } else { 0.0 }
+                };
+                mine.sort_by(|a, b| worth(b).total_cmp(&worth(a)));
+                let mine: Vec<(u32, Vec2)> = mine.into_iter().map(|u| (u.id, u.pos)).collect();
                 if mine.is_empty() {
                     continue;
                 }
-                *turn = (*turn + 1) % mine.len();
+                if keys.pressed(KeyCode::ShiftLeft) && !*alternate {
+                    grasp.tool = Tool::Bare;
+                    for (id, _) in mine {
+                        k.command(Command::Grab(id));
+                    }
+                    continue;
+                }
+                // Looking goes round all of them. Picking takes the best.
+                *turn = if *alternate { (*turn + 1) % mine.len() } else { 0 };
                 let (id, pos) = mine[*turn];
                 if *alternate {
                     grasp.look(pos);
@@ -786,7 +802,11 @@ fn count(
         format!("{} of {}", k.wave + 1, land.waves.len())
     };
     let (line, color) = if foes > 0 {
-        (format!("Heroes in the dungeon: {foes}"), BAD)
+        let more = match k.until_wave() {
+            Some(t) => format!(".  More in {}", clock(t)),
+            None => String::new(),
+        };
+        (format!("Heroes in the dungeon: {foes}{more}"), BAD)
     } else {
         match k.until_wave() {
             Some(t) if k.lord_next() => (format!("{} comes in {}", land.lord.name, clock(t)), GOLD),
@@ -891,10 +911,14 @@ fn about(k: &Keep, card: Card) -> (String, String) {
     match card {
         Card::Topic(w) => {
             let (name, text) = about(k, Card::Work(w));
-            let whole = k.def.research.iter().find(|r| r.what == w).map_or(0.0, |r| r.study);
+            let entry = k.def.research.iter().find(|r| r.what == w);
+            let whole = entry.map_or(0.0, |r| r.study);
+            let other = entry.and_then(|r| r.against).map_or_else(String::new, |a| {
+                format!("\n\nIt is this or {}. Nobody has ever managed both.", k.def.name(a))
+            });
             let _ = write!(
                 s,
-                "{}\n\nClick to set your readers to it. It is {whole:.0} pages long.",
+                "{}{other}\n\nClick to set your readers to it. It is {whole:.0} pages long.",
                 text.replace(missing, "").trim_end()
             );
             (name, s)
@@ -1035,6 +1059,21 @@ fn explain(
         }
         said = Some((k.called(u.id), s));
     }
+    if said.is_none()
+        && !grasp.away
+        && let Some(t) = k.map.get(grasp.tile).trap
+    {
+        let (d, c) = (k.def.trap(t), k.map.get(grasp.tile));
+        let ready = match t {
+            Trap::Door => {
+                let whole = d.damage * k.gifts.trap;
+                format!("{:.0} of {whole:.0} left in it.", c.work.max(0.0))
+            }
+            _ if c.rest > 0.0 => format!("Ready again in {:.0} seconds.", c.rest.ceil()),
+            _ => "Ready.".into(),
+        };
+        said = Some((d.name.clone(), format!("{}\n{ready}", d.text)));
+    }
     if said.is_none() && !grasp.away {
         let c = k.map.get(grasp.tile);
         said = match c.ground {
@@ -1057,7 +1096,9 @@ fn explain(
                 "The heart".into(),
                 format!("{:.0} of {:.0}. If it stops, so do you.", k.heart.max(0.0), k.heart_full),
             )),
-            Ground::Room(r) => Some((k.def.room(r).name.clone(), k.def.room(r).text.clone())),
+            Ground::Room(r) => {
+                Some((k.def.room(r).name.clone(), format!("{}{}", k.def.room(r).text, status(k, r))))
+            }
             _ => None,
         };
     }
@@ -1066,6 +1107,39 @@ fn explain(
         paint.text(deck.tip_title, &a);
         paint.text(deck.tip_text, &b);
     }
+}
+
+/// How a kind of room is doing, on a line of its own.
+fn status(k: &Keep, r: Room) -> String {
+    let tiles = k.tiles_of(r);
+    let line = match r {
+        Room::Hoard => {
+            let held: u32 = Dungeon::tiles()
+                .map(|t| k.map.get(t))
+                .filter(|c| c.ground == Ground::Room(r))
+                .map(|c| c.gold)
+                .sum();
+            format!("{held} of {} gold.", tiles * k.def.hoard_per_tile)
+        }
+        Room::Lair => {
+            let beds = k.minions().filter(|u| u.lair.is_some()).count();
+            format!("{beds} of {tiles} beds taken.")
+        }
+        Room::Larder => {
+            let rats = Dungeon::tiles()
+                .map(|t| k.map.get(t))
+                .filter(|c| c.ground == Ground::Room(r) && c.work >= 1.0)
+                .count();
+            format!("{rats} of {tiles} plates full.")
+        }
+        Room::Torture => {
+            let on = k.bodies.iter().filter(|b| b.racked.is_some()).count();
+            let lord = if tiles >= 6 { "Big enough for a Lord." } else { "Six tiles would hold a Lord." };
+            format!("{on} on the rack. {lord}")
+        }
+        _ => format!("{tiles} tiles."),
+    };
+    format!("\n{line}")
 }
 
 /// The frame rate, for whoever asks with F3.
@@ -1153,7 +1227,7 @@ fn advice(k: &Keep, charged: bool, held: bool) -> [(bool, &'static str); 10] {
         ),
         (
             held || k.wave > 1,
-            "Click minions to pick them up, with Shift for all of them nearby, and click again to drop them beside the heroes. Space stops time while you think.",
+            "Click minions to pick them up, with Shift for all of them nearby. The next click drops them, beside the heroes for preference. Space stops time while you think.",
         ),
         (
             charged,
@@ -1176,10 +1250,11 @@ fn advise(
     time: Res<Time<Real>>,
     reign: Res<Reign>,
     panel: Res<Panel>,
-    settings: Res<Settings>,
+    mut settings: ResMut<Settings>,
     deck: Res<Deck>,
     mut paint: Painter,
     mut hints: Local<Hints>,
+    options: Res<crate::options::Options>,
     mut events: MessageReader<Happening>,
     mut pressed: MessageReader<Pressed>,
 ) {
@@ -1189,6 +1264,10 @@ fn advise(
     let h = &mut *hints;
     if k.time < 0.2 {
         *h = Hints::default();
+    }
+    // What has been said once is not said again in the next land.
+    for (i, over) in h.over.iter_mut().enumerate() {
+        *over |= settings.hints_over & (1 << i) != 0;
     }
     for Happening(e) in events.read() {
         h.charged |= matches!(e, Event::Cast { level: 2.., .. });
@@ -1214,6 +1293,10 @@ fn advise(
         }
         h.over[i] |= h.age > PATIENCE;
         paint.text(deck.advice_text, list[i].1);
+    }
+    let known = h.over.iter().enumerate().fold(0, |b, (i, o)| b | u16::from(*o) << i);
+    if options.shots.is_none() && known != settings.hints_over {
+        settings.hints_over = known;
     }
     paint.show(deck.advice, now.is_some() && going);
 }
@@ -1287,7 +1370,11 @@ fn chart(
             }
         }
     }
+    let dark = k.land().quirk == das_keep::def::Quirk::Dark;
     for u in &k.units {
+        if dark && u.side == Side::Heroes && !k.map.ground(u.on()).yours() {
+            continue;
+        }
         let c = match (u.side, u.kind) {
             (Side::Heroes, _) => [120, 210, 255],
             (_, Kind::Imp) => [230, 210, 180],
@@ -1355,10 +1442,11 @@ fn conclude(
     if *menu == Panel::None {
         *menu = Panel::Reckoning;
     }
-    if deck.ending.is_some() && deck.offered == campaign.offer.len() {
+    let open = campaign.offer.len() * 10 + campaign.hopefuls.len();
+    if deck.ending.is_some() && deck.offered == open {
         return;
     }
-    deck.offered = campaign.offer.len();
+    deck.offered = open;
     if let Some(old) = deck.ending.take() {
         commands.entity(old).despawn();
     }
@@ -1393,13 +1481,61 @@ fn conclude(
     let boons: Vec<(usize, Handle<Image>)> =
         campaign.offer.iter().map(|b| (*b, picture(&mut images, boon_still(*b)))).collect();
     let best = k.minions().max_by_key(|u| u.kills).filter(|u| u.kills > 0);
+    let hopefuls: Vec<(String, String, Handle<Image>)> = campaign
+        .hopefuls
+        .iter()
+        .map(|f| {
+            let temper = k.def.temper(f.temper).name.to_lowercase();
+            let line = format!("{}, {temper}. {} killed.", k.def.creature(f.kind).name, f.kills);
+            (f.name.clone(), line, picture(&mut images, still(Card::Minion(f.kind))))
+        })
+        .collect();
+    // The last Lord of the last land that has one.
+    let over = won && !land.endless && k.def.lands.get(k.charter.land + 1).is_some_and(|l| l.endless);
+    let thrones: Vec<Handle<Image>> = if over {
+        (0..=k.charter.land).map(|l| picture(&mut images, &format!("lord/{l}"))).collect()
+    } else {
+        Vec::new()
+    };
     commands.entity(cover).with_children(|p| {
         let node =
             Node { width: px(960), align_items: AlignItems::Center, ..stack(FlexDirection::Column, 12.0) };
         p.spawn(panel(node)).with_children(|p| {
-            let head = if won { format!("{} is yours", land.name) } else { "The heart has stopped".into() };
+            let head = if over { "Everything above is yours".into() } else if won { format!("{} is yours", land.name) } else { "The heart has stopped".into() };
             p.spawn(label(&art.display_font, head, 46.0, if won { GOOD } else { BAD }));
             p.spawn((label(&art.text_font, line, 19.0, BONE), TextLayout::justify(Justify::Center)));
+            if over && boons.is_empty() && hopefuls.is_empty() {
+                p.spawn(stack(FlexDirection::Row, 12.0)).with_children(|p| {
+                    for (i, face) in thrones.into_iter().enumerate() {
+                        let yours = campaign.lords.contains(&i);
+                        let node = Node { align_items: AlignItems::Center, ..stack(FlexDirection::Column, 4.0) };
+                        p.spawn(node).with_children(|p| {
+                            let tint = if yours { Color::WHITE } else { Color::srgb(0.34, 0.28, 0.28) };
+                            p.spawn((
+                                Node { width: px(168), height: px(168), border: px(2).into(), ..default() },
+                                BorderColor::all(if yours { GOLD } else { BRASS }),
+                                ImageNode::new(face).with_color(tint),
+                            ));
+                            p.spawn(label(&art.bold_font, &k.def.lands[i].lord.name, 16.0, GOLD));
+                            let fate = if yours { "Yours" } else { "Under the floor" };
+                            p.spawn(label(&art.text_font, fate, 15.0, if yours { GOOD } else { DIM }));
+                        });
+                    }
+                });
+                for line in epilogue(&campaign) {
+                    p.spawn((
+                        Node { max_width: px(820), ..default() },
+                        label(&art.text_font, line, 19.0, BONE),
+                        TextLayout::justify(Justify::Center),
+                    ));
+                }
+                p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
+                    let next = k.charter.land + 1;
+                    button(p, &art, format!("On to {}", k.def.lands[next].name), Act::Begin(next), true);
+                    button(p, &art, "Leave", Act::Leave, false);
+                });
+                return;
+            }
             p.spawn(stack(FlexDirection::Row, 22.0)).with_children(|p| {
                 let frame = |size: f32| {
                     (
@@ -1444,7 +1580,7 @@ fn conclude(
                 });
                 // How it went, for whoever was not there.
                 p.spawn(Node { width: px(350), ..stack(FlexDirection::Column, 3.0) }).with_children(|p| {
-                    for d in k.chronicle.iter().rev().take(9).rev() {
+                    for d in k.tale(10) {
                         let line = format!("{}  {}", clock(d.at), d.text);
                         p.spawn(label(&art.text_font, line, 15.0, BONE));
                     }
@@ -1481,6 +1617,43 @@ fn conclude(
                 });
                 return;
             }
+            if !hopefuls.is_empty() {
+                p.spawn(label(&art.display_font, "Somebody would like to come along", 26.0, GOLD));
+                p.spawn(stack(FlexDirection::Row, 14.0)).with_children(|p| {
+                    for (i, (name, line, still)) in hopefuls.into_iter().enumerate() {
+                        let node = Node {
+                            width: px(270),
+                            padding: px(10).into(),
+                            align_items: AlignItems::Center,
+                            column_gap: px(12),
+                            ..default()
+                        };
+                        p.spawn(pressable(Act::Bring(i as u8), node)).with_children(|p| {
+                            p.spawn((
+                                Node { width: px(72), height: px(72), flex_shrink: 0.0, ..default() },
+                                ImageNode::new(still),
+                                Pickable::IGNORE,
+                            ));
+                            p.spawn((
+                                Node { flex_shrink: 1.0, ..stack(FlexDirection::Column, 3.0) },
+                                Pickable::IGNORE,
+                            ))
+                            .with_children(|p| {
+                                p.spawn(label(&art.bold_font, name, 18.0, GOLD));
+                                p.spawn(label(&art.text_font, line, 15.0, BONE));
+                            });
+                        });
+                    }
+                });
+                p.spawn(label(
+                    &art.text_font,
+                    "They keep their name, their level and their grudges. If they die down there, they stay dead.",
+                    16.0,
+                    DIM,
+                ));
+                button(p, &art, "Nobody. I work alone", Act::Bring(u8::MAX), false);
+                return;
+            }
             let next = k.charter.land + 1;
             p.spawn(stack(FlexDirection::Row, 10.0)).with_children(|p| {
                 if won && next < k.def.lands.len() {
@@ -1491,6 +1664,30 @@ fn conclude(
             });
         });
     });
+}
+
+/// What became of everybody, once there is nobody left to conquer.
+fn epilogue(c: &Campaign) -> Vec<String> {
+    let mut all = vec![match c.lords.len() {
+        0 => "Five Lords came down. None of them was asked to stay. The songs about it are short, and mostly about stairs.".to_owned(),
+        n if n >= 5 => "Five Lords came down, and five Lords work the night shift. Osric does the candles.".to_owned(),
+        n => format!("{n} of the five Lords changed sides. The others are holding up the floor, which is also a kind of service."),
+    }];
+    all.push(format!(
+        "{} heroes are buried under what used to be theirs. Rents above have come down considerably.",
+        c.buried
+    ));
+    if let Some(f) = c.friends.iter().max_by_key(|f| f.kills) {
+        all.push(format!(
+            "{} killed {} of them, and has asked for a chair of its own. You have said you will think about it.",
+            f.name, f.kills
+        ));
+    }
+    if let Some(l) = c.lost.last() {
+        all.push(format!("Nobody sleeps in {l}'s bed. Nobody has been told not to."));
+    }
+    all.push("The heart beats. Somewhere overhead, somebody is sharpening something. It is going to be a long night.".into());
+    all
 }
 
 /// Something that looks like what a boon does.

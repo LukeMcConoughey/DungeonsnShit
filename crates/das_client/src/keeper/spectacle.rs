@@ -461,6 +461,8 @@ fn linger(
         }
         false
     });
+    // Twelve bolts at once are not twelve times as blinding.
+    let crowd = sky.bolts.iter().filter(|b| b.age < 0.2).count().max(1) as f32;
     for b in &mut sky.bolts {
         let fresh = b.age <= 0.0 && b.age + dt > 0.0;
         b.age += dt;
@@ -486,7 +488,13 @@ fn linger(
                 fx.glow(Particle::spark(b.at + Vec3::Y * 0.2, Vec3::Y * 4.5, 4.0, c));
             }
             let c = LinearRgba::rgb(0.6, 0.68, 1.0);
-            fx::flash(&mut commands, b.at + Vec3::Y * 2.0, c, 1_500_000.0 + b.power * 700_000.0, 0.26);
+            fx::flash(
+                &mut commands,
+                b.at + Vec3::Y * 2.0,
+                c,
+                (1_100_000.0 + b.power * 300_000.0) / crowd,
+                0.22,
+            );
         }
         strike(&mut fx, b);
     }

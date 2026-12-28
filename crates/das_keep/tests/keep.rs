@@ -1,7 +1,8 @@
 //! The rules, played from outside like the client does.
 
 use das_keep::{
-    Charter, Command, Event, Follower, Ground, Keep, KeepDef, Kind, Outcome, Plan, Room, Side, Spell, Trap, What,
+    Charter, Command, Event, Follower, Ground, Keep, KeepDef, Kind, Outcome, Plan, Room, Side, Spell, Trap,
+    What,
     auto::Auto,
     map::{Dungeon, between, middle, square},
 };
@@ -390,9 +391,7 @@ fn a_lord_dies_on_stage_and_comes_back_as_himself() {
     let mut knelt = false;
     for _ in 0..600 {
         k.step();
-        knelt |= k
-            .unit(foe)
-            .is_some_and(|u| matches!(u.doing, das_keep::Doing::Reel { left } if left > 1.5));
+        knelt |= k.unit(foe).is_some_and(|u| matches!(u.doing, das_keep::Doing::Reel { left } if left > 1.5));
     }
     assert!(knelt, "nobody knelt");
 

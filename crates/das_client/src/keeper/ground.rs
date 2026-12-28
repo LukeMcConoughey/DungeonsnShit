@@ -284,6 +284,9 @@ impl Builder<'_, '_, '_, '_> {
                 if cell.ground == Ground::Wall {
                     self.torches(k, t);
                 }
+                if cell.ground == Ground::Earth && !home && !cell.marked && vary(t, 23) < 0.10 {
+                    self.relic(k.charter.land, t);
+                }
                 for e in &self.made {
                     self.commands.entity(*e).insert(Sinks(0.0, 0.0));
                 }
@@ -365,6 +368,46 @@ impl Builder<'_, '_, '_, '_> {
                     self.set("boulder", at + Vec3::Y * 0.72, turn, 1.0);
                 }
             }
+        }
+    }
+
+    /// What the people above have lost, buried or hidden down here.
+    fn relic(&mut self, land: usize, t: IVec2) {
+        // The name, how large, and how high up it burns, if it does.
+        let all: &[(&'static str, f32, f32)] = match land {
+            1 => &[
+                ("headstone", 1.2, 0.0),
+                ("grave_cross", 1.2, 0.0),
+                ("bell", 1.0, 0.0),
+                ("tomb_effigy", 0.7, 0.0),
+            ],
+            2 => &[("brazier", 1.0, 1.0), ("stake", 1.0, 0.0), ("fire", 1.0, 0.3), ("coals", 1.2, 0.0)],
+            3 => &[("gibbet", 0.8, 0.0), ("bone_heap", 1.0, 0.0), ("stocks", 0.9, 0.0), ("stake", 1.0, 0.0)],
+            4 => &[
+                ("candelabrum", 1.0, 1.5),
+                ("altar", 0.8, 0.0),
+                ("candelabrum", 1.0, 1.5),
+                ("bank", 0.9, 0.0),
+            ],
+            5 => &[
+                ("bone_heap", 1.0, 0.0),
+                ("coldfire", 1.0, 0.0),
+                ("tomb_open", 0.7, 0.0),
+                ("headstone", 1.2, 0.0),
+            ],
+            _ => &[
+                ("grave_cross", 1.1, 0.0),
+                ("bone_heap", 0.8, 0.0),
+                ("boulder", 0.7, 0.0),
+                ("stake", 1.0, 0.0),
+            ],
+        };
+        let (name, size, high) = pick(t, 29, all);
+        let turn = Quat::from_rotation_y(vary(t, 31) * TAU);
+        let at = centre(t, TALL);
+        self.set(name, at, turn, size);
+        if high > 0.0 {
+            self.flame(at + Vec3::Y * high, 0.6);
         }
     }
 

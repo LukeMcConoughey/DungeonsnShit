@@ -878,12 +878,16 @@ pub fn spawn_kept(
     cue: &Cue,
 ) -> Entity {
     let lord = kind == das_keep::Kind::Lord;
-    let look = if lord { Look::Lord(land as u8) } else { Look::Kept(kind, foe) };
+    // Eight and up are those who changed sides.
+    let look = if lord { Look::Lord(land as u8 + if foe { 0 } else { 8 }) } else { Look::Kept(kind, foe) };
     let rig = stage
         .rigs
         .entry(look)
         .or_insert_with(|| {
             let mut o = if lord { outfits::lord(land) } else { outfits::kept(kind) };
+            if lord && !foe {
+                o.scale *= 0.84;
+            }
             // Daylight still clings to those who came down from it, and the
             // heart's to those who live by it. It is how one tells them apart.
             o.rim = if foe {

@@ -100,6 +100,10 @@ impl Default for Grasp {
 
 impl Grasp {
     /// Looks at another part of the dungeon.
+    pub fn aim(&self) -> Vec2 {
+        self.aim
+    }
+
     pub fn look(&mut self, at: Vec2) {
         self.aim = at;
     }
@@ -272,6 +276,7 @@ fn steer(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut wheel: MessageReader<MouseWheel>,
+    motion: Res<bevy::input::mouse::AccumulatedMouseMotion>,
     settings: Res<Settings>,
     options: Res<Options>,
     panel: Res<Panel>,
@@ -291,6 +296,7 @@ fn steer(
         go.x -= f32::from(u8::from(down(Action::Left, KeyCode::ArrowLeft)));
         go.x += f32::from(u8::from(down(Action::Right, KeyCode::ArrowRight)));
         if options.shots.is_none()
+            && settings.edge_scroll
             && window.focused
             && let Some(c) = window.cursor_position()
         {
@@ -304,11 +310,25 @@ fn steer(
         }
         let fast = if keys.pressed(KeyCode::ShiftLeft) { 2.0 } else { 1.0 };
         let go = Vec2::from_angle(-g.yaw).rotate(go.clamp_length_max(1.0));
-        g.aim += go * dt * 13.0 * g.zoom * fast;
+        g.aim += go * dt * 13.0 * g.zoom * fast * settings.scroll_speed;
+        if mouse.pressed(MouseButton::Middle) && reign.keep.ridden.is_none() {
+            // The ground stays under the cursor.
+            let across =
+                2.0 * (FOV.to_radians() * 0.5).tan() * BACK * g.zoom / window.height().max(1.0) / TILE;
+            let by = Vec2::new(motion.delta.x, motion.delta.y * 1.18) * across;
+            g.aim -= Vec2::from_angle(-g.yaw).rotate(by);
+            g.focus -= Vec2::from_angle(-g.yaw).rotate(by);
+        }
         let held = |a: Action| f32::from(u8::from(devices.held(settings.bind(a))));
         let spin = held(Action::TurnRight) - held(Action::TurnLeft);
         g.yaw_aim += spin * dt * 2.0;
+        let zoom = g.zoom_aim;
         g.zoom_aim = (g.zoom_aim * (1.0 - turned * 0.10)).clamp(0.42, 1.75);
+        if g.zoom_aim < zoom && !g.away && reign.keep.ridden.is_none() {
+            // In towards whatever is being pointed at.
+            let to = (g.cursor - g.aim).clamp_length_max(9.0);
+            g.aim += to * (1.0 - g.zoom_aim / zoom);
+        }
         if devices.tapped(settings.bind(Action::Heart)) {
             g.aim = reign.keep.map.heart.as_vec2() + 0.5;
         }
@@ -419,7 +439,8 @@ fn act(
     let k = &mut reign.keep;
     let devices = crate::input::Devices { keys: &keys, mouse: &mouse };
     g.gesture = (g.gesture - time.delta_secs() * 3.0).max(0.0);
-    if *panel != Panel::None {
+    // Nobody gives orders while a Lord is speaking.
+    if *panel != Panel::None || g.scene > 0.0 {
         g.from = None;
         g.charge = None;
         return;
@@ -454,13 +475,15 @@ fn act(
         match g.tool {
             Tool::Bare => {
                 let mine = g.unit.filter(|u| k.unit(*u).is_some_and(|u| u.side == Side::Keeper));
-                if let Some(u) = mine.filter(|_| k.hand.len() < HAND) {
+                // What is held is put down first, or it would be picked up again.
+                let more = keys.pressed(KeyCode::ShiftLeft);
+                if !k.hand.is_empty() && (!more || mine.is_none() || k.hand.len() >= HAND) {
+                    k.command(Command::Drop(g.cursor));
+                } else if let Some(u) = mine {
                     k.command(Command::Grab(u));
-                    if keys.pressed(KeyCode::ShiftLeft) {
+                    if more {
                         sweep(k, g.cursor);
                     }
-                } else if !k.hand.is_empty() {
-                    k.command(Command::Drop(g.cursor));
                 } else {
                     g.from = Some(g.tile);
                     // The first tile decides for all of them.

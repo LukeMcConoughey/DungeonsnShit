@@ -22,7 +22,9 @@ pub use def::{KeepDef, Kind, Room, Spell, Temper, Trap, What};
 pub use map::{Cell, Dungeon, Ground, SIZE};
 pub use plans::POSSESSION;
 pub use works::{blood, ransom};
-pub use world::{Body, Charter, Command, Doing, Event, Follower, Keep, Outcome, Plan, Sentence, Shot, Side, Unit};
+pub use world::{
+    Body, Charter, Command, Doing, Event, Follower, Keep, Outcome, Plan, Sentence, Shot, Side, Unit,
+};
 
 /// Steps in a second.
 pub const TICKS: u32 = 20;

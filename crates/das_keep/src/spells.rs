@@ -184,15 +184,15 @@ impl Keep {
             Spell::Hellmouth => {
                 let lasts = [5.0, 6.0, 7.5][i] * self.kindling();
                 self.fields.push(Field {
-                sort: Blaze::Hell(level),
-                pos: middle(tile(at)),
-                radius,
-                left: lasts,
-                total: lasts,
-                damage: [16.0, 20.0, 26.0][i],
-                pull: if level == 3 { 1.7 } else { 0.0 },
-                theirs: false,
-            });
+                    sort: Blaze::Hell(level),
+                    pos: middle(tile(at)),
+                    radius,
+                    left: lasts,
+                    total: lasts,
+                    damage: [16.0, 20.0, 26.0][i],
+                    pull: if level == 3 { 1.7 } else { 0.0 },
+                    theirs: false,
+                });
             }
         }
         self.events.push(Event::Cast { spell, level, pos: at, also });

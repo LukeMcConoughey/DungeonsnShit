@@ -69,10 +69,17 @@ fn reel(
                     a.strike(true);
                 }
             }
-            Event::Died { id, dir, .. } => {
+            Event::Died { id, dir, kind: e_kind, .. } => {
                 let Some(e) = folk.live.remove(id) else { continue };
                 let stays = reign.keep.bodies.iter().any(|b| b.was == *id);
-                let lasts = if stays { f32::MAX } else { 1.5 };
+                let lord = matches!(e_kind, Kind::Lord);
+                let lasts = if stays {
+                    f32::MAX
+                } else if lord {
+                    4.2
+                } else {
+                    1.5
+                };
                 commands.entity(e).insert(Remains::new(Vec3::new(dir.x, 0.0, dir.y) * 3.0, lasts));
                 if stays {
                     folk.fallen.insert(*id, e);
@@ -157,8 +164,12 @@ fn walk(
         let foe = u.side == Side::Heroes;
         let cue = cue(u, pos, k.time + reign.blend * das_keep::DT);
         let Some(e) = folk.live.get(&u.id) else {
-            let e =
-                spawn_kept(&mut commands, &mut stage, &mut shop, &content, u.kind, foe, k.charter.land, &cue);
+            let e = {
+                // A Lord who changed sides is still himself.
+                let land = u.lord.unwrap_or(k.charter.land);
+                let kind = if u.lord.is_some() { Kind::Lord } else { u.kind };
+                spawn_kept(&mut commands, &mut stage, &mut shop, &content, kind, foe, land, &cue)
+            };
             folk.live.insert(u.id, e);
             continue;
         };
@@ -188,7 +199,8 @@ fn walk(
         } else if hovered || k.ridden == Some(u.id) {
             Some(LinearRgba::new(1.3, 0.80, 0.24, 0.95))
         } else if u.kind != Kind::Imp {
-            Some(LinearRgba::new(0.95, 0.42, 0.10, 0.42))
+            // Green, because everything else down here is on fire.
+            Some(LinearRgba::new(0.30, 0.80, 0.16, 0.50))
         } else {
             None
         };
@@ -199,7 +211,12 @@ fn walk(
             fx.light.ring(place(pos, 0.12), r, r + 0.09, c.with_alpha(c.alpha * 0.8), c.with_alpha(0.0));
         }
         let share = u.health / u.max_health;
-        let hurt = if foe { share < 0.98 } else { share < 0.55 && u.kind != Kind::Imp };
+        let hurt = share < 0.98
+            && u.kind != Kind::Imp
+            && (foe || matches!(u.goal, das_keep::world::Goal::Fight(_)) || share < 0.55);
+        if foe && u.kind == Kind::Lord {
+            crowned(&mut fx, place(pos, high + 0.55), place(pos, 0.13), wide.max(0.9));
+        }
         // The Lord has one at the top of the screen.
         if u.kind != Kind::Lord && (hovered || hurt) {
             let c = if foe {
@@ -207,7 +224,7 @@ fn walk(
             } else {
                 settings.vision.health().to_linear()
             };
-            bar(&mut fx, place(pos, high + 0.35), u, c);
+            bar(&mut fx, place(pos, high + 0.35), u, c, hovered);
         }
         if u.load > 0 && fx.chance(dt * 5.0) {
             fx.glow(Particle::glint(place(pos, 0.9), LinearRgba::new(3.2, 2.2, 0.7, 0.9), 0.07));
@@ -239,8 +256,33 @@ const DIGITS: [u16; 10] = [
     0b111_101_111_001_111,
 ];
 
+/// Nobody should have to look for the Lord.
+fn crowned(fx: &mut Fx, at: Vec3, feet: Vec3, wide: f32) {
+    let gold = LinearRgba::new(1.9, 1.15, 0.30, 0.95);
+    let clear = gold.with_alpha(0.0);
+    let beat = 1.0 + fx.pulse(2.4) * 0.05;
+    let r = wide * beat;
+    fx.light.ring(feet, r - 0.22, r, clear, gold);
+    fx.light.ring(feet, r, r + 0.10, gold, clear);
+    fx.light.ring(feet, r + 0.20, r + 0.26, gold.with_alpha(0.5), gold.with_alpha(0.5));
+    let (right, up) = (fx.right, fx.up);
+    let p = |x: f32, y: f32| at + right * x + up * y;
+    for (grow, c) in
+        [(0.05, LinearRgba::new(0.0, 0.0, 0.0, 0.9)), (0.0, LinearRgba::new(1.0, 0.66, 0.16, 1.0))]
+    {
+        let g = grow;
+        fx.overlay
+            .quad([p(-0.30 - g, -g), p(0.30 + g, -g), p(0.30 + g, 0.11 + g), p(-0.30 - g, 0.11 + g)], [c; 4]);
+        for (x, tall) in [(-0.22, 0.30), (0.0, 0.42), (0.22, 0.30)] {
+            let half = 0.10 + g;
+            let tip = p(x, tall + g * 1.6);
+            fx.overlay.quad([p(x - half, 0.08), p(x + half, 0.08), tip, tip], [c; 4]);
+        }
+    }
+}
+
 /// Health, with the level beside it.
-fn bar(fx: &mut Fx, at: Vec3, u: &Unit, c: LinearRgba) {
+fn bar(fx: &mut Fx, at: Vec3, u: &Unit, c: LinearRgba, full: bool) {
     let (right, up) = (fx.right, fx.up);
     let share = (u.health / u.max_health).clamp(0.0, 1.0);
     let mut slab = |x0: f32, x1: f32, y0: f32, y1: f32, c: LinearRgba| {
@@ -250,8 +292,12 @@ fn bar(fx: &mut Fx, at: Vec3, u: &Unit, c: LinearRgba) {
     let half = 0.44;
     let black = LinearRgba::new(0.0, 0.0, 0.0, 0.85);
     slab(-half - 0.03, half + 0.03, -0.03, 0.12, black);
-    slab(-half - 0.29, -half - 0.03, -0.09, 0.18, black);
     slab(-half, -half + half * 2.0 * share, 0.0, 0.09, c.with_alpha(1.0));
+    // The rest is for whoever is being looked at.
+    if !full {
+        return;
+    }
+    slab(-half - 0.29, -half - 0.03, -0.09, 0.18, black);
     let level = usize::from(u.level);
     let digits: &[usize] = if level > 9 { &[level / 10 % 10, level % 10] } else { &[level] };
     let dot = 0.036;

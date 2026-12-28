@@ -50,8 +50,8 @@ pub enum Enthrone {
     Land(usize),
     /// The same land once more.
     Again,
-    /// The one that was left.
-    Resume,
+    /// The one that was left in a land.
+    Resume(usize),
 }
 
 /// Something the rules reported.
@@ -158,7 +158,7 @@ fn enthrone(
         Err(e) => return fail(e),
     };
     let mut keep = match what {
-        Enthrone::Resume => match campaign::resume(def) {
+        Enthrone::Resume(land) => match campaign::resume(def, land) {
             Ok(k) => k,
             Err(e) => return fail(e),
         },
@@ -167,6 +167,7 @@ fn enthrone(
                 .seed
                 .unwrap_or_else(|| std::collections::hash_map::RandomState::new().build_hasher().finish());
             let alone = options.autoplay;
+            let retinue = if alone { Vec::new() } else { campaign.retinue(&def) };
             Keep::found(
                 def,
                 Charter {
@@ -174,7 +175,7 @@ fn enthrone(
                     seed,
                     rigor: options.rigor.unwrap_or(settings.difficulty),
                     boons: if alone { Vec::new() } else { campaign.boons.clone() },
-                    captives: if alone { Vec::new() } else { campaign.captives.clone() },
+                    retinue,
                 },
             )
         }
@@ -193,7 +194,7 @@ fn enthrone(
     // Whoever only had the beginning played for them takes over here.
     auto = auto.filter(|_| options.autoplay);
     // What was said before the book was closed is not said again.
-    let old = matches!(what, Enthrone::Resume);
+    let old = matches!(what, Enthrone::Resume(_));
     for e in keep.drain_events().into_iter().filter(|_| !old) {
         happened.write(Happening(e));
     }

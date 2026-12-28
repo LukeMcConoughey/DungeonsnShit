@@ -765,8 +765,10 @@ impl Keep {
     /// The best of those who live here, for taking along.
     #[must_use]
     pub fn veterans(&self, most: usize) -> Vec<Follower> {
-        let mut all: Vec<&Unit> =
-            self.minions().filter(|u| u.kind != Kind::Imp && u.expires.is_none() && u.lord.is_none()).collect();
+        let mut all: Vec<&Unit> = self
+            .minions()
+            .filter(|u| u.kind != Kind::Imp && u.expires.is_none() && u.lord.is_none())
+            .collect();
         all.sort_by_key(|u| std::cmp::Reverse((u.kills, u.level, u.id)));
         all.into_iter()
             .take(most)
@@ -797,7 +799,9 @@ impl Keep {
         self.def
             .research
             .iter()
-            .filter(|r| !self.knows(r.what) && r.after.is_none_or(|a| self.knows(a)) && !self.forsaken(r.what))
+            .filter(|r| {
+                !self.knows(r.what) && r.after.is_none_or(|a| self.knows(a)) && !self.forsaken(r.what)
+            })
             .map(|r| r.what)
             .take(3)
             .collect()

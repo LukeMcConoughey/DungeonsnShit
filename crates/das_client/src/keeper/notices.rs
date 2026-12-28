@@ -48,8 +48,11 @@ struct Notices {
     quoted: f32,
     bars: [Entity; 2],
     card: Entity,
+    card_words: Entity,
     /// How far into his entrance he is, and what was being looked at before.
     scene: Option<(f32, Vec2)>,
+    /// He is not coming in, but going, and this is where.
+    dying: Option<Vec2>,
 }
 
 #[derive(Component)]
@@ -185,12 +188,13 @@ fn build(
     let words = add(card, &mut |e| {
         e.insert(stack(FlexDirection::Column, 4.0));
     });
+    let mut card_words = words;
     for (text, size, color, font) in [
         (land.lord.name.clone(), 62.0, GOLD, &art.display_font),
         (land.lord.title.clone(), 24.0, BONE, &art.text_font),
         (format!("\"{}\"", land.lord.words[0]), 26.0, BONE, &art.text_font),
     ] {
-        add(words, &mut |e| {
+        card_words = add(words, &mut |e| {
             e.insert(label(font, text.clone(), size, color));
         });
     }
@@ -209,7 +213,9 @@ fn build(
         quoted: 0.0,
         bars,
         card,
+        card_words,
         scene: None,
+        dying: None,
     });
 }
 
@@ -223,7 +229,10 @@ fn word(line: &str, gap: &str, party: &str) -> Option<(String, Color)> {
         "robbed" => (format!("{gap} got away with your gold"), BAD),
         "burning" => (format!("{gap} is setting fire to a room"), BAD),
         "disarmed" => (format!("{gap} took a trap apart"), BAD),
-        "door" => ("Somebody is at a door, with an axe".into(), BAD),
+        "axe" => ("Somebody is at a door, with an axe".into(), BAD),
+        "door" => ("They have broken a door down".into(), BAD),
+        "named" => (format!("{gap} has earned a name"), GOOD),
+        "gold_full" => ("There is nowhere left to put the gold".into(), GOLD),
         "heart" => ("They are at the heart".into(), BAD),
         "leaving" => (format!("{gap} is walking out"), BAD),
         "fallen" => (format!("{gap} is dead"), DIM),
@@ -280,7 +289,8 @@ fn hear(
             }
             Event::Spoke { act, pos, .. } => {
                 notes.quoted = 6.0;
-                if *act == 0 && k.time > 1.0 {
+                if (*act == 0 || *act == 3) && k.time > 1.0 {
+                    notes.dying = (*act == 3).then_some(*pos);
                     notes.scene = Some((0.0, grasp.focus));
                     grasp.look(*pos);
                 }
@@ -428,6 +438,7 @@ fn entrance(
 ) {
     let mut wide = 0.0;
     let mut said = false;
+    let dying = notes.dying;
     if let Some((age, from)) = &mut notes.scene {
         *age += time.delta_secs();
         // Anybody who has met him before can skip it.
@@ -435,8 +446,13 @@ fn entrance(
             *age = age.max(SCENE - 0.35);
         }
         wide = (*age * 3.0).min((SCENE - *age) * 3.0).clamp(0.0, 1.0);
-        said = *age > 0.35 && *age < SCENE - 0.3;
-        if let Some(u) = reign.keep.units.iter().find(|u| u.kind == Kind::Lord && u.side == Side::Heroes) {
+        let near = grasp.focus.distance(dying.unwrap_or(grasp.aim())) < 2.0;
+        said = near && *age > 0.35 && *age < SCENE - 0.3;
+        if let Some(at) = dying {
+            grasp.look(at);
+        } else if let Some(u) =
+            reign.keep.units.iter().find(|u| u.kind == Kind::Lord && u.side == Side::Heroes)
+        {
             grasp.look(u.pos);
         }
         grasp.scene = wide;
@@ -451,6 +467,8 @@ fn entrance(
     for b in notes.bars {
         paint.node(b, |n| n.height = px(tall));
     }
+    let part = if notes.dying.is_some() { 3 } else { 0 };
+    paint.text(notes.card_words, &format!("\"{}\"", reign.keep.land().lord.words[part]));
     paint.show(notes.card, said);
     // The stage is his: no gauges, no buttons, no small print.
     let bare = wide > 0.0;
@@ -508,7 +526,19 @@ mod tests {
 
     #[test]
     fn everything_worth_an_alarm_has_words() {
-        for l in ["warning", "wave", "thief", "burning", "door", "heart", "leaving", "captive"] {
+        for l in [
+            "axe",
+            "named",
+            "gold_full",
+            "warning",
+            "wave",
+            "thief",
+            "burning",
+            "door",
+            "heart",
+            "leaving",
+            "captive",
+        ] {
             assert!(word(l, "Grask", "A choir").is_some_and(|(t, _)| !t.contains("{}")), "{l}");
         }
         assert!(word("slap", "", "").is_none());

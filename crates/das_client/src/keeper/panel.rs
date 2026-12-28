@@ -1574,7 +1574,10 @@ fn conclude(
                         })
                         .with_children(|p| {
                             p.spawn(label(&art.text_font, name, 17.0, DIM));
-                            p.spawn(label(&art.bold_font, value, 17.0, GOLD));
+                            p.spawn((
+                                Node { flex_shrink: 0.0, ..default() },
+                                label(&art.bold_font, value, 17.0, GOLD),
+                            ));
                         });
                     }
                 });
@@ -1697,7 +1700,7 @@ pub fn boon_still(b: usize) -> &'static str {
         "craft/0",
         "craft/5",
         "keep/spell_rally",
-        "craft/6",
+        "keep/library",
         "keep/imp",
         "keep/spell_mend",
         "craft/2",

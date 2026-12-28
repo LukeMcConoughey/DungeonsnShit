@@ -457,7 +457,10 @@ fn entrance(
         }
         grasp.scene = wide;
         if *age >= SCENE {
-            grasp.look(*from);
+            // After the last of them there is nothing to go back to.
+            if dying.is_none() || reign.keep.finale.is_none() {
+                grasp.look(*from);
+            }
             grasp.scene = 0.0;
             notes.scene = None;
         }

@@ -25,6 +25,8 @@ struct Folk {
     /// By who they were.
     fallen: HashMap<u32, Entity>,
     boulders: HashMap<u32, Entity>,
+    /// How far each is drawn from where the rules have them, so that a crowd can be read.
+    aside: HashMap<u32, Vec2>,
     banner: Option<Entity>,
     standard: Option<Entity>,
     /// What came up out of the ground, by where.
@@ -155,8 +157,9 @@ fn walk(
 ) {
     let dt = if reign.frozen() { 0.0 } else { time.delta_secs().min(0.05) * reign.speed * reign.slowed };
     let k = &reign.keep;
+    make_room(&mut folk.aside, &reign, time.delta_secs());
     for u in &k.units {
-        let mut pos = reign.at(u.id, u.pos);
+        let mut pos = reign.at(u.id, u.pos) + folk.aside.get(&u.id).copied().unwrap_or_default();
         let held = k.hand.iter().position(|h| *h == u.id);
         if held.is_some() {
             pos = grasp.cursor;
@@ -215,7 +218,7 @@ fn walk(
             && u.kind != Kind::Imp
             && (foe || matches!(u.goal, das_keep::world::Goal::Fight(_)) || share < 0.55);
         if foe && u.kind == Kind::Lord {
-            crowned(&mut fx, place(pos, high + 0.55), place(pos, 0.13), wide.max(0.9));
+            crowned(&mut fx, place(pos, high + 0.30), place(pos, 0.13), wide.max(0.9));
         }
         // The Lord has one at the top of the screen.
         if u.kind != Kind::Lord && (hovered || hurt) {
@@ -239,6 +242,55 @@ fn walk(
         if u.gripe > 0.75 && fx.chance(dt * 2.0) {
             fx.smoke(Particle::puff(place(pos, high), 0.2, LinearRgba::new(0.02, 0.02, 0.02, 0.6), 0.24));
         }
+    }
+}
+
+/// The rules let friends share a corridor. The eye does not, so they are drawn a little apart.
+fn make_room(aside: &mut HashMap<u32, Vec2>, reign: &Reign, dt: f32) {
+    /// The furthest anybody is drawn from where they are.
+    const FAR: f32 = 0.30;
+    let k = &reign.keep;
+    let fixed =
+        |u: &Unit| u.held() || k.ridden == Some(u.id) || matches!(u.doing, Doing::Sleep | Doing::Study);
+    let crowd: Vec<(u32, Vec2, f32)> = k
+        .units
+        .iter()
+        .filter(|u| u.kind != Kind::Imp && !fixed(u))
+        .map(|u| (u.id, reign.at(u.id, u.pos), das_keep::world::girth(u.kind) * 1.12))
+        .collect();
+    let mut off = vec![Vec2::ZERO; crowd.len()];
+    for _ in 0..3 {
+        for i in 0..crowd.len() {
+            for j in i + 1..crowd.len() {
+                let gap = (crowd[i].1 + off[i]) - (crowd[j].1 + off[j]);
+                let short = crowd[i].2 + crowd[j].2 - gap.length();
+                if short <= 0.0 {
+                    continue;
+                }
+                let away = gap.try_normalize().unwrap_or_else(|| Vec2::from_angle(crowd[i].0 as f32));
+                off[i] += away * short * 0.4;
+                off[j] -= away * short * 0.4;
+            }
+        }
+    }
+    let ease = 1.0 - (-7.0 * dt).exp();
+    let wanted: HashMap<u32, Vec2> = crowd
+        .iter()
+        .zip(&off)
+        .map(|((id, at, wide), o)| {
+            let o = o.clamp_length_max(FAR);
+            // Nobody is drawn inside a wall.
+            let clear = |o: Vec2| k.map.open(tile(*at + o + o.normalize_or_zero() * *wide * 0.6));
+            let o = [o, Vec2::new(o.x, 0.0), Vec2::new(0.0, o.y)].into_iter().find(|o| clear(*o));
+            (*id, o.unwrap_or_default())
+        })
+        .collect();
+    aside.retain(|id, o| wanted.contains_key(id) || o.length() > 0.01);
+    for id in wanted.keys() {
+        aside.entry(*id).or_default();
+    }
+    for (id, o) in aside.iter_mut() {
+        *o = o.lerp(wanted.get(id).copied().unwrap_or_default(), ease);
     }
 }
 

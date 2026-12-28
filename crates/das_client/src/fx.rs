@@ -648,7 +648,7 @@ pub fn float(commands: &mut Commands, art: &Art, at: Vec3, text: String, color: 
         TextColor(color),
         TextShadow { offset: Vec2::splat(1.5), color: Color::BLACK.with_alpha(0.9) },
         Node { position_type: PositionType::Absolute, ..default() },
-        GlobalZIndex(5),
+        GlobalZIndex(0),
         Visibility::Hidden,
         Pickable::IGNORE,
     ));

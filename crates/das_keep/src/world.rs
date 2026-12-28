@@ -746,7 +746,7 @@ impl Keep {
     pub fn wage(&self, u: &Unit) -> u32 {
         let greed = if u.temper == Temper::Greedy { 1.5 } else { 1.0 };
         let base = self.def.creature(u.kind).wage as f32;
-        let rich = if self.land().quirk == Quirk::Rich { 1.4 } else { 1.0 };
+        let rich = if self.land().quirk == Quirk::Rich { 1.25 } else { 1.0 };
         (base * (2.0 + f32::from(u.level)) / 3.0 * greed * rich * self.gifts.wage).round() as u32
     }
 

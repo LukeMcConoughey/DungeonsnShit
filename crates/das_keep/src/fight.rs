@@ -90,7 +90,7 @@ impl Keep {
             let imp = self.units[i].kind == Kind::Imp || self.units[k].kind == Kind::Imp;
             // The more either of them has done, the more there is to tell.
             let fame = self.units[k].kills.max(self.units[i].kills);
-            let weight = 1 + u8::from(fame >= 5) + u8::from(self.units[i].kind == Kind::Lord) * 3;
+            let weight = 1 + u8::from(fame >= 5) + u8::from(self.units[i].kind == Kind::Lord) * 5;
             if known && !imp {
                 self.note(weight, format!("{killer} killed {killed}."), Some(pos));
             }
@@ -334,7 +334,14 @@ impl Keep {
                 self.say("wave_done", None);
             }
             if u.kind == Kind::Lord {
-                self.note(6, format!("{} fell.", u.name), Some(u.pos));
+                // Unless somebody has already taken the credit.
+                let told = self
+                    .chronicle
+                    .last()
+                    .is_some_and(|d| d.weight >= 4 && d.text.ends_with(&format!("killed {}.", u.name)));
+                if !told {
+                    self.note(6, format!("{} fell.", u.name), Some(u.pos));
+                }
                 self.events.push(Event::Spoke { id: u.id, act: 3, pos: u.pos });
                 if self.until_wave().is_none() {
                     self.finale = Some(CURTAIN);

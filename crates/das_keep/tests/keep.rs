@@ -405,7 +405,7 @@ fn a_lord_dies_on_stage_and_comes_back_as_himself() {
     assert!(seen.iter().any(|e| matches!(e, Event::Spoke { act: 3, .. })), "no last words");
     assert_eq!(k.outcome, Outcome::Won);
     assert!(k.finale.is_some_and(|f| f <= 0.0));
-    assert!(k.tale(3).iter().any(|d| d.text.ends_with("fell.")), "the story leaves him out");
+    assert!(k.tale(3).iter().any(|d| d.text.contains(&k.land().lord.name)), "the story leaves him out");
 }
 
 #[test]

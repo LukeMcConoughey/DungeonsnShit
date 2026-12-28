@@ -385,7 +385,7 @@ impl Builder<'_, '_, '_, '_> {
             self.commands.entity(e).insert(NotShadowCaster);
             let tip = at + out * 0.34 + Vec3::Y * 0.55;
             self.flame(tip, 0.72);
-            self.light(tip + out * 0.35 + Vec3::Y * 0.35, Color::srgb(1.0, 0.66, 0.34), 150_000.0, 10.0, 9.0);
+            self.light(tip + out * 0.35 + Vec3::Y * 0.35, super::air::of(k.charter.land).torch, 150_000.0, 10.0, 9.0);
         }
     }
 
@@ -590,12 +590,14 @@ fn burn(
     }
     *spark = spark.fract();
     let eye = place(grasp.focus, 0.0);
+    let air = super::air::of(reign.keep.charter.land);
     for (f, at) in &flames {
         let p = at.translation;
         if p.distance(eye) < 34.0 {
             let mut flame = Particle::flame(p);
             flame.size *= f.0;
             flame.velocity *= f.0;
+            flame.color = air.flame;
             fx.glow(flame);
         }
     }

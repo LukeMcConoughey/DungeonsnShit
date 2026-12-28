@@ -4,6 +4,7 @@
 //! nothing about any of this. Here is everything one sees and touches: the
 //! ground, whoever lives on it, the hand, and the panel at the bottom.
 
+pub mod air;
 pub mod campaign;
 mod folk;
 mod ground;

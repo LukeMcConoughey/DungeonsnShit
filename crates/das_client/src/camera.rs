@@ -82,6 +82,9 @@ fn mood(
     moon: Single<(&mut DirectionalLight, &mut Transform), With<Moon>>,
     mut mist: Query<&mut Visibility, With<Mist>>,
     grasp: Res<crate::keeper::hand::Grasp>,
+    reign: Option<Res<crate::keeper::Reign>>,
+    library: Option<Res<crate::library::Library>>,
+    mut stones: ResMut<Assets<crate::materials::StoneMaterial>>,
 ) {
     let (mut fog, mut sky, mut grading, mut vignette) = camera.into_inner();
     let (mut light, mut from) = moon.into_inner();
@@ -89,14 +92,23 @@ fn mood(
     for mut m in &mut mist {
         *m = if keeping { Visibility::Hidden } else { Visibility::Inherited };
     }
+    // Every land has its own stone and its own fire.
+    let air = crate::keeper::air::of(reign.filter(|_| keeping).map_or(0, |r| r.keep.charter.land));
+    if let Some(l) = library {
+        for (h, cast) in [(&l.yard, air.stone), (&l.wild, air.wild)] {
+            if let Some(mut m) = stones.get_mut(h) {
+                m.extension.look.cast = cast;
+            }
+        }
+    }
     if keeping {
         fog.falloff = FogFalloff::Linear { start: 34.0, end: 70.0 };
         sky.intensity = 430.0;
         grading.global.exposure = 1.0 - grasp.gloom * 1.5;
         grading.global.post_saturation = 1.18;
         vignette.intensity = 0.45 + grasp.gloom * 0.4;
-        light.color = Color::srgb(0.90, 0.91, 0.94);
-        light.illuminance = 2100.0;
+        light.color = air.moon;
+        light.illuminance = air.power;
         light.shadow_maps_enabled = settings.shadows && settings.quality != Quality::Low;
         *from = Transform::from_xyz(-3.4, 8.0, 3.0).looking_at(Vec3::ZERO, Vec3::Y);
     } else {

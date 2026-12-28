@@ -101,6 +101,7 @@ pub enum ProcAction {
     CastOnTarget(AbilityRef),
     Heal(i32),
     Focus(i32),
+    Dread(i32),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

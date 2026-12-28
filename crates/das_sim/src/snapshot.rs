@@ -7,6 +7,7 @@ use crate::{
 };
 use bevy_ecs::prelude::*;
 use das_rules::{
+    content::SLOTS,
     items::{Equipment, Item, Rarity},
     stats::Stats,
 };
@@ -41,7 +42,7 @@ pub enum Pose {
     #[default]
     Idle,
     Asleep,
-    /// Winding up. For heroes the value is the ability slot plus four times the
+    /// Winding up. For heroes the value is the ability slot plus [`SLOTS`] times the
     /// step of its combo, for monsters the index in their attack list.
     Winding(u8),
     Recovering(u8),
@@ -267,7 +268,7 @@ pub fn motor_pose(m: &HeroMotor, standing: bool, db: &das_rules::ContentDb) -> (
     match m.action {
         Some(a) => {
             let def = db.ability(a.ability);
-            let which = a.slot + 4 * a.step;
+            let which = a.slot + SLOTS as u8 * a.step;
             if a.fired {
                 (Pose::Recovering(which), ratio(a.elapsed - def.windup, def.recover))
             } else {

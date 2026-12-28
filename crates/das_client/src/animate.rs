@@ -3,16 +3,65 @@
 //! Attacks are driven by the simulation's own progress value, so the axe lands
 //! on the exact frame the damage does. Everything else free-runs.
 
-use crate::{
-    library::{Frame, Library},
-    markers::Cue,
-    outfits::Manner,
-};
+use crate::{library::Library, markers::Cue, outfits::Manner};
 use bevy::prelude::*;
 use das_art::pose::Pose as Bones;
 use das_rules::effects::Status;
 use das_sim::{EntityKind, Pose};
 use std::f32::consts::{PI, TAU};
+
+/// Joints that no clip moves: cloth, jaws, and whatever makes the dead restless.
+#[derive(Debug, Clone, Default)]
+pub struct Loose {
+    cloak: [usize; 3],
+    skirt_f: usize,
+    skirt_b: usize,
+    jaw: usize,
+    hood: usize,
+    head: usize,
+    spine: usize,
+    chest: usize,
+    /// Hip and knee of each leg.
+    legs: [(usize, usize); 2],
+    arms: [usize; 2],
+}
+
+impl Loose {
+    fn new(library: &Library) -> Self {
+        let find = |n: &str| library.pack.joint(n).unwrap_or_default();
+        Self {
+            cloak: ["cloak.a", "cloak.b", "cloak.c"].map(find),
+            skirt_f: find("skirt.f"),
+            skirt_b: find("skirt.b"),
+            jaw: find("jaw"),
+            hood: find("hood"),
+            head: find("head"),
+            spine: find("spine"),
+            chest: find("chest"),
+            legs: [(find("upperleg.l"), find("lowerleg.l")), (find("upperleg.r"), find("lowerleg.r"))],
+            arms: [find("lowerarm.l"), find("lowerarm.r")],
+        }
+    }
+}
+
+/// Something that swings after whatever it hangs from.
+#[derive(Debug, Clone, Copy, Default)]
+struct Swing {
+    at: f32,
+    speed: f32,
+}
+
+impl Swing {
+    fn chase(&mut self, goal: f32, stiff: f32, dt: f32) -> f32 {
+        // Short steps, or a slow frame would tear it off.
+        for _ in 0..3 {
+            let dt = dt / 3.0;
+            self.speed += ((goal - self.at) * stiff - self.speed * stiff.sqrt() * 0.9) * dt;
+            self.at += self.speed * dt;
+        }
+        self.at
+    }
+}
 
 /// The clips of one outfit, looked up once.
 #[derive(Debug, Clone)]
@@ -32,6 +81,8 @@ pub struct Moves {
     pub down: usize,
     pub stride: f32,
     pub stoop: f32,
+    pub unrest: f32,
+    pub loose: Loose,
     /// Clip, and the second it lands on. Two takes of each.
     pub attacks: Vec<[(usize, f32); 2]>,
     pub finish: Option<(usize, f32)>,
@@ -74,6 +125,8 @@ impl Moves {
             down: library.clip("Death_A_Pose"),
             stride: m.stride,
             stoop: m.stoop,
+            unrest: m.unrest,
+            loose: Loose::new(library),
             attacks,
             finish: m.finish.map(|a| (library.clip(a.clip), a.lands)),
         }
@@ -105,6 +158,12 @@ pub struct Motion {
     reel: f32,
     /// How visible the weapon trail is, 0 to 1.
     pub edge: f32,
+    /// Added on top of the pose, joint by joint.
+    extra: Vec<Quat>,
+    cloak: [Swing; 3],
+    roll: Swing,
+    skirts: [Swing; 2],
+    gape: Swing,
 }
 
 impl Motion {
@@ -126,6 +185,11 @@ impl Motion {
             waking: 0.0,
             reel: 0.0,
             edge: 0.0,
+            extra: vec![Quat::IDENTITY; rest.turns.len()],
+            cloak: [Swing::default(); 3],
+            roll: Swing::default(),
+            skirts: [Swing::default(); 2],
+            gape: Swing::default(),
         }
     }
 
@@ -139,8 +203,8 @@ pub fn yaw_of(dir: Vec2) -> f32 {
     dir.x.atan2(dir.y)
 }
 
-/// Heroes have this many ability buttons. Their poses count combos in steps of it.
-const HERO_SLOTS: usize = 4;
+/// Heroes' poses count combos in steps of this.
+const HERO_SLOTS: usize = das_rules::content::SLOTS;
 
 /// Moves the clip through its wind-up: draw back early, hang there where the
 /// player can read it, then let go.
@@ -309,9 +373,9 @@ pub fn animate(
     m.lean = m.lean.lerp(push, 1.0 - (-9.0 * dt).exp());
     let tilt = Vec3::new(m.lean.y, 0.0, -m.lean.x);
     let mut root = Transform::from_xyz(cue.pos.x, 0.0, cue.pos.y).with_scale(Vec3::splat(size));
-    root.rotation = Quat::from_scaled_axis(tilt)
-        * Quat::from_rotation_y(m.yaw)
-        * Quat::from_rotation_x(pitch + moves.stoop * f32::from(u8::from(snap.pose != Pose::Asleep)));
+    root.rotation =
+        Quat::from_scaled_axis(tilt) * Quat::from_rotation_y(m.yaw) * Quat::from_rotation_x(pitch);
+    dangle(m, moves, cue, turn, attacking, if frozen { 0.0 } else { dt });
     if m.hold > 0.0 && m.flinch > 0.0 {
         // The struck shiver in place while time stands still.
         let shiver = (m.hold * 210.0).sin() * 0.045;
@@ -320,8 +384,82 @@ pub fn animate(
     root
 }
 
+/// Repeatable noise from a whole number, -1 to 1.
+fn chance(n: f32) -> f32 {
+    ((n * 127.1).sin() * 43_758.547).fract()
+}
+
+/// Everything the clips know nothing about.
+fn dangle(m: &mut Motion, moves: &Moves, cue: &Cue, turn: f32, attacking: bool, dt: f32) {
+    if dt == 0.0 {
+        return;
+    }
+    let l = &moves.loose;
+    let awake = cue.snap.pose != Pose::Asleep;
+    let forward = m.velocity.dot(cue.dir);
+    let speed = m.velocity.length();
+    // Cloth streams out behind, each fold later than the one above.
+    let mut goal = (forward * 0.115 + speed * 0.02 + m.flinch * 0.25).clamp(-0.05, 0.85);
+    for i in 0..3 {
+        let flutter = (m.clock * 7.3 - i as f32 * 1.5).sin() * (0.015 + speed * 0.014);
+        goal = m.cloak[i].chase(goal + flutter, 70.0 - i as f32 * 16.0, dt);
+    }
+    let roll = m.roll.chase((-turn * 0.5).clamp(-0.5, 0.5), 45.0, dt);
+    let share = [0.42, 0.36, 0.40];
+    for i in 0..3 {
+        m.extra[l.cloak[i]] =
+            Quat::from_rotation_z(roll * share[i]) * Quat::from_rotation_x(m.cloak[i].at * share[i]);
+    }
+    // Skirts ride on whichever knee is out in front, and whichever is behind.
+    let swing = l.legs.map(|(hip, knee)| {
+        let d = m.shown.turns[hip] * m.shown.slides[knee];
+        d.z.atan2(-d.y)
+    });
+    let front = m.skirts[0].chase(swing[0].max(swing[1]).clamp(0.0, 1.5), 160.0, dt);
+    let back = m.skirts[1].chase(swing[0].min(swing[1]).clamp(-1.5, 0.0) - forward.max(0.0) * 0.03, 90.0, dt);
+    m.extra[l.skirt_f] = Quat::from_rotation_x(-front * 0.78);
+    m.extra[l.skirt_b] = Quat::from_rotation_x(-back * 0.78);
+    m.extra[l.hood] = Quat::from_rotation_x((m.cloak[0].at * 0.25).clamp(-0.1, 0.2));
+
+    // The dead do not keep still, and do not move like anyone who ever was.
+    let restless = if awake { moves.unrest } else { 0.0 };
+    let beat = m.clock * 1.45;
+    let jerk = |salt: f32| {
+        let n = chance(beat.floor() + salt);
+        if n.abs() > 0.62 { n * (-(beat.fract() * 7.0)).exp() } else { 0.0 }
+    };
+    let drift = |rate: f32, salt: f32| {
+        (m.clock * rate + salt).sin() * 0.6 + (m.clock * rate * 2.3 + salt).sin() * 0.4
+    };
+    let stoop = if awake { moves.stoop } else { 0.0 };
+    m.extra[l.spine] =
+        Quat::from_rotation_x(stoop * 0.6) * Quat::from_rotation_z(drift(0.7, 2.0) * 0.05 * restless);
+    m.extra[l.chest] =
+        Quat::from_rotation_x(stoop * 0.5) * Quat::from_rotation_y(jerk(3.0) * 0.30 * restless);
+    m.extra[l.head] = Quat::from_rotation_x(-stoop * 0.95 + drift(0.9, 0.0) * 0.07 * restless)
+        * Quat::from_rotation_z((drift(0.6, 1.0) * 0.12 + jerk(7.0) * 0.65) * restless);
+    for (i, arm) in l.arms.into_iter().enumerate() {
+        m.extra[arm] = Quat::from_rotation_y(jerk(11.0 + i as f32) * 0.35 * restless);
+    }
+    let gape = if attacking {
+        0.62
+    } else if awake {
+        0.10 + 0.08 * drift(1.1, 4.0) + m.flinch * 0.4 + jerk(17.0).abs() * 0.4
+    } else {
+        0.30
+    };
+    m.extra[l.jaw] = Quat::from_rotation_x(m.gape.chase(gape.max(0.0), 120.0, dt));
+}
+
 /// A figure that no longer has anyone inside it.
 pub fn sample_death(m: &mut Motion, moves: &Moves, library: &Library, age: f32, dt: f32) {
+    // Whatever was holding it up lets go.
+    let fade = 1.0 - (-6.0 * dt).exp();
+    for (i, e) in m.extra.iter_mut().enumerate() {
+        if i != moves.loose.jaw {
+            *e = e.slerp(Quat::IDENTITY, fade);
+        }
+    }
     library.pack.clips[moves.death].sample(age, false, &mut m.want);
     let k = 1.0 - (-22.0 * dt).exp();
     let want = std::mem::take(&mut m.want);
@@ -332,14 +470,13 @@ pub fn sample_death(m: &mut Motion, moves: &Moves, library: &Library, age: f32, 
 /// Writes the pose to the skeleton.
 pub fn apply<F: bevy::ecs::query::QueryFilter>(
     m: &Motion,
-    frame: &Frame,
     joints: &[Entity],
     transforms: &mut Query<&mut Transform, F>,
 ) {
     for (i, e) in joints.iter().enumerate() {
         if let Ok(mut t) = transforms.get_mut(*e) {
-            t.rotation = m.shown.turns[i];
-            t.translation = m.shown.slides[i] * frame.reach[i];
+            t.rotation = m.shown.turns[i] * m.extra[i];
+            t.translation = m.shown.slides[i];
         }
     }
 }
@@ -347,6 +484,16 @@ pub fn apply<F: bevy::ecs::query::QueryFilter>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloth_settles_even_at_ten_frames_a_second() {
+        let mut s = Swing::default();
+        for _ in 0..60 {
+            s.chase(0.8, 160.0, 0.05);
+            assert!(s.at.abs() < 3.0);
+        }
+        assert!((s.at - 0.8).abs() < 0.02);
+    }
 
     #[test]
     fn windups_hang_then_land_on_time() {

@@ -28,6 +28,19 @@ pub enum ContentError {
     Invalid(String),
 }
 
+/// How many abilities a hero has to hand.
+pub const SLOTS: usize = 5;
+/// The last of them costs dread instead of focus.
+pub const RITE: usize = SLOTS - 1;
+
+/// The trait a class is born with.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Gift {
+    pub name: String,
+    pub text: String,
+    pub effects: Vec<Effect>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ArchetypeDef {
     pub id: String,
@@ -37,8 +50,10 @@ pub struct ArchetypeDef {
     pub color: [f32; 3],
     pub stats: Vec<(Stat, i32)>,
     pub stats_per_level: Vec<(Stat, i32)>,
-    /// Primary, secondary, and two skills.
-    pub abilities: [AbilityRef; 4],
+    /// Primary, secondary, two skills, and the rite that dread pays for.
+    pub abilities: [AbilityRef; SLOTS],
+    /// What nobody else has.
+    pub gift: Gift,
     pub weapon: String,
 }
 
@@ -401,6 +416,7 @@ impl ContentDb {
             for r in &mut a.abilities {
                 link(r, &a.id)?;
             }
+            link_effects(&mut a.gift.effects, &a.id)?;
             find(&bases, "item base", &a.weapon, &a.id)?;
         }
         for m in &mut self.monsters {

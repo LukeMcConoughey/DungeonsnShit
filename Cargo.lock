@@ -2509,6 +2509,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "das_forge"
+version = "0.2.0"
+dependencies = [
+ "bitcode",
+ "das_art",
+ "glam 0.33.12",
+]
+
+[[package]]
 name = "das_net"
 version = "0.2.0"
 dependencies = [
@@ -2558,12 +2567,11 @@ dependencies = [
 name = "das_tools"
 version = "0.2.0"
 dependencies = [
- "das_art",
+ "das_forge",
  "das_rules",
  "das_sim",
  "das_worldgen",
  "glam 0.33.12",
- "gltf",
  "serde_json",
 ]
 

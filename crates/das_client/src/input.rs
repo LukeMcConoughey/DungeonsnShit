@@ -102,6 +102,7 @@ fn read_input(
         (Action::Secondary, Buttons::SECONDARY),
         (Action::Skill1, Buttons::SKILL_1),
         (Action::Skill2, Buttons::SKILL_2),
+        (Action::Rite, Buttons::RITE),
         (Action::Dodge, Buttons::DODGE),
         (Action::Flask, Buttons::FLASK),
         (Action::Interact, Buttons::INTERACT),

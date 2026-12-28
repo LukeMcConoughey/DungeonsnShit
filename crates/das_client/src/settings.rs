@@ -24,6 +24,7 @@ pub enum Action {
     Secondary,
     Skill1,
     Skill2,
+    Rite,
     Dodge,
     Flask,
     Interact,
@@ -32,7 +33,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Up,
         Self::Down,
         Self::Left,
@@ -41,6 +42,7 @@ impl Action {
         Self::Secondary,
         Self::Skill1,
         Self::Skill2,
+        Self::Rite,
         Self::Dodge,
         Self::Flask,
         Self::Interact,
@@ -58,6 +60,7 @@ impl Action {
             Self::Secondary => "Secondary attack",
             Self::Skill1 => "First skill",
             Self::Skill2 => "Second skill",
+            Self::Rite => "Rite",
             Self::Dodge => "Dodge",
             Self::Flask => "Drink flask",
             Self::Interact => "Interact",
@@ -170,6 +173,7 @@ pub fn default_binds() -> Vec<(Action, Bind)> {
         (Action::Secondary, Mouse(MouseButton::Right)),
         (Action::Skill1, Key(K::KeyQ)),
         (Action::Skill2, Key(K::KeyE)),
+        (Action::Rite, Key(K::KeyC)),
         (Action::Dodge, Key(K::Space)),
         (Action::Flask, Key(K::KeyR)),
         (Action::Interact, Key(K::KeyF)),

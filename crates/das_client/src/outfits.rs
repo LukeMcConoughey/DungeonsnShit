@@ -1,24 +1,10 @@
-//! Who wears what: which parts of which models make up each hero and monster,
-//! how they are recoloured and built, and which animations they move with.
+//! Who is who: the sculpted figure for each hero and monster, what they carry,
+//! and which animations they move with.
 
-use crate::{
-    art::Sculpt,
-    library::{Build, Grade},
-};
 use bevy::prelude::*;
 use das_rules::content::Figure;
 
-/// Parts of one source figure, sharing a texture.
-#[derive(Debug, Clone, Copy)]
-pub struct Layer {
-    pub figure: &'static str,
-    /// Fragments of part names to leave out.
-    pub without: &'static [&'static str],
-    pub grade: Grade,
-    pub roughness: f32,
-}
-
-/// Something in a hand, or worn by a single bone.
+/// Something in a hand.
 #[derive(Debug, Clone, Copy)]
 pub struct Held {
     pub prop: &'static str,
@@ -27,11 +13,7 @@ pub struct Held {
     pub scale: f32,
     /// Where the business end is, for trails.
     pub tip: f32,
-    pub grade: Grade,
 }
-
-/// Metal and wood as painted, slightly aged.
-const AGED: Grade = Grade { saturation: 0.85, brightness: 0.95, ..Grade::PLAIN };
 
 /// The clips a figure moves with.
 #[derive(Debug, Clone)]
@@ -52,6 +34,8 @@ pub struct Manner {
     pub charge: &'static str,
     /// Leans the whole figure forward. Radians.
     pub stoop: f32,
+    /// How badly it twitches. 0 for anybody still using their own muscles.
+    pub unrest: f32,
 }
 
 /// A clip and the moment in it, in seconds, when the blow lands.
@@ -72,15 +56,13 @@ const fn attacks(clip: &'static str, lands: f32, other: &'static str, then: f32)
 }
 
 pub struct Outfit {
-    pub layers: Vec<Layer>,
+    pub figure: &'static str,
     pub held: Vec<Held>,
-    pub build: Build,
     pub manner: Manner,
     pub scale: f32,
-    /// Light in the eyes, where the figure has any.
-    pub eyes: LinearRgba,
+    /// How brightly its eyes and embers burn.
+    pub glow: f32,
     pub rim: LinearRgba,
-    pub crowned: bool,
     /// Falls apart rather than falling over.
     pub bony: bool,
 }
@@ -97,6 +79,7 @@ const HERO_MANNER: Manner = Manner {
     channel: "Spellcasting",
     charge: "Block_Attack",
     stoop: 0.0,
+    unrest: 0.0,
 };
 
 const BONE_MANNER: Manner = Manner {
@@ -110,64 +93,24 @@ const BONE_MANNER: Manner = Manner {
     finish: None,
     channel: "Spellcasting",
     charge: "Block_Attack",
-    stoop: 0.0,
+    stoop: 0.06,
+    unrest: 1.0,
 };
 
-const fn layer(
-    figure: &'static str,
-    without: &'static [&'static str],
-    grade: Grade,
-    roughness: f32,
-) -> Layer {
-    Layer { figure, without, grade, roughness }
-}
-
 const fn right(prop: &'static str, scale: f32, tip: f32) -> Held {
-    Held { prop, right: true, at: Vec3::ZERO, scale, tip, grade: AGED }
+    Held { prop, right: true, at: Vec3::ZERO, scale, tip }
 }
 
 const fn left(prop: &'static str, scale: f32) -> Held {
-    Held { prop, right: false, at: Vec3::new(0.0, 0.0, 0.12), scale, tip: 0.0, grade: AGED }
+    Held { prop, right: false, at: Vec3::new(0.0, 0.0, 0.10), scale, tip: 0.0 }
 }
 
-/// How big a figure is in metres, relative to the original models.
-const LIFE_SIZE: f32 = 0.86;
-
 pub fn hero(class: u8) -> Outfit {
-    let base = Outfit {
-        layers: vec![],
-        held: vec![],
-        build: Build::HERO,
-        manner: HERO_MANNER,
-        scale: LIFE_SIZE,
-        eyes: LinearRgba::BLACK,
-        rim: LinearRgba::new(0.55, 0.7, 1.0, 0.55),
-        crowned: false,
-        bony: false,
-    };
     match class {
         0 => Outfit {
-            layers: vec![layer(
-                "Knight",
-                &[],
-                Grade {
-                    saturation: 0.85,
-                    brightness: 0.84,
-                    tint: [0.95, 0.96, 1.03],
-                    swap: Some((3.0, 22.0, 354.0, 0.95, 0.55)),
-                },
-                0.36,
-            )],
-            held: vec![right("axe_1handed", 1.3, 0.95), left("shield_badge_color", 1.12)],
-            build: Build {
-                arm: (1.12, 1.16),
-                torso: (1.12, 1.06),
-                leg: (1.08, 1.42),
-                head: 0.74,
-                hand: 1.05,
-            },
+            figure: "Warden",
+            held: vec![right("Headsman", 1.0, 1.1), left("CoffinLid", 1.0)],
             manner: Manner {
-                idle: "Idle_Combat",
                 attacks: vec![
                     attacks("1H_Melee_Attack_Slice_Diagonal", 0.4, "1H_Melee_Attack_Slice_Horizontal", 0.24),
                     attack("1H_Melee_Attack_Jump_Chop", 0.74),
@@ -177,27 +120,14 @@ pub fn hero(class: u8) -> Outfit {
                 finish: Some(attack("1H_Melee_Attack_Chop", 0.6)),
                 ..HERO_MANNER
             },
-            ..base
+            scale: 1.0,
+            glow: 5.0,
+            rim: LinearRgba::new(0.55, 0.7, 1.0, 0.22),
+            bony: false,
         },
         1 => Outfit {
-            layers: vec![layer(
-                "Mage",
-                &[],
-                // The blue robe becomes embers and soot.
-                Grade {
-                    saturation: 0.82,
-                    brightness: 0.8,
-                    tint: [1.0, 0.95, 0.92],
-                    swap: Some((245.0, 55.0, 4.0, 1.7, 0.5)),
-                },
-                0.8,
-            )],
-            // Its stone is green in the original, and the Ashcaller deals in fire.
-            held: vec![Held {
-                grade: Grade { swap: Some((110.0, 85.0, 18.0, 1.3, 1.1)), ..AGED },
-                ..right("staff", 1.1, 1.1)
-            }],
-            build: Build { arm: (0.95, 1.14), torso: (0.94, 1.1), head: 0.66, ..Build::HERO },
+            figure: "Ashcaller",
+            held: vec![right("Censer", 1.0, 1.3)],
             manner: Manner {
                 idle: "2H_Melee_Idle",
                 attacks: vec![
@@ -209,23 +139,14 @@ pub fn hero(class: u8) -> Outfit {
                 finish: Some(attack("2H_Melee_Attack_Stab", 0.7)),
                 ..HERO_MANNER
             },
-            rim: LinearRgba::new(1.0, 0.55, 0.25, 0.5),
-            ..base
+            scale: 0.98,
+            glow: 7.0,
+            rim: LinearRgba::new(1.0, 0.5, 0.22, 0.24),
+            bony: false,
         },
         _ => Outfit {
-            layers: vec![layer(
-                "Rogue_Hooded",
-                &[],
-                Grade {
-                    saturation: 0.68,
-                    brightness: 0.68,
-                    tint: [0.95, 1.0, 0.95],
-                    swap: Some((140.0, 45.0, 128.0, 0.72, 0.72)),
-                },
-                0.75,
-            )],
-            held: vec![right("crossbow_2handed", 1.05, 0.4)],
-            build: Build { arm: (0.94, 1.15), torso: (0.94, 1.06), head: 0.68, ..Build::HERO },
+            figure: "Gravestalker",
+            held: vec![right("Arbalest", 1.0, 0.4)],
             manner: Manner {
                 idle: "2H_Melee_Idle",
                 attacks: vec![
@@ -238,28 +159,27 @@ pub fn hero(class: u8) -> Outfit {
                 charge: "Dodge_Forward",
                 ..HERO_MANNER
             },
-            rim: LinearRgba::new(0.45, 1.0, 0.6, 0.45),
-            ..base
+            scale: 0.98,
+            glow: 2.6,
+            rim: LinearRgba::new(0.5, 0.9, 0.7, 0.22),
+            bony: false,
         },
     }
 }
 
 pub fn monster(figure: Figure) -> Outfit {
     let base = Outfit {
-        layers: vec![],
+        figure: "Soldier",
         held: vec![],
-        build: Build { head: 0.76, ..Build::HERO },
         manner: BONE_MANNER,
-        scale: LIFE_SIZE * 0.97,
-        eyes: LinearRgba::rgb(0.3, 4.5, 6.0),
-        rim: LinearRgba::new(0.5, 0.65, 1.0, 0.35),
-        crowned: false,
+        scale: 0.96,
+        glow: 6.0,
+        rim: LinearRgba::new(0.45, 0.6, 1.0, 0.16),
         bony: true,
     };
     match figure {
         Figure::Skeleton => Outfit {
-            layers: vec![layer("Skeleton_Warrior", &[], DROWNED, 0.65)],
-            held: vec![right("Skeleton_Blade", 1.15, 1.0), left("Skeleton_Shield_Large_A", 1.0)],
+            held: vec![right("Falchion", 1.0, 0.95), left("RoundShield", 0.9)],
             manner: Manner {
                 attacks: vec![attacks("1H_Melee_Attack_Slice_Diagonal", 0.4, "1H_Melee_Attack_Chop", 0.6)],
                 ..BONE_MANNER
@@ -267,20 +187,14 @@ pub fn monster(figure: Figure) -> Outfit {
             ..base
         },
         Figure::Archer => Outfit {
-            layers: vec![layer("Skeleton_Rogue", &[], DROWNED, 0.75)],
-            held: vec![right("Skeleton_Crossbow", 1.1, 0.3)],
-            build: Build { arm: (0.95, 1.2), torso: (0.92, 1.1), ..base.build },
-            manner: Manner { attacks: vec![attack("1H_Ranged_Shoot", 0.1)], ..BONE_MANNER },
+            figure: "Hanged",
+            held: vec![right("GallowsBow", 0.95, 0.3)],
+            manner: Manner { attacks: vec![attack("1H_Ranged_Shoot", 0.1)], stoop: 0.0, ..BONE_MANNER },
+            scale: 1.02,
             ..base
         },
         Figure::Ghoul => Outfit {
-            layers: vec![layer(
-                "Skeleton_Minion",
-                &["Cloak"],
-                Grade { saturation: 1.0, brightness: 0.62, tint: [0.72, 0.95, 0.66], swap: None },
-                0.5,
-            )],
-            build: Build { leg: (0.95, 1.3), arm: (1.05, 1.5), torso: (1.02, 1.0), head: 0.8, hand: 1.35 },
+            figure: "Ghoul",
             manner: Manner {
                 idle: "Unarmed_Idle",
                 walk: "Walking_C",
@@ -289,43 +203,31 @@ pub fn monster(figure: Figure) -> Outfit {
                     attacks("Unarmed_Melee_Attack_Punch_A", 0.5, "Unarmed_Melee_Attack_Punch_B", 0.5),
                 ],
                 charge: "Jump_Idle",
-                stoop: 0.32,
+                stoop: 0.55,
+                unrest: 1.8,
                 ..BONE_MANNER
             },
-            eyes: LinearRgba::rgb(6.0, 1.1, 0.1),
+            scale: 1.0,
+            bony: false,
             ..base
         },
         Figure::Necromancer => Outfit {
-            layers: vec![layer(
-                "Skeleton_Mage",
-                &[],
-                Grade {
-                    saturation: 1.0,
-                    brightness: 0.85,
-                    tint: [0.86, 0.95, 1.1],
-                    swap: Some((345.0, 50.0, 205.0, 1.0, 0.7)),
-                },
-                0.8,
-            )],
-            held: vec![right("Skeleton_Staff", 1.15, 1.1)],
-            build: Build { leg: (1.0, 1.62), torso: (0.95, 1.2), head: 0.72, ..Build::HERO },
+            figure: "Mourner",
+            held: vec![right("FuneralStaff", 1.0, 1.3)],
             manner: Manner {
                 attacks: vec![attack("Spellcast_Shoot", 0.3)],
                 channel: "Spellcast_Raise",
+                idle: "Idle",
+                unrest: 0.35,
+                stoop: 0.0,
                 ..BONE_MANNER
             },
-            eyes: LinearRgba::rgb(0.4, 6.0, 2.6),
-            rim: LinearRgba::new(0.3, 1.0, 0.7, 0.5),
+            scale: 1.12,
+            rim: LinearRgba::new(0.3, 1.0, 0.7, 0.22),
             ..base
         },
         Figure::Bloater => Outfit {
-            layers: vec![layer(
-                "Barbarian",
-                &["Hat", "Cape"],
-                Grade { saturation: 0.8, brightness: 0.78, tint: [0.78, 1.0, 0.5], swap: None },
-                0.35,
-            )],
-            build: Build { leg: (1.5, 1.05), arm: (1.55, 1.12), torso: (2.05, 1.18), head: 0.8, hand: 1.4 },
+            figure: "Bloater",
             manner: Manner {
                 idle: "Unarmed_Idle",
                 walk: "Walking_C",
@@ -334,19 +236,18 @@ pub fn monster(figure: Figure) -> Outfit {
                 asleep: "Lie_Idle",
                 death: "Death_A",
                 attacks: vec![attack("Unarmed_Melee_Attack_Kick", 0.3)],
+                stoop: 0.05,
+                unrest: 0.7,
                 ..HERO_MANNER
             },
-            rim: LinearRgba::new(0.6, 1.0, 0.2, 0.5),
+            glow: 2.4,
+            rim: LinearRgba::new(0.6, 0.9, 0.3, 0.16),
             bony: false,
             ..base
         },
         Figure::Knight => Outfit {
-            layers: vec![
-                layer("Knight", &["Head"], BLACK_IRON, 0.3),
-                layer("Skeleton_Warrior", &["Helmet", "Arm", "Body", "Cloak", "Leg"], DROWNED, 0.6),
-            ],
-            held: vec![right("sword_2handed", 1.25, 1.5)],
-            build: Build { leg: (1.15, 1.35), arm: (1.25, 1.2), torso: (1.25, 1.1), head: 0.76, hand: 1.15 },
+            figure: "TombKnight",
+            held: vec![right("TombSword", 0.95, 1.8)],
             manner: Manner {
                 idle: "2H_Melee_Idle",
                 run: "Running_B",
@@ -356,30 +257,17 @@ pub fn monster(figure: Figure) -> Outfit {
                     attack("2H_Melee_Attack_Chop", 0.82),
                     attacks("2H_Melee_Attack_Slice", 0.4, "2H_Melee_Attack_Stab", 0.7),
                 ],
+                unrest: 0.2,
                 ..BONE_MANNER
             },
-            eyes: LinearRgba::rgb(9.0, 1.0, 0.1),
-            rim: LinearRgba::new(0.75, 0.4, 0.3, 0.6),
+            scale: 1.05,
+            glow: 9.0,
+            rim: LinearRgba::new(0.75, 0.4, 0.3, 0.26),
             bony: false,
-            ..base
         },
         Figure::King => Outfit {
-            layers: vec![
-                layer(
-                    "Skeleton_Warrior",
-                    &["Helmet", "Cloak"],
-                    Grade { saturation: 1.1, brightness: 0.95, tint: [1.05, 0.95, 0.8], swap: None },
-                    0.45,
-                ),
-                layer(
-                    "Knight",
-                    &["Head", "Helmet", "Arm", "Body", "Leg"],
-                    Grade { saturation: 1.1, brightness: 0.8, tint: [1.0, 0.85, 0.85], swap: None },
-                    0.85,
-                ),
-            ],
-            held: vec![right("Skeleton_Axe", 1.65, 1.35)],
-            build: Build { leg: (1.2, 1.5), arm: (1.25, 1.35), torso: (1.2, 1.15), head: 0.82, hand: 1.25 },
+            figure: "King",
+            held: vec![right("KingAxe", 1.15, 1.45)],
             manner: Manner {
                 idle: "2H_Melee_Idle",
                 run: "Running_B",
@@ -393,56 +281,14 @@ pub fn monster(figure: Figure) -> Outfit {
                     attack("Spellcast_Raise", 0.3),
                 ],
                 charge: "2H_Melee_Attack_Spinning",
+                unrest: 0.35,
                 ..BONE_MANNER
             },
-            eyes: LinearRgba::rgb(1.2, 6.0, 9.0),
-            rim: LinearRgba::new(0.9, 0.7, 0.4, 0.7),
-            crowned: true,
+            glow: 8.0,
+            rim: LinearRgba::new(0.9, 0.7, 0.4, 0.28),
             ..base
         },
     }
-}
-
-/// Old bone, pond water and faded wine.
-const DROWNED: Grade = Grade {
-    saturation: 0.85,
-    brightness: 0.82,
-    tint: [0.92, 0.98, 0.95],
-    swap: Some((345.0, 35.0, 190.0, 0.7, 0.6)),
-};
-
-const BLACK_IRON: Grade = Grade {
-    saturation: 0.7,
-    brightness: 0.36,
-    tint: [1.0, 0.95, 1.05],
-    swap: Some((355.0, 25.0, 0.0, 1.5, 1.5)),
-};
-
-/// The one thing no public pack had: a crown for a dead king.
-pub fn crown() -> Sculpt {
-    let gold = Color::srgb(1.0, 0.72, 0.24);
-    let mut s = Sculpt::default().add(
-        Cylinder::new(0.53, 0.2).mesh().resolution(14).without_caps(),
-        Transform::from_xyz(0.0, 0.0, 0.0),
-        gold,
-    );
-    for i in 0..7 {
-        let turn = Quat::from_rotation_y(i as f32 / 7.0 * std::f32::consts::TAU);
-        let tall = if i == 0 { 0.44 } else { 0.32 };
-        s = s
-            .add(
-                Cone { radius: 0.17, height: tall }.mesh().resolution(4),
-                Transform::from_translation(turn * Vec3::new(0.0, 0.05 + tall * 0.5, 0.5))
-                    .with_rotation(turn),
-                gold,
-            )
-            .add(
-                Sphere::new(0.05).mesh().ico(1).unwrap_or_else(|_| Sphere::new(0.05).into()),
-                Transform::from_translation(turn * Vec3::new(0.0, 0.0, 0.54)),
-                Color::srgb(0.75, 0.05, 0.08),
-            );
-    }
-    s
 }
 
 #[cfg(test)]
@@ -463,10 +309,7 @@ mod tests {
             Figure::King,
         ];
         for o in (0..3).map(hero).chain(monsters.map(monster)) {
-            for l in &o.layers {
-                let f = pack.figure(l.figure).unwrap_or_else(|| panic!("no figure {}", l.figure));
-                assert!(f.parts.iter().any(|p| !l.without.iter().any(|w| p.name.contains(w))));
-            }
+            assert!(pack.figure(o.figure).is_some(), "no figure {}", o.figure);
             for h in &o.held {
                 assert!(pack.prop(h.prop).is_some(), "no prop {}", h.prop);
             }

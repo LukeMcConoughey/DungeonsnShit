@@ -27,6 +27,7 @@ use bevy::{
 };
 use das_rules::{
     ContentDb,
+    content::RITE,
     effects::{Damage, Effect, Shape},
     items::{Item, Rarity, Slot},
     stats::Stat,
@@ -545,6 +546,11 @@ fn title(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, settings: &Set
                             p.spawn(label(&art.display_font, &a.name, 26.0, if chosen { GOLD } else { c }));
                             p.spawn(label(&art.text_font, &a.text, 17.0, BONE));
                             p.spawn(label(&art.text_font, &a.tagline, 16.0, DIM));
+                            p.spawn(label(&art.bold_font, &a.gift.name, 16.0, GOLD));
+                            p.spawn(label(&art.text_font, &a.gift.text, 15.0, DIM));
+                            let rite = db.ability(a.abilities[RITE].id);
+                            p.spawn(label(&art.bold_font, format!("Rite: {}", rite.name), 16.0, GOLD));
+                            p.spawn(label(&art.text_font, &rite.text, 15.0, DIM));
                         });
                     }
                 });
@@ -868,7 +874,10 @@ fn stat_sheet(p: &mut ChildSpawnerCommands, art: &Art, db: &ContentDb, sheet: &H
             p.spawn(label(&art.bold_font, format!("{v}{}", s.suffix()), 17.0, GOLD));
         });
     }
-    for a in &db.archetypes[sheet.archetype as usize].abilities {
+    let class = &db.archetypes[sheet.archetype as usize];
+    p.spawn(label(&art.bold_font, &class.gift.name, 16.0, GOLD));
+    p.spawn(label(&art.text_font, &class.gift.text, 15.0, DIM));
+    for a in &class.abilities {
         let d = db.ability(a.id);
         p.spawn(label(&art.bold_font, format!("{}  {}", d.name, numbers(d.damage, d.shape)), 16.0, GOLD));
         p.spawn(label(&art.text_font, &d.text, 15.0, DIM));

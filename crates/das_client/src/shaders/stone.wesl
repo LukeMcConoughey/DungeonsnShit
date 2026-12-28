@@ -1,7 +1,12 @@
-// The dungeon: painted low-poly stone with real surface detail laid over it.
+// The dungeon. Shape and paint come from the sculpted pieces; grain, damp,
+// moss and darkness are laid on here, in world space, so no two alike pieces
+// look alike.
 //
-// Vertex colour carries baked occlusion in rgb and dryness in alpha.
+// Vertex colour carries paint in rgb and roughness in alpha. The texture
+// coordinates carry the kind of matter with openness to light as its fraction,
+// and dryness.
 
+import super::matter::{grain, metal, EMBER, EARTH};
 import bevy_pbr::{
     render::{
         forward_io::{VertexOutput, FragmentOutput},
@@ -12,25 +17,14 @@ import bevy_pbr::{
 };
 
 struct Stone {
-    tint: vec4<f32>,
     moss: vec4<f32>,
-    // x: detail strength, y: how damp, z: how far down walls stay visible, w: saturation kept.
+    // x: relief strength, y: how damp, z: how far down walls stay visible, w: brightness of embers.
     look: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> stone: Stone;
-@group(constants::MATERIAL_BIND_GROUP) @binding(101) var detail: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var detail: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var detail_sampler: sampler;
-
-// Normal in rg, height in b, grime in a.
-fn triplanar(p: vec3<f32>, w: vec3<f32>, scale: f32) -> array<vec4<f32>, 3> {
-    let q = p * scale;
-    return array<vec4<f32>, 3>(
-        textureSample(detail, detail_sampler, q.zy) * w.x,
-        textureSample(detail, detail_sampler, q.xz) * w.y,
-        textureSample(detail, detail_sampler, q.xy) * w.z,
-    );
-}
 
 fn speck(c: vec2<f32>) -> f32 {
     return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.547);
@@ -53,62 +47,69 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var pbr = pbr_input_from_standard_material(in, is_front);
     let p = in.world_position.xyz;
     let n = normalize(in.world_normal);
-    var w = pow(abs(n), vec3(5.0));
-    w /= w.x + w.y + w.z;
+    let kind = clamp(i32(floor(in.uv.x)), 0, 7);
+    let open = fract(in.uv.x);
+    let near = grain(detail, detail_sampler, p, n, kind);
+    let far = grain(detail, detail_sampler, p * 0.13 + 7.3, n, kind);
 
-    let near = triplanar(p, w, 0.42);
-    let far = triplanar(p + 7.3, w, 0.061);
-    let fine = near[0] + near[1] + near[2];
-    let broad = far[0] + far[1] + far[2];
+    // Slope across the surface tilts it.
+    let slope = near.slope - n * dot(near.slope, n);
+    pbr.N = normalize(n - slope * 0.75 * stone.look.x);
 
-    // Bend the normal within each projection's own plane.
-    let k = stone.look.x;
-    let bend = vec3(0.0, near[0].y - 0.5 * w.x, near[0].x - 0.5 * w.x)
-        + vec3(near[1].x - 0.5 * w.y, 0.0, near[1].y - 0.5 * w.y)
-        + vec3(near[2].x - 0.5 * w.z, near[2].y - 0.5 * w.z, 0.0);
-    pbr.N = normalize(n + bend * 2.0 * k);
-
-    var color = pbr.material.base_color.rgb;
-    let occlusion = in.color.rgb;
-    let grey = dot(color, vec3(0.3, 0.55, 0.15));
-    color = mix(vec3(grey), color, stone.look.w) * stone.tint.rgb;
-    color *= mix(1.0, 0.45 + fine.b * 1.1, k);
-    color *= 0.62 + broad.a * 0.85;
+    var color = in.color.rgb;
+    var rough = in.color.a;
+    let dirt = smoothstep(0.62, 0.28, near.height);
+    color *= (1.18 - dirt * 0.62) * (0.62 + far.slow * 0.78);
+    rough = clamp(rough + dirt * 0.18 + (near.slow - 0.5) * 0.35, 0.22, 1.0);
 
     // Moss likes ledges, joints and the foot of the wall.
-    let ledge = smoothstep(0.2, 0.9, n.y) * 0.55 + (1.0 - smoothstep(0.0, 1.1, p.y)) * 0.5;
-    let moss = smoothstep(0.56, 0.72, (1.0 - broad.a) * 0.75 + fine.a * 0.35 + ledge * 0.16) * stone.moss.a;
-    color = mix(color, stone.moss.rgb * (0.4 + fine.b), moss * 0.75);
+    let ledge = smoothstep(0.2, 0.9, n.y) * 0.5 + (1.0 - smoothstep(0.0, 1.1, p.y)) * 0.5;
+    let moss = smoothstep(0.58, 0.74, (1.0 - far.slow) * 0.75 + near.slow * 0.35 + ledge * 0.12 + (1.0 - open) * 0.14) * stone.moss.a;
+    color = mix(color, stone.moss.rgb * (0.35 + near.height), moss * 0.7);
+    rough = mix(rough, 0.9, moss * 0.6);
 
-    // Standing water gathers in the low spots of the floor and mirrors the torches.
-    let level = smoothstep(0.92, 1.0, n.y) * (1.0 - smoothstep(0.02, 0.2, p.y)) * step(0.0, stone.look.y);
-    // Its edge must not follow the chisel marks in the texture, or it breaks into streaks.
+    // Water finds the joints first, then the low stones, and mirrors the torches.
     let pool = blobs(p.xz * 0.34) * 0.72 + blobs(p.zx * 0.9 + 5.0) * 0.2 + blobs(p.xz * 3.1) * 0.08;
-    let damp = max(1.0 - in.color.a, smoothstep(0.7 - max(stone.look.y, 0.0) * 0.16, 0.76, pool) * level);
-    color *= mix(1.0, 0.7, damp);
-    var rough = clamp(0.62 + (fine.a - 0.5) * 0.7 + moss * 0.3, 0.3, 1.0);
-    rough = mix(rough, 0.13, damp * 0.92);
-    pbr.N = normalize(mix(pbr.N, n, damp * 0.85));
-    if damp > 0.3 {
+    let line = mix(-0.060, 0.022, smoothstep(0.50 - stone.look.y * 0.2, 0.80, pool));
+    let flat_ground = 1.0 - smoothstep(0.05, 0.12, p.y);
+    let water = smoothstep(0.0, 0.010, line - p.y) * flat_ground * step(-0.2, p.y);
+    let damp = max(water, (1.0 - in.uv.y) * 0.75);
+    // Wet all round the edge, darker than either.
+    let soaked = max(damp, smoothstep(-0.022, 0.0, line - p.y) * flat_ground * 0.7);
+    color *= mix(1.0, 0.55, soaked);
+    rough = mix(rough, 0.42, soaked * 0.7);
+    rough = mix(rough, 0.07, damp * 0.95);
+    pbr.N = normalize(mix(pbr.N, vec3(0.0, 1.0, 0.0), water * 0.97));
+    if water > 0.3 {
         // The surface of a puddle is never quite still.
         let t = globals.time;
         let r = vec2(sin(p.x * 9.0 + t * 1.3) + sin(p.z * 7.0 - t), cos(p.z * 8.0 + t * 1.1) + sin(p.x * 6.0 + t));
         pbr.N = normalize(pbr.N + vec3(r.x, 0.0, r.y) * 0.008);
     }
 
-    // Rock below the floor and the tops of the walls sink into the dark.
-    let sunk = smoothstep(-stone.look.z, 0.0, p.y);
-    color *= occlusion * sunk * sunk;
+    // Rock below the floor and the feet of sunk walls go down into the dark.
+    let deep = select(stone.look.z, 6.0, kind == EARTH);
+    let sunk = smoothstep(-deep, 0.0, p.y);
+    color *= sunk * sunk;
 
+    var glow = vec3(0.0);
+    if kind == EMBER {
+        let breath = 0.8 + 0.2 * sin(globals.time * 6.0 + p.x * 11.0 + p.z * 7.0);
+        glow = in.color.rgb * stone.look.w * breath;
+        color = vec3(0.0);
+    }
     pbr.material.base_color = vec4(color, 1.0);
     pbr.material.perceptual_roughness = rough;
-    pbr.material.reflectance = vec3(mix(0.35, 0.65, damp));
-    let shade = occlusion.g * (0.55 + 0.45 * fine.b);
+    pbr.material.metallic = metal(kind, rough);
+    pbr.material.reflectance = vec3(mix(0.35, 0.65, soaked));
+    let shade = open * (0.55 + 0.45 * smoothstep(0.1, 0.6, near.height));
     pbr.diffuse_occlusion *= shade;
     pbr.specular_occlusion *= shade;
 
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr);
+    // Torchlight does not reach into joints either.
+    out.color = vec4(out.color.rgb * mix(0.22, 1.0, smoothstep(0.0, 0.7, open)) + glow, 1.0);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }

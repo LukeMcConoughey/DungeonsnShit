@@ -7,11 +7,16 @@
 
 use crate::{
     ai::threat_radius,
-    motor::{Buttons, InputFrame},
+    motor::{Buttons, DREAD_MAX, InputFrame},
     sim::{Command, RunPhase},
     snapshot::{EntityKind, EntitySnap, HeroSheet, HeroView, Pose, Snapshot},
 };
-use das_rules::{ContentDb, Pcg32, effects::Shape, items::Rarity};
+use das_rules::{
+    ContentDb, Pcg32,
+    content::{RITE, SLOTS},
+    effects::Shape,
+    items::Rarity,
+};
 use das_worldgen::{Floor, FlowField, RoomRole, map::tile_of};
 use glam::{IVec2, Vec2};
 
@@ -156,9 +161,18 @@ impl Bot {
                 .filter(|e| matches!(e.kind, EntityKind::Monster(_)) && e.pos().distance(at) < r)
                 .count()
         };
-        for slot in (1..4usize).rev() {
+        for slot in (1..SLOTS).rev() {
             let a = db.ability(me.params.abilities[slot]);
             if me.motor.cooldowns[slot] > 0.0 || me.motor.focus < a.cost as f32 {
+                continue;
+            }
+            if slot == RITE {
+                // Saved for a crowd or somebody important.
+                let reach = threat_radius(a.shape).clamp(4.0, 6.0);
+                if me.motor.dread >= DREAD_MAX && gap < reach && (near(reach, pos) >= 4 || foe.elite) {
+                    *buttons |= Buttons::RITE;
+                    break;
+                }
                 continue;
             }
             let worth = match a.shape {
@@ -172,7 +186,7 @@ impl Bot {
                 Shape::Fissure { .. } => gap < threat_radius(a.shape) * 0.8,
             };
             if worth {
-                *buttons |= 1 << slot;
+                *buttons |= Buttons::SLOTS[slot];
                 break;
             }
         }

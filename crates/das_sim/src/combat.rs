@@ -7,7 +7,7 @@
 use crate::{
     components::*,
     events::{EventLog, HitGrade, SimEvent},
-    motor::FOCUS_MAX,
+    motor::{DREAD_MAX, FOCUS_MAX},
     sim::Run,
     snapshot::EntityKind,
     spatial::SpatialGrid,
@@ -31,6 +31,9 @@ const MAX_DEPTH: u8 = 4;
 const BASE_CRIT_POWER: f32 = 1.0;
 /// What a finisher does to someone who cannot defend themselves.
 const EXECUTION: f32 = 2.2;
+/// Dread is the dungeon starting to be afraid of you.
+const DREAD_EXECUTE: i32 = 7;
+const DREAD_PERFECT: i32 = 7;
 const RIPOSTE_TIME: f32 = 3.0;
 const RIPOSTE_POWER: f32 = 1.25;
 /// Poise regained per second, as a share of the limit.
@@ -146,8 +149,9 @@ impl Fighter {
             match action {
                 ProcAction::CastOnSelf(a) => cast(a.id, own_pos),
                 ProcAction::CastOnTarget(a) => cast(a.id, target_pos),
-                ProcAction::Heal(n) => gains.0.extend(self.entity.map(|e| (e, *n, 0))),
-                ProcAction::Focus(n) => gains.0.extend(self.entity.map(|e| (e, 0, *n))),
+                ProcAction::Heal(n) => gains.owe(self.entity, *n, 0, 0),
+                ProcAction::Focus(n) => gains.owe(self.entity, 0, *n, 0),
+                ProcAction::Dread(n) => gains.owe(self.entity, 0, 0, *n),
             }
         }
     }
@@ -437,6 +441,7 @@ fn apply_hit(
                 h.riposte = RIPOSTE_TIME;
                 h.motor.dodge_cooldown = 0.0;
                 h.motor.focus = (h.motor.focus + 20.0).min(FOCUS_MAX);
+                h.motor.dread = (h.motor.dread + DREAD_PERFECT as f32).min(DREAD_MAX);
                 log.0.push(SimEvent::Perfect { target: id.0, pos: body.pos });
                 let from = source_pos.unwrap_or(body.pos);
                 target.trigger(Trigger::Perfect, body.pos, from, 0, rng, casts, gains);
@@ -478,7 +483,7 @@ fn apply_hit(
             ails.clear(Status::Staggered);
             log.0.push(SimEvent::Executed { source: hit.by.net_id, pos: body.pos, dir: hit.dir });
             hit.by.trigger(Trigger::Execute, origin, body.pos, hit.depth, rng, casts, gains);
-            gains.0.extend(hit.by.entity.map(|e| (e, 0, 20)));
+            gains.owe(hit.by.entity, 0, 20, DREAD_EXECUTE);
         }
         if riposte {
             multiplier *= RIPOSTE_POWER;
@@ -520,11 +525,9 @@ fn apply_hit(
             if result.outcome == resolve::Outcome::Critical {
                 hit.by.trigger(Trigger::Crit, origin, body.pos, 0, rng, casts, gains);
             }
-            if let Some(e) = hit.by.entity
-                && target.team != Team::Neutral
-            {
+            if target.team != Team::Neutral {
                 let focus = (-ability.cost).max(0) as f32 * hit.by.stats.factor(Stat::FocusGain);
-                gains.0.push((e, hit.by.stats[Stat::LifeOnHit], focus as i32));
+                gains.owe(hit.by.entity, hit.by.stats[Stat::LifeOnHit], focus as i32, 0);
             }
         }
         if is_hero || hit.depth == 0 {
@@ -570,10 +573,16 @@ fn apply_hit(
             }
         }
     }
-    if ability.knockback > 0.0 {
+    if ability.knockback != 0.0 {
         let weight = def.map_or(1.0, |d| (d.radius / 0.42).powi(2))
             * if entity_is_static(def, is_hero) { 1e6 } else { 1.0 };
-        let push = hit.dir * ability.knockback * 1.6 / weight;
+        let push = if ability.knockback > 0.0 {
+            hit.dir * ability.knockback * 1.6 / weight
+        } else {
+            // A drag brings its victim close, however far away it stood.
+            let gap = (origin.distance(body.pos) - 1.2).max(0.0);
+            hit.dir * gap * ability.knockback * 9.0 / weight
+        };
         body.push += push;
         if let Some(h) = &mut hero {
             h.motor.push += push;
@@ -896,9 +905,10 @@ pub fn apply_gains(
     mut heroes: Query<(&mut Life, &mut Hero)>,
     mut log: ResMut<EventLog>,
 ) {
-    for (e, heal, focus) in gains.0.drain(..) {
+    for Gain { who: e, health: heal, focus, dread } in gains.0.drain(..) {
         if let Ok((mut life, mut hero)) = heroes.get_mut(e) {
             hero.motor.focus = (hero.motor.focus + focus as f32).min(FOCUS_MAX);
+            hero.motor.dread = (hero.motor.dread + dread as f32).min(DREAD_MAX);
             life.heal(heal);
             if heal >= 5 {
                 log.0.push(SimEvent::Healed { player: hero.player, amount: heal });

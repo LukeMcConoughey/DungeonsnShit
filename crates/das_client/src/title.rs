@@ -3,9 +3,8 @@
 use crate::{
     Screen,
     actors::{Actor, Stage, Workshop, pose_recruit, spawn_recruit},
-    art::Art,
     fx::{Fx, Particle},
-    library,
+    level,
     markers::Cue,
     masonry::{self, Placed, Theme},
     session::Content,
@@ -65,17 +64,11 @@ fn recruit_cue(class: u16, chosen: bool) -> Cue {
 const SIZE: IVec2 = IVec2::new(26, 14);
 const BACK: i32 = 4;
 
-fn set_table(
-    mut commands: Commands,
-    art: Res<Art>,
-    content: Res<Content>,
-    mut stage: ResMut<Stage>,
-    mut shop: Workshop,
-) {
+fn set_table(mut commands: Commands, content: Res<Content>, mut stage: ResMut<Stage>, mut shop: Workshop) {
     let db = &*content.0;
     for class in 0..db.archetypes.len() as u16 {
         let cue = recruit_cue(class, false);
-        let e = spawn_recruit(&mut commands, &mut stage, &mut shop, &art, db, class as u8, &cue);
+        let e = spawn_recruit(&mut commands, &mut stage, &mut shop, db, class as u8, &cue);
         commands.entity(e).insert((Table, Recruit(class)));
     }
     let mut map = TileMap::new(SIZE.x, SIZE.y);
@@ -91,38 +84,32 @@ fn set_table(
     // Another course on top, so the wall goes up into the dark.
     for x in (0..SIZE.x).step_by(2) {
         plan.placed.push(Placed {
-            prop: "wall",
-            at: Transform::from_xyz(x as f32 + 1.0, masonry::TALL, BACK as f32 - 0.27)
-                .with_scale(Vec3::new(0.5, 0.72, 0.5)),
+            prop: "wall_a",
+            at: Transform::from_xyz(x as f32 + 1.0, masonry::TALL, BACK as f32 - 0.27),
         });
     }
     let origin = Vec3::new(-(middle as f32), 0.0, -(BACK as f32) - 2.4);
-    for heap in masonry::raise(&shop.library.pack, &map, &plan) {
-        let mut mesh = library::mesh(&heap.shape);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, heap.colors);
-        commands.spawn((
-            Table,
-            Mesh3d(shop.meshes.add(mesh)),
-            MeshMaterial3d(shop.library.stone[usize::from(heap.texture)].clone()),
-            Transform::from_translation(origin),
-        ));
-    }
+    let heap = masonry::raise(&shop.library.pack, &map, &plan);
+    commands.spawn((
+        Table,
+        Mesh3d(shop.meshes.add(level::build(heap))),
+        MeshMaterial3d(shop.library.stone.clone()),
+        Transform::from_translation(origin),
+    ));
     for c in plan.candles {
         commands.spawn((Table, Fire(0.42 * c.size), Transform::from_translation(origin + c.at)));
     }
     for x in [-3.9, 3.9] {
-        let (mesh, texture) = {
-            let shop = &mut shop;
-            shop.library.prop(&mut shop.meshes, "torch_mounted")
-        };
+        let shop = &mut shop;
+        let mesh = shop.library.prop(&mut shop.meshes, "sconce");
         let at = Vec3::new(x, 1.7, -2.4);
         commands.spawn((
             Table,
             Mesh3d(mesh),
-            MeshMaterial3d(shop.library.thing[usize::from(texture)].clone()),
-            Transform::from_translation(at).with_scale(Vec3::splat(0.8)),
+            MeshMaterial3d(shop.library.thing.clone()),
+            Transform::from_translation(at),
         ));
-        commands.spawn((Table, Fire(1.0), Transform::from_translation(at + Vec3::new(0.0, 0.5, 0.32))));
+        commands.spawn((Table, Fire(1.0), Transform::from_translation(at + Vec3::new(0.0, 0.40, 0.26))));
         commands.spawn((
             Table,
             PointLight { color: Color::srgb(1.0, 0.5, 0.2), intensity: 160_000.0, range: 12.0, ..default() },

@@ -397,9 +397,24 @@ pub struct Hit {
 #[derive(Resource, Default)]
 pub struct HitQueue(pub Vec<Hit>);
 
-/// Healing and focus owed to heroes by procs.
+/// Healing, focus and dread owed to heroes.
 #[derive(Resource, Default)]
-pub struct Gains(pub Vec<(Entity, i32, i32)>);
+pub struct Gains(pub Vec<Gain>);
+
+#[derive(Debug, Clone, Copy)]
+pub struct Gain {
+    pub who: Entity,
+    pub health: i32,
+    pub focus: i32,
+    pub dread: i32,
+}
+
+impl Gains {
+    /// Heroes only. Nobody else has anything to gain.
+    pub fn owe(&mut self, who: Option<Entity>, health: i32, focus: i32, dread: i32) {
+        self.0.extend(who.map(|who| Gain { who, health, focus, dread }));
+    }
+}
 
 /// Loud things wake whatever is near them.
 #[derive(Resource, Default)]

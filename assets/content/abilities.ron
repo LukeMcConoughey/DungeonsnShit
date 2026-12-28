@@ -57,6 +57,17 @@
         cooldown: 7.0, windup: 0.12, recover: 0.14, cost: 26, mobility: 0.5,
         shape: Zone(range: 11, radius: 3.0, delay: 0.25, duration: 4.0, every: 0.5), damage: (dice: "1d6+1", kind: Venom), inflicts: [(status: Poisoned)]),
 
+    // ----- Rites. They cost dread, which is what killing well earns. -----
+    (id: "long_sentence", name: "The Long Sentence", text: "Chains come up through the floor, drag everyone near you into reach, and hold them there.",
+        cooldown: 2.0, windup: 0.4, recover: 0.4, mobility: 0.0,
+        shape: Nova(radius: 7.0), damage: (dice: "6d8+12", kind: Physical), inflicts: [(status: Stunned)], knockback: -1.0, force: 60),
+    (id: "nine_pyres", name: "Nine Pyres", text: "Nine lines of fire walk away from you, and go on burning where they stood.",
+        cooldown: 2.0, windup: 0.45, recover: 0.4, mobility: 0.0,
+        shape: Fissure(count: 4, step: 1.75, radius: 1.25, delay: 0.1, gap: 0.16, lanes: 9, duration: 3.0), damage: (dice: "2d6+5", kind: Fire), inflicts: [(status: Burning)], knockback: 1.0, force: 14),
+    (id: "crow_feast", name: "Feast of Crows", text: "They know him by now. Wherever he points, they eat.",
+        cooldown: 2.0, windup: 0.3, recover: 0.3, mobility: 0.3,
+        shape: Zone(range: 13, radius: 4.4, delay: 0.35, duration: 4.5, every: 0.3), damage: (dice: "2d6+4", kind: Physical), inflicts: [(status: Bleeding), (status: Poisoned, chance: 0.3)], force: 6),
+
     // ----- What boons turn abilities into -----
     (id: "cyclone", name: "Cyclone", text: "Swing, swing back, then spin. The spin strikes everyone around you and executes the staggered.",
         windup: 0.12, recover: 0.16, cost: -7, mobility: 0.6, chain: "cyclone_back",

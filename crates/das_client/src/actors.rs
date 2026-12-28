@@ -4,12 +4,12 @@
 use crate::{
     Screen,
     animate::{self, Motion, Moves, yaw_of},
-    art::{Art, Sculpt},
+    art::Art,
     fx::{self, Fx, Particle, ground},
-    library::{Frame, Library, figure_material, mesh, paint},
+    library::{Library, mesh},
     markers::{Cue, adorn, draw_zone},
     materials::{Condition, FigureMaterial},
-    outfits::{self, Outfit},
+    outfits::{self, Held, Outfit},
     palette, relics,
     session::{Content, GameEvent, Session},
     settings::{Quality, Settings},
@@ -17,15 +17,12 @@ use crate::{
 use bevy::{
     camera::visibility::NoFrustumCulling,
     light::NotShadowCaster,
-    mesh::{
-        MeshTag,
-        skinning::{SkinnedMesh, SkinnedMeshInverseBindposes},
-    },
+    mesh::{MeshTag, skinning::SkinnedMesh},
     prelude::*,
 };
-use das_art::Shape as ArtShape;
 use das_rules::{
     ContentDb, Pcg32,
+    content::SLOTS,
     effects::{DamageKind, Status},
     items::Rarity,
 };
@@ -57,10 +54,9 @@ pub enum Look {
 struct Rig {
     outfit: Outfit,
     moves: Moves,
-    frame: Frame,
-    skins: Vec<(Handle<Mesh>, Handle<FigureMaterial>)>,
-    held: Vec<(Handle<Mesh>, Handle<FigureMaterial>)>,
-    crown: Option<Handle<Mesh>>,
+    body: Handle<Mesh>,
+    held: Vec<(Held, Handle<Mesh>)>,
+    material: Handle<FigureMaterial>,
     /// Metres from floor to crown at scale 1.
     height: f32,
 }
@@ -151,60 +147,22 @@ impl Stage {
 pub struct Workshop<'w> {
     pub library: ResMut<'w, Library>,
     pub meshes: ResMut<'w, Assets<Mesh>>,
-    images: ResMut<'w, Assets<Image>>,
     figures: ResMut<'w, Assets<FigureMaterial>>,
-    binds: ResMut<'w, Assets<SkinnedMeshInverseBindposes>>,
 }
 
 impl Workshop<'_> {
     fn rig(&mut self, outfit: Outfit) -> Rig {
         let moves = Moves::new(&mut self.library, &outfit.manner);
-        let frame = self.library.frame(&outfit.build, &mut self.binds);
-        let mut skins = Vec::new();
-        for layer in &outfit.layers {
-            let pack = &self.library.pack;
-            let Some(figure) = pack.figure(layer.figure) else {
-                error!("no figure called {}", layer.figure);
-                continue;
-            };
-            let (mut body, mut glow) = (ArtShape::default(), ArtShape::default());
-            for p in &figure.parts {
-                if !layer.without.iter().any(|w| p.name.contains(w)) {
-                    let mut shape = p.shape.clone();
-                    if p.name.contains("Hat") {
-                        // Seen from above, the brim as modelled hides the whole wizard.
-                        for v in &mut shape.positions {
-                            *v = [v[0] * 0.66, v[1] * 1.12 - 0.12, v[2] * 0.66];
-                        }
-                    }
-                    if p.glows { &mut glow } else { &mut body }.append(&shape);
-                }
-            }
-            if !body.is_empty() {
-                let image = self.images.add(paint(pack, usize::from(figure.texture), layer.grade));
-                let material = self.figures.add(figure_material(image, outfit.rim, layer.roughness));
-                skins.push((self.meshes.add(mesh(&body)), material));
-            }
-            if !glow.is_empty() {
-                let mut m = figure_material(Handle::default(), LinearRgba::NONE, 1.0);
-                m.base.base_color_texture = None;
-                m.base.base_color = Color::BLACK;
-                m.base.emissive = outfit.eyes;
-                m.base.emissive_exposure_weight = 0.0;
-                skins.push((self.meshes.add(mesh(&glow)), self.figures.add(m)));
-            }
-        }
-        let mut held = Vec::new();
-        for h in &outfit.held {
-            let (mesh, texture) = self.library.prop(&mut self.meshes, h.prop);
-            let image = self.images.add(paint(&self.library.pack, usize::from(texture), h.grade));
-            held.push((mesh, self.figures.add(figure_material(image, outfit.rim, 0.3))));
-        }
-        let crown = outfit.crowned.then(|| self.meshes.add(outfits::crown().build()));
-        // Hips, back and head, with the head's own height on top.
-        let b = &outfit.build;
-        let height = 0.41 + 0.38 * (b.leg.1 - 1.0) + 0.56 * b.torso.1 + 0.27 + 0.95 * b.head;
-        Rig { outfit, moves, frame, skins, held, crown, height }
+        let (body, height) = self.library.pack.figure(outfit.figure).map_or_else(
+            || {
+                error!("no figure called {}", outfit.figure);
+                (Handle::default(), 2.0)
+            },
+            |f| (self.meshes.add(mesh(&f.shape.open())), f.height),
+        );
+        let held = outfit.held.iter().map(|h| (*h, self.library.prop(&mut self.meshes, h.prop))).collect();
+        let material = self.figures.add(self.library.skin(outfit.rim, outfit.glow));
+        Rig { outfit, moves, body, held, material, height }
     }
 }
 
@@ -288,16 +246,16 @@ fn notice(
                     }
                     room -= 1;
                     let mut wild = |s: f32| rng.range_f32(-s, s);
-                    let (mesh, texture) = shop.library.prop(&mut shop.meshes, name);
+                    let mesh = shop.library.prop(&mut shop.meshes, name);
                     let velocity = push * 4.5 + Vec3::new(wild(2.6), 4.2 + wild(1.8), wild(2.6));
                     let at = from + Vec3::new(wild(0.3), 0.4 + i as f32 * 0.12, wild(0.3));
                     commands.spawn((
                         Mesh3d(mesh),
-                        MeshMaterial3d(shop.library.thing[usize::from(texture)].clone()),
+                        MeshMaterial3d(shop.library.thing.clone()),
                         Condition { chilled: f32::from(u8::from(shattered)), ..default() }.tag(),
                         Transform::from_translation(at)
                             .with_rotation(Quat::from_rotation_y(wild(3.0)))
-                            .with_scale(Vec3::splat(actor.size * 0.5)),
+                            .with_scale(Vec3::splat(actor.size)),
                         Gib { velocity, spin: Vec3::new(wild(12.0), wild(12.0), wild(12.0)), age: 0.0 },
                     ));
                 }
@@ -325,7 +283,7 @@ fn decay(
         r.drift *= (-5.0 * dt).exp();
         let rig = a.rig.clone();
         animate::sample_death(&mut a.motion, &rig.moves, &library, r.age * 1.25, dt);
-        animate::apply(&a.motion, &rig.frame, &a.joints, &mut joints);
+        animate::apply(&a.motion, &a.joints, &mut joints);
         a.flash = (a.flash - dt * 9.0).max(0.0);
         let gone = ((r.age - r.lasts) / 0.9).clamp(0.0, 1.0);
         a.condition.struck = a.flash;
@@ -504,7 +462,7 @@ fn stage(
                 let rig = a.rig.clone();
                 let slow = !matches!(look, Look::Hero(_));
                 *root = animate::animate(&mut a.motion, &rig.moves, &shop.library, cue, slow, a.size, dt);
-                animate::apply(&a.motion, &rig.frame, &a.joints, &mut joints);
+                animate::apply(&a.motion, &a.joints, &mut joints);
                 if let Some(d) = ability.and_then(|id| db.ability(id).damage) {
                     let c = palette::damage(d.kind);
                     a.hot = if slow { LinearRgba::rgb(3.0, 0.9, 0.5) } else { c * 2.4 };
@@ -537,12 +495,12 @@ fn stage(
             continue;
         }
         let entity = match stage.rigs.get(&look).cloned() {
-            Some(rig) => spawn_actor(&mut commands, rig, &shop.library, &art, cue, look, db),
+            Some(rig) => spawn_actor(&mut commands, rig, &shop.library, cue, look, db),
             None => match outfit(look, db) {
                 Some(outfit) => {
                     let rig = Arc::new(shop.rig(outfit));
                     stage.rigs.insert(look, rig.clone());
-                    spawn_actor(&mut commands, rig, &shop.library, &art, cue, look, db)
+                    spawn_actor(&mut commands, rig, &shop.library, cue, look, db)
                 }
                 None => spawn_thing(&mut commands, &mut shop, &art, cue, look, db, settings.quality),
             },
@@ -562,7 +520,6 @@ fn spawn_actor(
     commands: &mut Commands,
     rig: Arc<Rig>,
     library: &Library,
-    art: &Art,
     cue: &Cue,
     look: Look,
     db: &ContentDb,
@@ -592,37 +549,33 @@ fn spawn_actor(
         joints.push(
             commands
                 .spawn((
-                    Transform::from_translation(rest.slides[i] * rig.frame.reach[i])
-                        .with_rotation(rest.turns[i]),
+                    Transform::from_translation(rest.slides[i]).with_rotation(rest.turns[i]),
                     Visibility::default(),
                     ChildOf(parent),
                 ))
                 .id(),
         );
     }
-    let mut skins = Vec::new();
-    for (mesh, material) in &rig.skins {
-        skins.push(
-            commands
-                .spawn((
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(material.clone()),
-                    MeshTag::default(),
-                    SkinnedMesh { inverse_bindposes: rig.frame.binds.clone(), joints: joints.clone() },
-                    // The mesh's own bounds say nothing about where its bones are.
-                    NoFrustumCulling,
-                    ChildOf(root),
-                ))
-                .id(),
-        );
-    }
+    let mut skins = vec![
+        commands
+            .spawn((
+                Mesh3d(rig.body.clone()),
+                MeshMaterial3d(rig.material.clone()),
+                MeshTag::default(),
+                SkinnedMesh { inverse_bindposes: library.binds.clone(), joints: joints.clone() },
+                // The mesh's own bounds say nothing about where its bones are.
+                NoFrustumCulling,
+                ChildOf(root),
+            ))
+            .id(),
+    ];
     let mut blade = None;
-    for (held, (mesh, material)) in rig.outfit.held.iter().zip(&rig.held) {
+    for (held, mesh) in &rig.held {
         let hand = joints[if held.right { library.hand_r } else { library.hand_l }];
         let e = commands
             .spawn((
                 Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
+                MeshMaterial3d(rig.material.clone()),
                 MeshTag::default(),
                 Transform::from_translation(held.at).with_scale(Vec3::splat(held.scale)),
                 ChildOf(hand),
@@ -632,15 +585,6 @@ fn spawn_actor(
             blade = Some((e, held.tip));
         }
         skins.push(e);
-    }
-    if let (Some(crown), Some(head)) = (&rig.crown, library.pack.joint("head")) {
-        let k = rig.outfit.build.head;
-        commands.spawn((
-            Mesh3d(crown.clone()),
-            MeshMaterial3d(art.metal.clone()),
-            Transform::from_xyz(0.0, 0.92 * k, 0.0).with_scale(Vec3::splat(k)),
-            ChildOf(joints[head]),
-        ));
     }
     commands.entity(root).insert(Actor {
         joints,
@@ -680,13 +624,13 @@ fn spawn_thing(
         ))
         .id();
     let mut skins = Vec::new();
-    for piece in relics::pieces(look, db, seed) {
-        let (mesh, texture) = shop.library.prop(&mut shop.meshes, piece.prop);
+    for piece in relics::pieces(look, db) {
+        let mesh = shop.library.prop(&mut shop.meshes, piece.prop);
         skins.push(
             commands
                 .spawn((
                     Mesh3d(mesh),
-                    MeshMaterial3d(shop.library.thing[usize::from(texture)].clone()),
+                    MeshMaterial3d(shop.library.thing.clone()),
                     MeshTag::default(),
                     piece.at,
                     ChildOf(root),
@@ -694,22 +638,15 @@ fn spawn_thing(
                 .id(),
         );
     }
-    let mut dress = |sculpt: Sculpt, material: &Handle<StandardMaterial>, shadow: bool| {
-        if sculpt.is_empty() {
-            return;
-        }
-        let mut e = commands.spawn((
-            Mesh3d(shop.meshes.add(sculpt.build())),
-            MeshMaterial3d(material.clone()),
+    let made = relics::made(look, db);
+    if !made.is_empty() {
+        commands.spawn((
+            Mesh3d(shop.meshes.add(made.build())),
+            MeshMaterial3d(art.glow.clone()),
+            NotShadowCaster,
             ChildOf(root),
         ));
-        if !shadow {
-            e.insert(NotShadowCaster);
-        }
-    };
-    let made = relics::made(look, db);
-    dress(made.painted, &art.painted, true);
-    dress(made.glow, &art.glow, false);
+    }
     let glow = match look {
         Look::Projectile(a) => db
             .ability(a)
@@ -743,12 +680,12 @@ fn ability_of(cue: &Cue, session: &Session, db: &ContentDb) -> Option<u16> {
         EntityKind::Monster(k) => db.monsters[k as usize].attacks.get(slot).map(|a| a.ability.id),
         EntityKind::Hero { archetype, .. } => {
             let first = if cue.local {
-                session.client.predictor.params.abilities[slot % 4]
+                session.client.predictor.params.abilities[slot % SLOTS]
             } else {
                 // What boons an ally has is not sent. The plain ability looks close enough.
-                db.archetypes[archetype as usize].abilities[slot % 4].id
+                db.archetypes[archetype as usize].abilities[slot % SLOTS].id
             };
-            Some(db.combo(first, (slot / 4) as u8))
+            Some(db.combo(first, (slot / SLOTS) as u8))
         }
         _ => None,
     }
@@ -813,10 +750,10 @@ pub fn place_thing(fx: &mut Fx, thing: &Thing, at: &mut Transform, cue: &Cue, db
             }
         }
         Look::Item(r) => {
-            // Bounces out of the corpse, then hovers.
+            // Bounces out of the corpse, then lies where it fell.
             let hop = (1.0 - t / 0.45).clamp(0.0, 1.0);
-            at.translation.y = 0.3 + (hop * (1.0 - hop) * 4.0) * 0.9 + wave * 0.05;
-            at.rotation = Quat::from_rotation_y(t * 1.4);
+            at.translation.y = 0.02 + (hop * (1.0 - hop) * 4.0) * 0.9;
+            at.rotation = Quat::from_rotation_y(thing.seed * 5.0 + hop * 4.0);
             let c = palette::rarity(r).to_linear();
             let tall = [0.9, 1.7, 3.2, 4.6, 6.5][r as usize];
             let half = fx.right * (0.05 + tall * 0.012);
@@ -851,7 +788,7 @@ pub fn place_thing(fx: &mut Fx, thing: &Thing, at: &mut Transform, cue: &Cue, db
             at.translation.y = if cue.snap.pose == Pose::Live {
                 0.0
             } else {
-                -1.1 + ((p - 0.85) / 0.15).clamp(0.0, 1.0) * 1.1
+                -0.8 + ((p - 0.85) / 0.15).clamp(0.0, 1.0) * 0.8
             };
         }
         Look::Stairs => {
@@ -896,14 +833,13 @@ pub fn spawn_recruit(
     commands: &mut Commands,
     stage: &mut Stage,
     shop: &mut Workshop,
-    art: &Art,
     db: &ContentDb,
     class: u8,
     cue: &Cue,
 ) -> Entity {
     let look = Look::Hero(class);
     let rig = stage.rigs.entry(look).or_insert_with(|| Arc::new(shop.rig(outfits::hero(class)))).clone();
-    spawn_actor(commands, rig, &shop.library, art, cue, look, db)
+    spawn_actor(commands, rig, &shop.library, cue, look, db)
 }
 
 /// Animates a hero who is not in a game.
@@ -917,5 +853,5 @@ pub fn pose_recruit<F: bevy::ecs::query::QueryFilter>(
 ) {
     let rig = a.rig.clone();
     *root = animate::animate(&mut a.motion, &rig.moves, library, cue, true, a.size, dt);
-    animate::apply(&a.motion, &rig.frame, &a.joints, joints);
+    animate::apply(&a.motion, &a.joints, joints);
 }

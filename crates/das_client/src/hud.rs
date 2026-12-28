@@ -18,15 +18,20 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 use das_rules::{
-    content::Brain,
+    content::{Brain, RITE},
     effects::{DamageKind, Status},
 };
-use das_sim::{EntityKind, Pose, SimEvent, events::Notice, motor::MotorEvent};
+use das_sim::{
+    EntityKind, Pose, SimEvent,
+    events::Notice,
+    motor::{DREAD_MAX, MotorEvent},
+};
 use das_worldgen::Tile;
 
 const GLOBE: f32 = 176.0;
 const SKILL: f32 = 70.0;
 const SMALL: f32 = 54.0;
+const GRAND: f32 = 88.0;
 /// Texture pixels per tile on the map.
 const MAP_SCALE: usize = 4;
 const MAP_SPAN: f32 = 46.0;
@@ -286,10 +291,11 @@ fn build(
         let value = ui!(frame, bold(if wide > 60.0 { 25.0 } else { 22.0 }, BONE));
         (dial, value)
     };
-    let skills = [Action::Primary, Action::Secondary, Action::Skill1, Action::Skill2]
+    let skills = [Action::Primary, Action::Secondary, Action::Skill1, Action::Skill2, Action::Rite]
         .into_iter()
         .map(|action| {
-            let (dial, time) = slot(settings.bind(action).label(), SKILL, None);
+            let (dial, time) =
+                slot(settings.bind(action).label(), if action == Action::Rite { GRAND } else { SKILL }, None);
             SkillSlot { dial, time, shown: None, flash: 0.0, waiting: false }
         })
         .collect();
@@ -573,28 +579,42 @@ fn skills(
                 m.gauge.kind.y = if blows > 0 { blows as f32 + 1.0 } else { 0.0 };
             }
         }
-        let left = p.motor.cooldowns[i];
-        let poor = p.motor.focus < def.cost as f32;
+        let rite = i == RITE;
+        // Rites wait for dread, everything else for time.
+        let (left, whole) = if rite {
+            (DREAD_MAX - p.motor.dread, DREAD_MAX)
+        } else {
+            (p.motor.cooldowns[i], def.cooldown.max(0.01))
+        };
+        let poor = if rite { left > 0.0 } else { p.motor.focus < def.cost as f32 };
         if slot.waiting && left <= 0.0 {
             slot.flash = 1.0;
         }
         slot.waiting = left > 0.0;
         slot.flash = (slot.flash - time.delta_secs() * 3.0).max(0.0);
+        let beat = (time.elapsed_secs() * 3.2).sin() * 0.5 + 0.5;
+        let glow = if rite && !poor { 0.12 + 0.22 * beat } else { 0.0 };
         let step = match (p.motor.action, p.motor.combo) {
             (Some(a), _) if usize::from(a.slot) == i => f32::from(a.step) + 1.0,
             (None, Some(c)) if usize::from(c.slot) == i => f32::from(c.step),
             _ => 0.0,
         };
         let state = Vec4::new(
-            (left / def.cooldown.max(0.01)).clamp(0.0, 1.0),
+            (left / whole).clamp(0.0, 1.0),
             if poor { 0.0 } else { 1.0 },
-            slot.flash * slot.flash,
+            slot.flash * slot.flash + glow,
             step - 0.5,
         );
         turn(&mut dials, &slot.dial, |m| m.state = state);
         paint.text(
             slot.time,
-            &if left > 0.05 { format!("{:.1}", left / p.params.recovery.max(0.1)) } else { String::new() },
+            &if rite {
+                if poor { format!("{:.0}%", p.motor.dread.floor()) } else { String::new() }
+            } else if left > 0.05 {
+                format!("{:.1}", left / p.params.recovery.max(0.1))
+            } else {
+                String::new()
+            },
         );
     }
 }

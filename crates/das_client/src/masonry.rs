@@ -1,17 +1,20 @@
-//! Decides which modelled piece goes where: turns a grid of tiles into walls,
+//! Decides which sculpted piece goes where: turns a grid of tiles into walls,
 //! floors, corners and clutter. Pure and repeatable, so breaking a wall only
 //! changes its surroundings.
 //!
 //! The camera always looks north, so walls on the near side of a room are sunk
 //! until only a kerb shows, and nothing ever hides the action.
 
+use crate::library::{paint, surface};
 use bevy::prelude::*;
 use das_art::{Pack, Shape};
 use das_worldgen::{Tile, TileMap};
 
-/// Pieces were modelled on a two-metre grid; ours is one metre.
-const FIT: f32 = 0.5;
-const COURSE: f32 = 2.9;
+/// How tall each kind of wall piece is. The rest of it stands below the floor.
+const FULL: f32 = 2.9;
+const LOW: f32 = 1.72;
+const SILL: f32 = 0.70;
+const POST: f32 = 3.07;
 pub const TALL: f32 = 2.75;
 const MIDDLE: f32 = 1.5;
 const KERB: f32 = 0.34;
@@ -118,21 +121,30 @@ pub fn crust(map: &TileMap, p: Vec2) -> (f32, f32) {
     if total == 0.0 {
         return (KERB, 0.0);
     }
-    let cell = (p * 2.0).round().as_ivec2();
-    let rough = (vary(cell, 21) - 0.6) * 0.3 * (near * 1.5).min(1.0);
+    let lump = |size: f32, salt: u32| {
+        let q = p * size;
+        let (c, f) = (q.floor().as_ivec2(), q.fract_gl());
+        let f = f * f * (Vec2::splat(3.0) - f * 2.0);
+        let at = |x: i32, y: i32| vary(c + IVec2::new(x, y), salt);
+        at(0, 0).lerp(at(1, 0), f.x).lerp(at(0, 1).lerp(at(1, 1), f.x), f.y)
+    };
+    let rough = ((lump(1.3, 21) - 0.6) * 0.42 + (lump(3.7, 22) - 0.5) * 0.20) * (near * 1.8).min(1.0);
     let light = (1.0 - near / (CRUST as f32 - 0.5)).clamp(0.0, 1.0);
     ((sum / total).min(limit) - 0.1 + rough - near * 0.12, light * light)
 }
 
-/// Where a corner of the rock's half-tile grid really lies. Edges that meet a
+/// Corners of the rock to a metre.
+pub const FACETS: i32 = 4;
+
+/// Where a corner of the rock's grid really lies. Edges that meet a
 /// floor stay put; the rest wander, or the grid would show.
 pub fn stray(map: &TileMap, c: IVec2) -> Vec2 {
-    let p = c.as_vec2() * 0.5;
-    let near = |d: IVec2| !solid(map, (p + d.as_vec2() * 0.3).floor().as_ivec2());
+    let p = c.as_vec2() / FACETS as f32;
+    let near = |d: IVec2| !solid(map, (p + d.as_vec2() * 0.2).floor().as_ivec2());
     if [IVec2::ONE, IVec2::NEG_ONE, IVec2::new(1, -1), IVec2::new(-1, 1)].into_iter().any(near) {
         return p;
     }
-    p + Vec2::new(vary(c, 31) - 0.5, vary(c, 37) - 0.5) * 0.42
+    p + Vec2::new(vary(c, 31) - 0.5, vary(c, 37) - 0.5) * 0.2
 }
 
 /// Plans tiles `min..max`. `faces` answers where torches hang.
@@ -194,67 +206,63 @@ fn wall(
         return;
     }
     let mut centre = t.as_vec2() + 0.5 + d.as_vec2() * 0.27;
-    let (name, width) = if map.get(t) == Tile::Cracked {
-        ("wall_cracked", 0.25)
-    } else if paired {
+    if paired {
         centre += along.as_vec2() * 0.5;
-        let lit = torch(t, d) || torch(mate, d);
-        (wall_kind(t, d, high, theme, lit), FIT)
+    }
+    let lit = torch(t, d) || (paired && torch(mate, d));
+    let (name, tall) = if map.get(t) == Tile::Cracked {
+        ("wall_cracked", FULL)
+    } else if high == TALL {
+        (if paired { wall_kind(t, d, theme, lit) } else { "wall_half" }, FULL)
+    } else if high == MIDDLE {
+        (if paired { "wall_low" } else { "wall_low_half" }, LOW)
+    } else if paired {
+        (pick(&["kerb_a", "kerb_b"], vary(t, 12)), SILL)
     } else {
-        ("wall_half", FIT)
+        ("kerb_half", SILL)
     };
-    // Half pieces start at their left edge instead of their middle.
-    let shift = if name == "wall_half" { -0.5 } else { 0.0 };
-    let turn = Quat::from_rotation_y(yaw(d));
-    let sink = high - COURSE;
-    let rough = (vary(t, 3) - 0.5) * 0.03;
-    let at = Vec3::new(centre.x, sink + rough, centre.y) + turn * Vec3::X * shift;
+    let rough = (vary(t, 3) - 0.5) * 0.05;
     plan.placed.push(Placed {
         prop: name,
-        at: Transform { translation: at, rotation: turn, scale: Vec3::new(width * 1.002, COURSE / 4.0, FIT) },
+        at: Transform::from_xyz(centre.x, high - tall + rough, centre.y)
+            .with_rotation(Quat::from_rotation_y(yaw(d)))
+            .with_scale(Vec3::new(1.004, 1.0, 1.0)),
     });
-    if paired && high == TALL && d.y == 1 {
-        hangings(plan, t, centre, theme, torch(t, d) || torch(mate, d));
+    if paired && high == TALL && !lit && matches!(name, "wall_a" | "wall_b" | "wall_c") {
+        hangings(plan, t, centre, theme);
     }
 }
 
-fn wall_kind(t: IVec2, d: IVec2, high: f32, theme: Theme, lit: bool) -> &'static str {
+fn wall_kind(t: IVec2, d: IVec2, theme: Theme, lit: bool) -> &'static str {
     let roll = vary(t, 11);
-    if high < TALL || lit || d.y != 1 {
-        return if roll < 0.12 && high == TALL { "wall_cracked" } else { "wall" };
+    let plain = pick(&["wall_a", "wall_b", "wall_c"], vary(t, 12));
+    if lit || d.y != 1 {
+        return plain;
     }
     let special: &[&'static str] = match theme {
-        Theme::Crypt => &["wall_arched", "wall_gated", "wall_cracked", "wall_archedwindow_gated"],
-        Theme::Store => &["wall_shelves", "wall_window_closed", "wall_cracked"],
-        Theme::Hall | Theme::Hoard => &["wall_pillar", "wall_arched", "wall_archedwindow_gated"],
-        Theme::Shrine => &["wall_arched", "wall_pillar"],
-        Theme::Ruin => &["wall_broken", "wall_cracked", "wall_cracked"],
-        Theme::Passage => &["wall_cracked", "wall_gated"],
+        Theme::Crypt => &["wall_niches", "wall_bones", "wall_niches", "wall_mourner"],
+        Theme::Store => &["wall_shackled", "wall_gate", "wall_buttress", "wall_shackled"],
+        Theme::Hall => &["wall_buttress", "wall_mourner", "wall_gate", "wall_buttress"],
+        Theme::Hoard => &["wall_bones", "wall_buttress", "wall_gate"],
+        Theme::Shrine => &["wall_mourner", "wall_bones", "wall_buttress"],
+        Theme::Ruin => &["wall_broken", "wall_broken", "wall_niches"],
+        Theme::Passage => &["wall_niches", "wall_gate", "wall_shackled", "wall_broken"],
     };
-    if roll < 0.42 { pick(special, roll / 0.42) } else { "wall" }
+    const OFTEN: f32 = 0.56;
+    if roll < OFTEN { pick(special, roll / OFTEN) } else { plain }
 }
 
-/// Cloth and shelves on the far wall of a room.
-fn hangings(plan: &mut Plan, t: IVec2, centre: Vec2, theme: Theme, lit: bool) {
+/// What is left of the banners.
+fn hangings(plan: &mut Plan, t: IVec2, centre: Vec2, theme: Theme) {
     let roll = vary(t, 23);
-    if lit || vary(t, 11) < 0.42 || roll > 0.45 {
-        return;
-    }
-    let choice: &[&'static str] = match theme {
-        Theme::Hall => &["banner_patternA_red", "banner_red", "banner_shield_red", "banner_thin_red"],
-        Theme::Hoard => &["banner_shield_red", "banner_triple_red"],
-        Theme::Shrine => &["banner_patternB_blue", "banner_thin_blue"],
-        Theme::Crypt => &["banner_thin_blue", "banner_patternC_blue"],
+    let choice = match theme {
+        Theme::Hall | Theme::Hoard | Theme::Ruin => "banner_a",
+        Theme::Shrine | Theme::Crypt => "banner_b",
         _ => return,
     };
-    plan.placed.push(Placed {
-        prop: pick(choice, roll / 0.45),
-        at: Transform::from_xyz(centre.x, TALL - COURSE, centre.y).with_scale(Vec3::new(
-            FIT,
-            COURSE / 4.0,
-            FIT,
-        )),
-    });
+    if roll < 0.55 {
+        plan.placed.push(Placed { prop: choice, at: Transform::from_xyz(centre.x, TALL - FULL, centre.y) });
+    }
 }
 
 /// Fills the square gap where two walls meet at an inside corner.
@@ -271,26 +279,21 @@ fn posts(plan: &mut Plan, map: &TileMap, t: IVec2) {
         let high = a.max(b) + 0.12;
         let at = t.as_vec2() + 0.5 + Vec2::new(dx as f32, dy as f32) * 0.24;
         plan.placed.push(Placed {
-            prop: "grave_pillar",
-            at: Transform::from_xyz(at.x, high - 3.15, at.y).with_scale(Vec3::new(0.56, 0.716, 0.56)),
+            prop: "post",
+            at: Transform::from_xyz(at.x, high - POST, at.y).with_rotation(quarter(t, 19)),
         });
     }
 }
 
-const PLAIN: [&str; 2] = ["floor_tile_small", "floor_tile_small"];
-const WORN: [&str; 4] = [
-    "floor_tile_small_broken_A",
-    "floor_tile_small_broken_B",
-    "floor_tile_small_weeds_A",
-    "floor_tile_small_weeds_B",
-];
-const DIRT: [&str; 5] = [
-    "floor_dirt_small_A",
-    "floor_dirt_small_B",
-    "floor_dirt_small_C",
-    "floor_dirt_small_D",
-    "floor_dirt_small_weeds",
-];
+const PLAIN: [&str; 4] = ["slab_a", "slab_b", "slab_c", "slab_d"];
+const WORN: [&str; 3] = ["worn_a", "worn_b", "worn_c"];
+const DIRT: [&str; 3] = ["dirt_a", "dirt_b", "dirt_c"];
+const WIDE: [&str; 3] = ["flag_a", "flag_b", "flag_c"];
+
+/// One of the four ways a square piece can lie.
+fn quarter(t: IVec2, salt: u32) -> Quat {
+    Quat::from_rotation_y((vary(t, salt) * 4.0).floor() * std::f32::consts::FRAC_PI_2)
+}
 
 /// The corner of the even two-metre block a tile is in.
 fn block(t: IVec2) -> IVec2 {
@@ -298,27 +301,20 @@ fn block(t: IVec2) -> IVec2 {
 }
 
 fn ground(plan: &mut Plan, map: &TileMap, t: IVec2, tile: Tile, theme: Theme, shared: Theme) {
-    let quarter = |salt| Quat::from_rotation_y((vary(t, salt) * 4.0).floor() * std::f32::consts::FRAC_PI_2);
     let mid = t.as_vec2() + 0.5;
     if tile == Tile::Water {
         plan.placed.push(Placed {
-            prop: pick(&DIRT[..4], vary(t, 5)),
-            at: Transform::from_xyz(mid.x, -WATER_DEPTH, mid.y)
-                .with_rotation(quarter(6))
-                .with_scale(Vec3::splat(FIT)),
+            prop: pick(&DIRT, vary(t, 5)),
+            at: Transform::from_xyz(mid.x, -WATER_DEPTH, mid.y).with_rotation(quarter(t, 6)),
         });
         for d in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
             if matches!(map.get(t + d), Tile::Floor | Tile::Pillar) {
                 // The bank of the pool: a wall that ends just below the floor.
                 let turn = Quat::from_rotation_y(yaw(-d));
-                let c = mid + d.as_vec2() * 0.68;
+                let c = mid + d.as_vec2() * 0.70;
                 plan.placed.push(Placed {
-                    prop: "wall_half",
-                    at: Transform {
-                        translation: Vec3::new(c.x, -COURSE * 0.5 - 0.03, c.y) + turn * Vec3::X * -0.5,
-                        rotation: turn,
-                        scale: Vec3::new(FIT, COURSE / 8.0, FIT * 0.7),
-                    },
+                    prop: "bank",
+                    at: Transform::from_xyz(c.x, -0.62 - 0.03, c.y).with_rotation(turn),
                 });
             }
         }
@@ -342,18 +338,19 @@ fn ground(plan: &mut Plan, map: &TileMap, t: IVec2, tile: Tile, theme: Theme, sh
         if t != base {
             return;
         }
-        let name = if roll < 0.05 {
-            "floor_tile_big_grate"
-        } else if shared == Theme::Ruin {
-            "floor_dirt_large"
+        let name = if roll < 0.035 {
+            "grate"
+        } else if roll < 0.075 && matches!(shared, Theme::Shrine | Theme::Hall | Theme::Crypt) {
+            "seal"
+        } else if shared == Theme::Ruin || roll < 0.10 {
+            "dirt_wide"
         } else {
-            "floor_tile_large"
+            pick(&WIDE, vary(t, 5))
         };
         plan.placed.push(Placed {
             prop: name,
             at: Transform::from_xyz(base.x as f32 + 1.0, 0.0, base.y as f32 + 1.0)
-                .with_rotation(quarter(8))
-                .with_scale(Vec3::splat(FIT)),
+                .with_rotation(quarter(t, 8)),
         });
         return;
     }
@@ -372,161 +369,206 @@ fn ground(plan: &mut Plan, map: &TileMap, t: IVec2, tile: Tile, theme: Theme, sh
     } else {
         &PLAIN
     };
-    let settle = (vary(t, 9) - 0.5) * 0.035;
+    let settle = (vary(t, 9) - 0.6) * 0.03;
     plan.placed.push(Placed {
         prop: pick(set, vary(t, 5)),
-        at: Transform::from_xyz(mid.x, settle, mid.y).with_rotation(quarter(6)).with_scale(Vec3::splat(FIT)),
+        at: Transform::from_xyz(mid.x, settle, mid.y).with_rotation(quarter(t, 6)),
     });
+}
+
+/// Where a candle or a fire burns on a prop.
+fn flames(prop: &str) -> &'static [(f32, f32, f32, f32)] {
+    match prop {
+        "candles_a" => &[(0.0, 0.34, 0.0, 0.5), (0.10, 0.22, 0.05, 0.35), (-0.08, 0.26, 0.07, 0.35)],
+        "candles_b" => &[(0.0, 0.47, 0.0, 0.5)],
+        "candelabrum" => &[(-0.22, 1.22, 0.0, 0.35), (0.0, 1.32, 0.0, 0.45), (0.22, 1.22, 0.0, 0.35)],
+        "brazier" => &[(0.0, 0.86, 0.0, 2.0), (0.10, 0.84, 0.06, 1.5), (-0.09, 0.84, -0.05, 1.5)],
+        _ => &[],
+    }
+}
+
+fn stand(plan: &mut Plan, prop: &'static str, at: Transform) {
+    plan.candles.extend(
+        flames(prop)
+            .iter()
+            .map(|(x, y, z, size)| Candle { at: at.transform_point(Vec3::new(*x, *y, *z)), size: *size }),
+    );
+    plan.placed.push(Placed { prop, at });
 }
 
 /// Things that block the way. All are low enough to see over.
 fn pillar(plan: &mut Plan, t: IVec2, theme: Theme) {
-    let roll = vary(t, 61);
     let options: &[(&'static str, f32)] = match theme {
-        Theme::Store => &[
-            ("crates_stacked", 0.46),
-            ("barrel_large", 0.55),
-            ("box_large", 0.6),
-            ("barrel_small_stack", 0.6),
+        Theme::Store => {
+            &[("crates", 1.0), ("gibbet", 0.92), ("stocks", 0.9), ("crate", 1.15), ("coffin_up", 0.9)]
+        }
+        Theme::Crypt => &[
+            ("tomb_effigy", 0.62),
+            ("headstone", 0.95),
+            ("coffin_up", 0.9),
+            ("tomb_open", 0.62),
+            ("angel", 1.0),
         ],
-        Theme::Crypt => &[("grave_grave_A", 0.52), ("grave_grave_B", 0.52), ("grave_grave_A_destroyed", 0.5)],
-        Theme::Shrine => &[("grave_shrine_candles", 0.85), ("grave_shrine", 0.85)],
-        _ => &[("column", 1.05), ("column", 1.05)],
+        Theme::Shrine => &[("angel", 1.0), ("brazier", 1.0), ("angel", 1.1)],
+        Theme::Ruin => &[("column_low", 1.0), ("rubble", 1.25), ("column", 1.0), ("grave_cross", 1.0)],
+        Theme::Hoard => &[("column", 1.0), ("angel", 1.0)],
+        Theme::Hall | Theme::Passage => &[("column", 1.05), ("column", 1.0), ("column_low", 1.05)],
     };
-    let (prop, size) = options[((roll * options.len() as f32) as usize).min(options.len() - 1)];
+    let (prop, size) = options[((vary(t, 61) * options.len() as f32) as usize).min(options.len() - 1)];
     let c = t.as_vec2() + 0.5;
-    let turn = if prop == "column" { 0.0 } else { (vary(t, 62) - 0.5) * 0.35 };
-    if prop == "column" {
-        plan.placed.push(Placed {
-            prop: "grave_plaque",
-            at: Transform::from_xyz(c.x, 0.0, c.y).with_scale(Vec3::new(0.5, 0.6, 0.5)),
-        });
-    }
-    if prop == "grave_shrine_candles" {
-        plan.candles.push(Candle { at: Vec3::new(c.x, 1.45, c.y + 0.1), size: 1.0 });
-    }
-    plan.placed.push(Placed {
-        prop,
-        at: Transform::from_xyz(c.x, 0.0, c.y)
-            .with_rotation(Quat::from_rotation_y(turn))
-            .with_scale(Vec3::splat(size)),
-    });
+    let turn = (vary(t, 62) - 0.5) * if prop.starts_with("column") { 6.0 } else { 0.5 };
+    let at = Transform::from_xyz(c.x, 0.0, c.y)
+        .with_rotation(Quat::from_rotation_y(turn))
+        .with_scale(Vec3::splat(size));
+    stand(plan, prop, at);
 }
 
 /// Small things gathered against the walls, where nobody trips over them.
 fn clutter(plan: &mut Plan, map: &TileMap, t: IVec2, theme: Theme, torch: &dyn Fn(IVec2, IVec2) -> bool) {
     let sides = [IVec2::NEG_Y, IVec2::X, IVec2::NEG_X, IVec2::Y].map(|d| (d, solid(map, t + d)));
     let count = sides.iter().filter(|s| s.1).count();
-    let Some((d, _)) = sides.into_iter().find(|s| s.1) else { return };
+    let Some((d, _)) = sides.into_iter().find(|s| s.1) else {
+        // Out in the open, only what fell there.
+        if vary(t, 77) < if theme == Theme::Passage { 0.0 } else { 0.022 } {
+            let c = t.as_vec2() + 0.5;
+            let prop = pick(&["bone_a", "skull", "bone_b", "ribcage"], vary(t, 78));
+            let at =
+                Transform::from_xyz(c.x, 0.015, c.y).with_rotation(Quat::from_rotation_y(vary(t, 79) * 6.0));
+            stand(plan, prop, at);
+        }
+        return;
+    };
     // Passages are too narrow to share, and near walls are too low to lean on.
     if count > 2 || (map.get(t + d) == Tile::Cracked) {
         return;
     }
     let corner = count == 2;
+    if corner && sides[0].1 && !sides[3].1 && vary(t, 81) < 0.6 {
+        // The web hangs between the walls on -x and -z.
+        let turn = if sides[1].1 { -std::f32::consts::FRAC_PI_2 } else { 0.0 };
+        let c = t.as_vec2() + 0.5;
+        stand(plan, "web", Transform::from_xyz(c.x, 0.1, c.y).with_rotation(Quat::from_rotation_y(turn)));
+    }
     let chance = match theme {
-        Theme::Passage => 0.10,
-        Theme::Hall => 0.22,
-        Theme::Hoard | Theme::Store => 0.55,
-        _ => 0.36,
-    } * if corner { 2.0 } else { 1.0 };
-    let roll = vary(t, 71);
-    if roll > chance || torch(t + d, -d) {
+        Theme::Passage => 0.12,
+        Theme::Hall => 0.24,
+        Theme::Hoard | Theme::Store => 0.5,
+        _ => 0.38,
+    } * if corner { 1.9 } else { 1.0 };
+    if vary(t, 71) > chance || torch(t + d, -d) {
         return;
     }
-    // Name, scale, height of its flame if it has one.
+    // Name, scale, and how far it reaches out from the wall.
     type Item = (&'static str, f32, f32);
-    const CANDLES: [Item; 3] =
-        [("candle_triple", 0.7, 0.62), ("candle_lit", 0.6, 0.62), ("grave_candle_melted", 0.7, 0.42)];
-    const BONES: [Item; 4] = [
-        ("grave_skull", 0.36, 0.0),
-        ("grave_skull_candle", 0.4, 0.47),
-        ("grave_bone_A", 0.6, 0.0),
-        ("grave_ribcage", 0.55, 0.0),
+    const CANDLES: [Item; 4] = [
+        ("candles_a", 1.0, 0.2),
+        ("candles_b", 1.0, 0.2),
+        ("candelabrum", 1.0, 0.25),
+        ("candles_a", 1.25, 0.2),
     ];
-    const STORES: [Item; 7] = [
-        ("barrel_small", 0.75, 0.0),
-        ("box_small", 0.72, 0.0),
-        ("box_small_decorated", 0.6, 0.0),
-        ("trunk_medium_A", 0.75, 0.0),
-        ("trunk_small_B", 0.8, 0.0),
-        ("keg", 0.4, 0.0),
-        ("barrel_large", 0.4, 0.0),
+    const BONES: [Item; 6] = [
+        ("bone_heap", 0.95, 0.3),
+        ("candles_b", 1.0, 0.2),
+        ("skull", 1.0, 0.15),
+        ("ribcage", 1.0, 0.2),
+        ("bone_heap", 0.7, 0.3),
+        ("pelvis", 1.0, 0.15),
+    ];
+    const CELLS: [Item; 7] = [
+        ("crate", 0.85, 0.3),
+        ("barrel", 0.0, 0.0),
+        ("table", 0.8, 0.3),
+        ("bone_heap", 0.7, 0.3),
+        ("crates", 0.85, 0.3),
+        ("rack", 0.62, 0.3),
+        ("skull", 1.0, 0.15),
     ];
     const RICHES: [Item; 5] = [
-        ("coin_stack_large", 0.5, 0.0),
-        ("coin_stack_medium", 0.6, 0.0),
-        ("coin_stack_small", 0.7, 0.0),
-        ("trunk_medium_C", 0.75, 0.0),
-        ("candle_triple", 0.7, 0.62),
+        ("coins_b", 1.2, 0.25),
+        ("coins_a", 1.2, 0.2),
+        ("coins_b", 1.6, 0.3),
+        ("bone_heap", 0.8, 0.3),
+        ("candelabrum", 1.0, 0.25),
     ];
-    const WRECK: [Item; 4] = [
-        ("table_medium_broken", 0.36, 0.0),
-        ("stool", 0.7, 0.0),
-        ("barrel_small", 0.7, 0.0),
-        ("grave_bone_C", 0.6, 0.0),
+    const WRECK: [Item; 5] = [
+        ("rubble", 1.0, 0.3),
+        ("rubble", 0.7, 0.25),
+        ("table", 0.8, 0.3),
+        ("bone_heap", 0.7, 0.3),
+        ("grave_cross", 0.8, 0.3),
+    ];
+    const GRAVES: [Item; 5] = [
+        ("headstone", 0.85, 0.32),
+        ("coffin", 0.62, 0.3),
+        ("grave_cross", 0.9, 0.32),
+        ("bone_heap", 0.9, 0.3),
+        ("lid", 0.6, 0.3),
     ];
     let set: &[Item] = match theme {
         Theme::Shrine => &CANDLES,
-        Theme::Crypt if vary(t, 72) < 0.35 => &CANDLES,
-        Theme::Crypt | Theme::Passage => &BONES,
-        Theme::Store => &STORES,
+        Theme::Crypt if vary(t, 72) < 0.3 => &CANDLES,
+        Theme::Crypt => &GRAVES,
+        Theme::Passage => &BONES,
+        Theme::Store => &CELLS,
         Theme::Hoard => &RICHES,
         Theme::Hall if vary(t, 72) < 0.6 => &CANDLES,
-        Theme::Hall => &STORES,
+        Theme::Hall => &BONES,
         Theme::Ruin => &WRECK,
     };
-    let into: Vec2 = sides.iter().filter(|s| s.1).map(|(d, _)| d.as_vec2() * 0.22).sum();
-    let slide = d.as_vec2().perp() * (vary(t, 73) - 0.5) * if corner { 0.1 } else { 0.55 };
-    let c = t.as_vec2() + 0.5 + into + slide;
-    let (prop, size, flame) = set[((vary(t, 74) * set.len() as f32) as usize).min(set.len() - 1)];
-    let lift = if prop.starts_with("grave_bone") || prop.starts_with("grave_rib") { 0.1 } else { 0.0 };
-    let turn = yaw(-d) + (vary(t, 75) - 0.5) * 1.4;
-    plan.placed.push(Placed {
-        prop,
-        at: Transform::from_xyz(c.x, lift, c.y)
-            .with_rotation(Quat::from_rotation_y(turn))
-            .with_scale(Vec3::splat(size)),
-    });
-    if flame > 0.0 {
-        plan.candles.push(Candle { at: Vec3::new(c.x, flame, c.y), size: 0.55 });
+    let (prop, size, reach) = set[((vary(t, 74) * set.len() as f32) as usize).min(set.len() - 1)];
+    if size == 0.0 {
+        return;
     }
+    let into: Vec2 = sides.iter().filter(|s| s.1).map(|(d, _)| d.as_vec2() * (0.44 - reach)).sum();
+    let slide = d.as_vec2().perp() * (vary(t, 73) - 0.5) * if corner { 0.1 } else { 0.4 };
+    let c = t.as_vec2() + 0.5 + into + slide;
+    let turn = yaw(-d) + (vary(t, 75) - 0.5) * if reach > 0.28 { 0.5 } else { 1.6 };
+    let at = Transform::from_xyz(c.x, 0.0, c.y)
+        .with_rotation(Quat::from_rotation_y(turn))
+        .with_scale(Vec3::splat(size));
+    stand(plan, prop, at);
 }
 
-/// Everything using one texture, merged.
+/// Geometry ready to become one mesh in the stone material.
+#[derive(Default)]
 pub struct Heap {
-    pub texture: u8,
     pub shape: Shape,
-    /// Occlusion in rgb, dryness in alpha.
+    /// Linear paint with roughness.
     pub colors: Vec<[f32; 4]>,
+    /// Kind of surface and light, then dryness.
+    pub surface: Vec<[f32; 2]>,
 }
 
 /// Merges placed pieces and bakes soft shadow into their corners.
-pub fn raise(pack: &Pack, map: &TileMap, plan: &Plan) -> Vec<Heap> {
-    let mut heaps: Vec<Heap> = Vec::new();
+pub fn raise(pack: &Pack, map: &TileMap, plan: &Plan) -> Heap {
+    let mut heap = Heap::default();
+    let mut opened: std::collections::HashMap<&str, Shape> = std::collections::HashMap::new();
     for p in &plan.placed {
         let Some(prop) = pack.prop(p.prop) else {
             error!("no prop called {} in the art pack", p.prop);
             continue;
         };
-        let heap = match heaps.iter().position(|h| h.texture == prop.texture) {
-            Some(i) => &mut heaps[i],
-            None => {
-                heaps.push(Heap { texture: prop.texture, shape: Shape::default(), colors: Vec::new() });
-                heaps.last_mut().expect("just pushed")
-            }
-        };
-        let from = heap.shape.positions.len();
-        let mut shape = prop.shape.clone();
+        let mut shape = opened.entry(p.prop).or_insert_with(|| prop.shape.open()).clone();
         shape.transform(p.at.to_matrix());
+        let tint = 0.84 + vary((p.at.translation.xz() * 2.0).as_ivec2(), 99) * 0.32;
+        for ((at, c), s) in shape.positions.iter().zip(&shape.colors).zip(&shape.surface) {
+            let (light, dry) = shade(map, Vec3::from(*at));
+            let mut c = paint(*c);
+            if s[0] != das_art::Matter::Ember as u8 {
+                for v in &mut c[..3] {
+                    *v *= tint;
+                }
+            }
+            heap.colors.push(c);
+            heap.surface.push([surface(*s, light), dry]);
+        }
         heap.shape.append(&shape);
-        let tint = 0.88 + vary(p.at.translation.xz().as_ivec2(), 99) * 0.24;
-        heap.colors.extend(heap.shape.positions[from..].iter().map(|v| shade(map, Vec3::from(*v), tint)));
     }
-    heaps
+    heap
 }
 
-fn shade(map: &TileMap, p: Vec3, tint: f32) -> [f32; 4] {
-    // How much stone stands around this point.
+/// How much light the walls around a point let in, and how dry it is.
+fn shade(map: &TileMap, p: Vec3) -> (f32, f32) {
     let mut walls = 0.0;
     let mut wet = 0.0f32;
     for i in 0..8 {
@@ -541,9 +583,8 @@ fn shade(map: &TileMap, p: Vec3, tint: f32) -> [f32; 4] {
         }
     }
     let low = 1.0 - (p.y / 1.3).clamp(0.0, 1.0);
-    let light = (1.0 - walls * 0.95 * low).clamp(0.12, 1.0) * tint;
-    let dry = 1.0 - (wet * 1.6 * (1.0 - (p.y / 0.5).clamp(0.0, 1.0))).min(1.0);
-    [light, light, light, dry]
+    let light = (1.0 - walls * 0.85 * low).clamp(0.15, 1.0);
+    (light, 1.0 - (wet * 1.6 * (1.0 - (p.y / 0.5).clamp(0.0, 1.0))).min(1.0))
 }
 
 #[cfg(test)]

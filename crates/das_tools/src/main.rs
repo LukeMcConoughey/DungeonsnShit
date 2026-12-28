@@ -1,6 +1,5 @@
 //! Developer tools: balance simulation, performance check, telemetry report.
 
-mod bake;
 mod balance;
 mod telemetry;
 
@@ -13,7 +12,7 @@ const USAGE: &str = "das-tools <command>
   bench                            worst-case tick time with a full floor awake
   telemetry DIR                    summarise recorded play sessions
   check [--content DIR]            validate content files
-  bake-art DIR OUT                 pack the KayKit repositories under DIR into one art file";
+  forge-art OUT                    sculpt every model and write the art file";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -40,14 +39,18 @@ fn main() -> ExitCode {
             }
             None => println!("{USAGE}"),
         },
-        Some("bake-art") => match (args.get(1), args.get(2)) {
-            (Some(from), Some(to)) => {
-                if let Err(e) = bake::bake(Path::new(from), Path::new(to)) {
-                    eprintln!("could not bake the art: {e}");
+        Some("forge-art") => match args.get(1) {
+            Some(to) => {
+                let pack = das_forge::forge();
+                let faces: usize = pack.figures.iter().map(|f| f.shape.faces()).sum::<usize>()
+                    + pack.props.iter().map(|p| p.shape.faces()).sum::<usize>();
+                println!("{} figures, {} props, {faces} faces", pack.figures.len(), pack.props.len());
+                if let Err(e) = std::fs::write(to, pack.encode()) {
+                    eprintln!("could not write the art: {e}");
                     return ExitCode::FAILURE;
                 }
             }
-            _ => println!("{USAGE}"),
+            None => println!("{USAGE}"),
         },
         Some("check") => println!(
             "content ok: {} abilities, {} monsters, {} boons, {} item bases, {} legendaries",

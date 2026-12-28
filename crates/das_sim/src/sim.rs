@@ -343,7 +343,7 @@ impl Simulation {
         let mut heroes = self.world.query::<(&mut Hero, &mut Body, &mut Life, &mut Afflictions)>();
         for (n, (mut hero, mut body, mut life, mut ails)) in heroes.iter_mut(&mut self.world).enumerate() {
             let pos = start + party_offset(n);
-            hero.motor = HeroMotor { focus: hero.motor.focus, ..HeroMotor::at(pos) };
+            hero.motor = HeroMotor { focus: hero.motor.focus, dread: hero.motor.dread, ..HeroMotor::at(pos) };
             hero.saved_this_floor = false;
             if !hero.standing() || !life.alive() {
                 heroes::revive(&mut hero, &mut life, &mut ails, 0.5);

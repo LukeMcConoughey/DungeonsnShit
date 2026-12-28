@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::time::Duration;
 
 /// Bump on any change to a type in this file or in a snapshot.
-pub const PROTOCOL_ID: u64 = 0xDA5_0002;
+pub const PROTOCOL_ID: u64 = 0xDA5_0003;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Ticks between snapshots: 30 a second.
 pub const SNAPSHOT_INTERVAL: u32 = 2;

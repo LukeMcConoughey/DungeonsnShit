@@ -3,7 +3,7 @@
 use crate::{
     components::*,
     events::{EventLog, Notice, SimEvent},
-    motor::{Buttons, HeroMotor, InputFrame, MotorEvent, MotorParams},
+    motor::{Buttons, DREAD_MAX, HeroMotor, InputFrame, MotorEvent, MotorParams},
     sim::{Run, RunPhase},
     snapshot::EntityKind,
 };
@@ -23,6 +23,8 @@ const BASE_SPEED: f32 = 5.2;
 /// Unused input time a client may save up, in ticks. Absorbs jitter while
 /// keeping a sped-up client at the speed of everyone else.
 const BUDGET_CAP: f32 = 12.0;
+const DREAD_KILL: f32 = 4.0;
+const DREAD_ELITE: f32 = 15.0;
 const BLEED_OUT: f32 = 30.0;
 const RESCUE_TIME: f32 = 2.5;
 /// How close a hero must be to use something.
@@ -226,6 +228,8 @@ pub fn reap(
         for (mut hero_life, mut hero, profile) in &mut heroes {
             if Some(hero.player) == killer {
                 hero.tally.kills += 1;
+                let fear = if boss || m.elite { DREAD_ELITE } else { DREAD_KILL };
+                hero.motor.dread = (hero.motor.dread + fear).min(DREAD_MAX);
             }
             if !hero.connected {
                 continue;
@@ -535,7 +539,7 @@ pub fn derive(db: &ContentDb, hero: &Hero) -> (Stats, Vec<Effect>) {
         .iter()
         .flat_map(|(b, ranks)| (0..*ranks).flat_map(move |_| db.boons[*b as usize].effects.iter()));
     let mut effects = Vec::new();
-    for e in hero.gear.effects(db).chain(boons) {
+    for e in class.gift.effects.iter().chain(hero.gear.effects(db)).chain(boons) {
         if let Effect::Stat(s, v) = e {
             stats[*s] += v;
         } else {

@@ -4,13 +4,19 @@
 //! as truth and on the client as prediction. It is a pure function of its
 //! arguments, so replaying the same inputs always lands on the same state.
 
-use das_rules::{ContentDb, TICK_DT, effects::Shape};
+use das_rules::{
+    ContentDb, TICK_DT,
+    content::{RITE, SLOTS},
+    effects::Shape,
+};
 use das_worldgen::TileMap;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 pub const HERO_RADIUS: f32 = 0.4;
 pub const FOCUS_MAX: f32 = 100.0;
+/// What a rite costs.
+pub const DREAD_MAX: f32 = 100.0;
 const FOCUS_REGEN: f32 = 5.0;
 const DODGE_TIME: f32 = 0.34;
 /// Slipping a blow this soon after starting a dodge is perfect.
@@ -34,6 +40,10 @@ impl Buttons {
     pub const DODGE: u8 = 1 << 4;
     pub const FLASK: u8 = 1 << 5;
     pub const INTERACT: u8 = 1 << 6;
+    pub const RITE: u8 = 1 << 7;
+
+    /// The button for each ability slot.
+    pub const SLOTS: [u8; SLOTS] = [Self::PRIMARY, Self::SECONDARY, Self::SKILL_1, Self::SKILL_2, Self::RITE];
 }
 
 /// One tick of player intent, quantized so client and server see equal values.
@@ -108,8 +118,9 @@ pub struct HeroMotor {
     pub action: Option<Action>,
     pub combo: Option<Combo>,
     pub dash: Option<Dash>,
-    pub cooldowns: [f32; 4],
+    pub cooldowns: [f32; SLOTS],
     pub focus: f32,
+    pub dread: f32,
     pub buffered: Option<(u8, f32)>,
 }
 
@@ -119,7 +130,7 @@ pub struct MotorParams {
     pub speed: f32,
     pub haste: f32,
     pub recovery: f32,
-    pub abilities: [u16; 4],
+    pub abilities: [u16; SLOTS],
     /// Stunned, frozen, downed or otherwise out of control.
     pub disabled: bool,
 }
@@ -170,6 +181,9 @@ impl HeroMotor {
         }
 
         if params.disabled {
+            if self.action.is_some_and(|a| usize::from(a.slot) == RITE && !a.fired) {
+                self.dread = DREAD_MAX;
+            }
             self.action = None;
             self.combo = None;
             self.dash = None;
@@ -228,8 +242,8 @@ impl HeroMotor {
             }
         }
         // Later slots win: a held primary never swallows a skill press.
-        for slot in (0..4u8).rev() {
-            if input.pressed(1 << slot) {
+        for slot in (0..SLOTS as u8).rev() {
+            if input.pressed(Buttons::SLOTS[usize::from(slot)]) {
                 if slot > 0 || self.buffered.is_none() {
                     self.buffered = Some((slot, BUFFER_TIME));
                 }
@@ -246,6 +260,10 @@ impl HeroMotor {
             self.dodge_dir = if wish.length_squared() > 0.01 { wish.normalize() } else { self.facing };
             self.dodge_left = DODGE_TIME;
             self.dodge_cooldown = DODGE_COOLDOWN;
+            if self.action.is_some_and(|a| usize::from(a.slot) == RITE && !a.fired) {
+                // Interrupted, not spent.
+                self.dread = DREAD_MAX;
+            }
             self.action = None;
             out.push(MotorEvent::Dodged);
         }
@@ -257,7 +275,12 @@ impl HeroMotor {
             let step = self.combo.filter(|c| c.slot == slot).map_or(0, |c| c.step);
             let id = db.combo(params.abilities[slot as usize], step);
             let ability = db.ability(id);
-            if self.cooldowns[slot as usize] <= 0.0 && self.focus >= ability.cost as f32 {
+            let rite = usize::from(slot) == RITE;
+            let paid = if rite { self.dread >= DREAD_MAX } else { self.focus >= ability.cost as f32 };
+            if self.cooldowns[slot as usize] <= 0.0 && paid {
+                if rite {
+                    self.dread = 0.0;
+                }
                 self.buffered = None;
                 self.focus -= ability.cost.max(0) as f32;
                 self.cooldowns[slot as usize] = ability.cooldown;

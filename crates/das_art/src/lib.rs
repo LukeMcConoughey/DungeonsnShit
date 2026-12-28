@@ -1,8 +1,8 @@
-//! The baked art pack: every model, animation and texture in one small file.
+//! The baked art pack: every model and animation in one small file.
 //!
-//! `das_tools bake-art` writes it from the original glTF files and the client
-//! reads it at start-up. Keeping our own format lets one skeleton and one set
-//! of clips serve every figure, and keeps glTF parsing out of the game.
+//! `das-tools forge-art` sculpts it and the client reads it at start-up.
+//! Keeping our own format lets one skeleton and one set of clips serve every
+//! figure, and keeps the sculpting tools out of the game.
 
 pub mod pose;
 
@@ -10,13 +10,13 @@ use bitcode::{Decode, Encode};
 use glam::{Mat4, Quat, Vec3};
 
 /// Bumped whenever the layout changes, so a stale pack fails loudly.
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackError {
     #[error("the art pack is damaged: {0}")]
     Damaged(#[from] bitcode::Error),
-    #[error("the art pack is version {found}, this build reads {VERSION}; run `das_tools bake-art`")]
+    #[error("the art pack is version {found}, this build reads {VERSION}; run `das_tools forge-art`")]
     Version { found: u16 },
 }
 
@@ -27,7 +27,6 @@ pub struct Pack {
     pub clips: Vec<Clip>,
     pub figures: Vec<Figure>,
     pub props: Vec<Prop>,
-    pub textures: Vec<Texture>,
 }
 
 /// One bone. Parents always come before children.
@@ -52,48 +51,111 @@ pub struct Clip {
     pub slides: Vec<[i16; 3]>,
 }
 
-/// A character in pieces, so that a helmet or a head can be left out or swapped.
+/// A character. Skinned.
 #[derive(Debug, Clone, Encode, Decode)]
 pub struct Figure {
     pub name: String,
-    pub texture: u8,
-    pub parts: Vec<Part>,
-}
-
-/// A skinned piece of a character.
-#[derive(Debug, Clone, Encode, Decode)]
-pub struct Part {
-    pub name: String,
-    pub glows: bool,
-    pub shape: Shape,
+    /// Metres from floor to crown.
+    pub height: f32,
+    pub shape: Packed,
 }
 
 /// Furniture, architecture and things held in the hand.
 #[derive(Debug, Clone, Encode, Decode)]
 pub struct Prop {
     pub name: String,
-    pub texture: u8,
-    /// Where a moving part, such as a lid, hinges on its owner.
-    pub pivot: [f32; 3],
-    pub shape: Shape,
+    pub shape: Packed,
 }
 
-#[derive(Debug, Clone, Default, Encode, Decode)]
+/// What a surface is made of. The shaders know how each one takes light,
+/// and what it looks like up close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Matter {
+    Stone,
+    Bone,
+    Cloth,
+    Iron,
+    Flesh,
+    Wood,
+    /// Gives off light in its own colour.
+    Ember,
+    Earth,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct Shape {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
-    pub uvs: Vec<[f32; 2]>,
+    /// Paint in rgb (sRGB), roughness in alpha.
+    pub colors: Vec<[u8; 4]>,
+    /// [`Matter`], openness to light, and spare.
+    pub surface: Vec<[u8; 2]>,
     pub indices: Vec<u32>,
     /// Empty unless skinned.
     pub joints: Vec<[u8; 4]>,
     pub weights: Vec<[u8; 4]>,
 }
 
-/// A PNG file.
-#[derive(Debug, Clone, Encode, Decode)]
-pub struct Texture {
-    pub name: String,
-    pub png: Vec<u8>,
+/// A [`Shape`] at rest: a third of the size, and accurate to a hair.
+#[derive(Debug, Clone, Default, Encode, Decode)]
+pub struct Packed {
+    lo: [f32; 3],
+    unit: f32,
+    positions: Vec<[u16; 3]>,
+    normals: Vec<[i8; 3]>,
+    colors: Vec<[u8; 4]>,
+    surface: Vec<[u8; 2]>,
+    indices: Vec<u32>,
+    joints: Vec<[u8; 4]>,
+    weights: Vec<[u8; 4]>,
+}
+
+impl From<&Shape> for Packed {
+    fn from(s: &Shape) -> Self {
+        let points = || s.positions.iter().map(|p| Vec3::from(*p));
+        let lo = points().fold(Vec3::INFINITY, Vec3::min);
+        let hi = points().fold(Vec3::NEG_INFINITY, Vec3::max);
+        let unit = ((hi - lo).max_element() / 65535.0).max(1.0e-7);
+        Self {
+            lo: lo.to_array(),
+            unit,
+            positions: points().map(|p| ((p - lo) / unit).round().to_array().map(|c| c as u16)).collect(),
+            normals: s.normals.iter().map(|n| n.map(|c| (c * 127.0).round() as i8)).collect(),
+            colors: s.colors.clone(),
+            surface: s.surface.clone(),
+            indices: s.indices.clone(),
+            joints: s.joints.clone(),
+            weights: s.weights.clone(),
+        }
+    }
+}
+
+impl Packed {
+    pub fn open(&self) -> Shape {
+        let lo = Vec3::from(self.lo);
+        Shape {
+            positions: self
+                .positions
+                .iter()
+                .map(|p| (lo + Vec3::from(p.map(f32::from)) * self.unit).to_array())
+                .collect(),
+            normals: self
+                .normals
+                .iter()
+                .map(|n| Vec3::from(n.map(f32::from)).normalize_or(Vec3::Y).to_array())
+                .collect(),
+            colors: self.colors.clone(),
+            surface: self.surface.clone(),
+            indices: self.indices.clone(),
+            joints: self.joints.clone(),
+            weights: self.weights.clone(),
+        }
+    }
+
+    pub fn faces(&self) -> usize {
+        self.indices.len() / 3
+    }
 }
 
 impl Pack {
@@ -151,7 +213,8 @@ impl Shape {
         let base = self.positions.len() as u32;
         self.positions.extend(&other.positions);
         self.normals.extend(&other.normals);
-        self.uvs.extend(&other.uvs);
+        self.colors.extend(&other.colors);
+        self.surface.extend(&other.surface);
         self.joints.extend(&other.joints);
         self.weights.extend(&other.weights);
         self.indices.extend(other.indices.iter().map(|i| i + base));

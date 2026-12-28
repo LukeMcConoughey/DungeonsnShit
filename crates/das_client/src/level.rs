@@ -5,16 +5,18 @@ use crate::{
     art::{Art, Sculpt},
     camera::Shake,
     fx::{Fx, Particle},
-    library::{self, Library},
-    masonry::{self, Theme, vary},
+    library::{Library, surface},
+    masonry::{self, Heap, Theme, vary},
     session::{Content, GameEvent, Session},
     settings::{Quality, Settings},
 };
 use bevy::{
+    asset::RenderAssetUsages,
     light::{NotShadowCaster, VolumetricLight},
-    mesh::MeshTag,
+    mesh::{Indices, MeshTag, PrimitiveTopology},
     prelude::*,
 };
+use das_art::Matter;
 use das_worldgen::{Floor, RoomRole, Tile, TileMap};
 use std::collections::HashMap;
 
@@ -150,28 +152,19 @@ fn spawn_chunk(
         |t: IVec2| floor.rooms.iter().position(|r| r.contains(t)).map_or(Theme::Passage, |i| themes[i]);
     let torch = |t: IVec2, d: IVec2| floor.torches.contains(&(t, d));
     let plan = masonry::plan(map, min, min + CHUNK, &theme, &torch);
-    for heap in masonry::raise(&library.pack, map, &plan) {
-        let mut mesh = library::mesh(&heap.shape);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, heap.colors);
+    let mut heap = masonry::raise(&library.pack, map, &plan);
+    crust(&mut heap, map, min);
+    if !heap.shape.is_empty() {
         commands.spawn((
             LevelPart,
             Chunk(chunk),
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(library.stone[usize::from(heap.texture)].clone()),
+            Mesh3d(meshes.add(build(heap))),
+            MeshMaterial3d(library.stone.clone()),
             Transform::default(),
         ));
     }
     for c in plan.candles {
         commands.spawn((LevelPart, Chunk(chunk), Wick(c.size), Transform::from_translation(c.at)));
-    }
-    if let Some(mesh) = crust(map, min) {
-        commands.spawn((
-            LevelPart,
-            Chunk(chunk),
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(library.earth.clone()),
-            Transform::default(),
-        ));
     }
     let mut water = Sculpt::default();
     for y in min.y..min.y + CHUNK {
@@ -204,42 +197,57 @@ fn spawn_chunk(
     }
 }
 
+/// A heap of masonry as a mesh.
+pub fn build(heap: Heap) -> Mesh {
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, heap.shape.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, heap.shape.normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, heap.surface)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, heap.colors)
+        .with_inserted_indices(Indices::U32(heap.shape.indices))
+}
+
 /// Broken rock around the rooms of one chunk, so they are dug out of
 /// something instead of floating in the dark.
-fn crust(map: &TileMap, min: IVec2) -> Option<Mesh> {
-    let mut rock = Sculpt::default();
-    let mut known: HashMap<IVec2, (Vec3, f32)> = HashMap::new();
-    // Half-tile facets.
+fn crust(heap: &mut Heap, map: &TileMap, min: IVec2) {
+    const N: i32 = masonry::FACETS;
+    let earth = |light: f32| surface([Matter::Earth as u8, 255], light);
+    let mut heights: HashMap<IVec2, (Vec3, f32)> = HashMap::new();
+    let mut known: HashMap<IVec2, u32> = HashMap::new();
     let mut at = |c: IVec2| {
-        *known.entry(c).or_insert_with(|| {
+        *heights.entry(c).or_insert_with(|| {
             let p = masonry::stray(map, c);
             let (high, light) = masonry::crust(map, p);
             (Vec3::new(p.x, high, p.y), light)
         })
     };
-    for y in min.y * 2..(min.y + CHUNK) * 2 {
-        for x in min.x * 2..(min.x + CHUNK) * 2 {
+    for y in min.y * N..(min.y + CHUNK) * N {
+        for x in min.x * N..(min.x + CHUNK) * N {
             let c = IVec2::new(x, y);
-            if !masonry::solid(map, c.div_euclid(IVec2::splat(2))) {
+            if !masonry::solid(map, c.div_euclid(IVec2::splat(N))) {
                 continue;
             }
             let corners = [c, c + IVec2::Y, c + IVec2::ONE, c + IVec2::X];
-            let found = corners.map(&mut at);
-            if found.iter().all(|f| f.1 <= 0.0) {
+            if corners.iter().all(|c| at(*c).1 <= 0.0) {
                 continue;
             }
-            let i = [0, 1, 2, 3];
-            rock.quad_shaded(
-                i.map(|i| found[i].0),
-                i.map(|i| corners[i].as_vec2() * 0.5),
-                i.map(|i| {
-                    let light = found[i].1 * 0.55;
-                    [light, light, light, 1.0]
-                }),
-            );
+            let ids = corners.map(|c| {
+                *known.entry(c).or_insert_with(|| {
+                    let (p, light) = at(c);
+                    let n = (at(c + IVec2::Y).0 - at(c - IVec2::Y).0)
+                        .cross(at(c + IVec2::X).0 - at(c - IVec2::X).0);
+                    let i = heap.shape.positions.len() as u32;
+                    heap.shape.positions.push(p.to_array());
+                    heap.shape.normals.push(n.normalize_or(Vec3::Y).to_array());
+                    let k = light * (0.45 + 0.35 * vary(c, 91));
+                    heap.colors.push([0.030 * k, 0.026 * k, 0.026 * k, 0.92]);
+                    heap.surface.push([earth(light), 1.0]);
+                    i
+                })
+            });
+            heap.shape.indices.extend([ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]]);
         }
     }
-    (!rock.is_empty()).then(|| rock.build())
 }
 
 fn spawn_lights(
@@ -252,8 +260,8 @@ fn spawn_lights(
 ) {
     let glow = content.biomes[0].palette.torch;
     let color = Color::srgb(glow[0], glow[1], glow[2]);
-    let (mesh, texture) = library.prop(meshes, "torch_mounted");
-    let material = &library.thing[usize::from(texture)];
+    let mesh = library.prop(meshes, "sconce");
+    let material = &library.thing;
     for (i, (tile, dir)) in floor.torches.iter().enumerate() {
         let at = tile.as_vec2() + 0.5 + dir.as_vec2() * 0.52;
         let high = masonry::height(&floor.map, *tile, *dir);
@@ -265,14 +273,14 @@ fn spawn_lights(
             MeshMaterial3d(material.clone()),
             MeshTag::default(),
             NotShadowCaster,
-            Transform::from_translation(pos).with_rotation(turn).with_scale(Vec3::splat(0.75)),
+            Transform::from_translation(pos).with_rotation(turn),
         ));
         let base = 95_000.0;
         commands.spawn((
             LevelPart,
             Torch { seed: i as f32 * 1.7, base },
             PointLight { color, intensity: base, range: 11.0, radius: 0.1, ..default() },
-            Transform::from_translation(pos + Vec3::new(dir.x as f32 * 0.35, 0.75, dir.y as f32 * 0.35)),
+            Transform::from_translation(pos + Vec3::new(dir.x as f32 * 0.32, 0.65, dir.y as f32 * 0.32)),
         ));
     }
     commands.spawn((
@@ -313,7 +321,7 @@ fn flicker(
         light.intensity = torch.base * (1.0 + n * 0.13);
         let p = at.translation;
         if emit && Vec2::new(p.x, p.z).distance(hero) < 20.0 {
-            fx.glow(Particle::flame(p - Vec3::Y * 0.3));
+            fx.glow(Particle::flame(p - Vec3::Y * 0.28));
         }
     }
     for (wick, at) in &wicks {

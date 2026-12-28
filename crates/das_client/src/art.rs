@@ -78,8 +78,6 @@ impl Sculpt {
 #[derive(Resource, Clone)]
 pub struct Art {
     /// Vertex-coloured actors and props.
-    pub painted: Handle<StandardMaterial>,
-    pub metal: Handle<StandardMaterial>,
     /// Unlit, for eyes and embers. Vertex colours above 1 bloom.
     pub glow: Handle<StandardMaterial>,
     pub water: Handle<StandardMaterial>,
@@ -107,17 +105,6 @@ fn create(
     .map(|bytes| fonts.add(Font::from_bytes(bytes.to_vec())));
     let [display_font, text_font, bold_font] = fonts;
     commands.insert_resource(Art {
-        painted: materials.add(StandardMaterial {
-            perceptual_roughness: 0.75,
-            reflectance: 0.3,
-            ..default()
-        }),
-        metal: materials.add(StandardMaterial {
-            perceptual_roughness: 0.42,
-            metallic: 0.35,
-            reflectance: 0.7,
-            ..default()
-        }),
         glow: materials.add(StandardMaterial { unlit: true, fog_enabled: false, ..default() }),
         water: materials.add(StandardMaterial {
             base_color: Color::srgba(0.02, 0.07, 0.09, 0.80),
@@ -135,8 +122,13 @@ fn create(
 
 /// Tileable value noise.
 pub fn noise(x: f32, y: f32, period: i32, seed: u32) -> f32 {
+    stretched_noise(x, y, IVec2::splat(period), seed)
+}
+
+/// The same, repeating at a different length each way.
+pub fn stretched_noise(x: f32, y: f32, period: IVec2, seed: u32) -> f32 {
     let hash = |ix: i32, iy: i32| {
-        let (ix, iy) = (ix.rem_euclid(period) as u32, iy.rem_euclid(period) as u32);
+        let (ix, iy) = (ix.rem_euclid(period.x) as u32, iy.rem_euclid(period.y) as u32);
         let mut h =
             ix.wrapping_mul(374_761_393) ^ iy.wrapping_mul(668_265_263) ^ seed.wrapping_mul(2_246_822_519);
         h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);

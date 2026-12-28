@@ -5,7 +5,7 @@ use super::{Happening, Reign, TALL, centre, hand::Grasp, place, reigning, vary};
 use crate::{
     Screen,
     actors::Workshop,
-    art::{Art, Sculpt},
+    art::Sculpt,
     fx::{Fx, Particle, Style},
     materials::StoneMaterial,
     settings::{Quality, Settings},
@@ -281,6 +281,10 @@ impl Builder<'_, '_, '_, '_> {
                 self.slab(name, Transform::from_translation(at).with_rotation(turn), &material);
                 if cell.ground == Ground::Wall {
                     self.torches(k, t);
+                    // What stood here before you did is still up there.
+                    if vary(t, 37) < 0.07 {
+                        self.relic(k.charter.land, t);
+                    }
                 }
                 if cell.ground == Ground::Earth && !home && !cell.marked && vary(t, 23) < 0.10 {
                     self.relic(k.charter.land, t);
@@ -412,9 +416,10 @@ impl Builder<'_, '_, '_, '_> {
 
     /// Torches on whichever faces of a wall look on to something of yours.
     fn torches(&mut self, k: &Keep, t: IVec2) {
+        let air = super::air::of(k.charter.land);
         for (i, d) in SIDES.into_iter().enumerate() {
             let along = if d.x == 0 { t.x } else { t.y };
-            if !k.map.ground(t + d).yours() || (along + i as i32) % 3 != 0 {
+            if !k.map.ground(t + d).yours() || (along + i as i32) % air.gap != 0 {
                 continue;
             }
             let out = Vec3::new(d.x as f32, 0.0, d.y as f32);
@@ -427,13 +432,7 @@ impl Builder<'_, '_, '_, '_> {
             self.commands.entity(e).insert(NotShadowCaster);
             let tip = at + out * 0.34 + Vec3::Y * 0.55;
             self.flame(tip, 0.72);
-            self.light(
-                tip + out * 0.35 + Vec3::Y * 0.35,
-                super::air::of(k.charter.land).torch,
-                150_000.0,
-                10.0,
-                9.0,
-            );
+            self.light(tip + out * 0.35 + Vec3::Y * 0.35, air.torch, 150_000.0, 10.0, 9.0);
         }
     }
 
@@ -648,6 +647,31 @@ fn burn(
             flame.color = air.flame;
             fx.glow(flame);
         }
+    }
+    // The Parish drips, and it has not stopped snowing ash in Cinderwick.
+    let off = fx.random_in_disc(12.0);
+    let spot = grasp.focus + Vec2::new(off.x, off.z);
+    let at = place(spot, 0.0);
+    match reign.keep.charter.land {
+        1 if !reign.keep.map.ground(spot.floor().as_ivec2()).solid() => {
+            fx.ring(at.with_y(0.06), 0.42, LinearRgba::new(0.10, 0.16, 0.15, 0.5), 0.7)
+        }
+        2 => {
+            for _ in 0..3 {
+                let from = eye + fx.random_in_disc(22.0) + Vec3::Y * 6.0;
+                fx.smoke(Particle {
+                    velocity: Vec3::new(0.35, -0.85, 0.15),
+                    scatter: 0.3,
+                    ..Particle::new(from, LinearRgba::new(0.34, 0.31, 0.29, 0.75), 0.045, 7.0)
+                });
+            }
+            fx.glow(Particle {
+                velocity: Vec3::new(0.4, 0.7, 0.2),
+                scatter: 0.4,
+                ..Particle::new(at.with_y(0.4), LinearRgba::new(2.6, 0.55, 0.08, 0.9), 0.045, 3.0)
+            });
+        }
+        _ => {}
     }
     // Gold winks, lava spits, and the portal breathes out.
     let map = &reign.keep.map;

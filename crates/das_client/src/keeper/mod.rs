@@ -176,6 +176,8 @@ fn enthrone(
                     rigor: options.rigor.unwrap_or(settings.difficulty),
                     boons: if alone { Vec::new() } else { campaign.boons.clone() },
                     retinue,
+                    ransomed: if alone { 0 } else { campaign.sold.len() as u8 },
+                    bled: if alone { 0 } else { campaign.bled.len() as u8 },
                 },
             )
         }

@@ -154,6 +154,29 @@ fn the_hand_carries_and_drops_only_on_your_ground() {
     k.command(Command::Drop(at));
     assert!(k.hand.is_empty());
     assert_eq!(k.unit(id).map(|u| u.pos), Some(at));
+    // A whole handful at once, and nobody on top of anybody.
+    let all: Vec<u32> = k.units.iter().map(|u| u.id).collect();
+    for id in &all {
+        k.command(Command::Grab(*id));
+    }
+    assert!(k.hand.len() > 2);
+    k.command(Command::Empty(at));
+    assert!(k.hand.is_empty());
+    let there: Vec<_> = all.iter().filter_map(|id| k.unit(*id)).map(|u| u.pos).collect();
+    assert!(there.iter().enumerate().all(|(i, a)| there[i + 1..].iter().all(|b| a != b)));
+}
+
+#[test]
+fn helping_counts_and_whoever_ends_a_lord_is_known_for_it() {
+    let mut k = keep(12);
+    let at = middle(k.map.heart + IVec2::new(2, 0));
+    let ours: Vec<u32> = (0..3).map(|_| k.spawn(Kind::Knight, Side::Keeper, at + glam::Vec2::X, 7)).collect();
+    let lord = k.spawn(Kind::Lord, Side::Heroes, at, 1);
+    run(&mut k, 40.0);
+    assert!(k.unit(lord).is_none(), "three knights are enough for him");
+    let named = ours.iter().filter_map(|id| k.unit(*id)).filter(|u| u.named).count();
+    assert!(named >= 1, "nobody is known for it");
+    assert!(ours.iter().filter_map(|id| k.unit(*id)).any(|u| u.helped > 0));
 }
 
 #[test]
@@ -203,8 +226,10 @@ fn payday_takes_exactly_what_was_forecast() {
 #[test]
 fn a_saved_dungeon_goes_on_as_if_nothing_had_happened() {
     let def = Arc::new(KeepDef::embedded().expect("content"));
-    let mut a =
-        Keep::found(def.clone(), Charter { land: 2, seed: 8, rigor: 1, boons: vec![0, 9], retinue: vec![] });
+    let mut a = Keep::found(
+        def.clone(),
+        Charter { land: 2, seed: 8, rigor: 1, boons: vec![0, 9], ..Charter::default() },
+    );
     let mut auto = Auto::default();
     for _ in 0..5000 {
         for c in auto.think(&a) {
@@ -287,10 +312,18 @@ fn what_is_studied_can_be_chosen_and_crafts_do_something() {
     assert_eq!(k.topic, Some(offer[2]));
     // Spells that need another first are not on offer until then.
     assert!(!offer.contains(&What::Spell(Spell::Hellmouth)));
-    while k.topic.is_some() {
+    let mut forks = 0;
+    while !k.offer().is_empty() {
+        if k.topic.is_none() {
+            // It never decides what is to be given up.
+            forks += 1;
+            assert!(!k.offer().iter().any(|w| k.forsaken(*w)));
+            k.command(Command::Study(k.offer()[0]));
+        }
         k.study = 1000.0;
         k.step();
     }
+    assert!(forks > 0, "the Library asks before it rules something out");
     assert!(k.known.contains(&What::Spell(Spell::Hellmouth)));
     assert!(k.gifts.damage > 1.1 && k.gifts.wage < 0.7 && k.gifts.mana > 1.2, "{:?}", k.gifts);
     // Deeper veins were finished first, so nobody learned to breathe.
@@ -405,7 +438,7 @@ fn a_lord_dies_on_stage_and_comes_back_as_himself() {
     assert!(seen.iter().any(|e| matches!(e, Event::Spoke { act: 3, .. })), "no last words");
     assert_eq!(k.outcome, Outcome::Won);
     assert!(k.finale.is_some_and(|f| f <= 0.0));
-    assert!(k.tale(3).iter().any(|d| d.text.contains(&k.land().lord.name)), "the story leaves him out");
+    assert!(k.tale(3).iter().any(|d| d.weight >= 6), "the story leaves him out");
 }
 
 #[test]

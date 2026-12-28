@@ -5,26 +5,31 @@ use crate::{
     def::{Kind, Quirk, Room, Special, Temper},
     map::{Ground, middle, tile},
     world::{
-        Blaze, Body, Doing, Event, Field, Goal, Keep, Mark, Missile, Plan, Sentence, Shot, Side, Unit, vigour,
+        Blaze, Body, Doing, Event, FAME, Field, Goal, Keep, Mark, Missile, Plan, Sentence, Shot, Side, Unit,
+        vigour,
     },
 };
 use glam::Vec2;
 
 /// Seconds a Lord gets for dying in.
 const CURTAIN: f32 = 4.0;
-/// Kills before a minion is called something for it.
-const FAME: u32 = 6;
 
 impl Keep {
     /// Somebody who keeps doing it gets called something for it.
     fn earn_name(&mut self, i: usize) {
         let u = &self.units[i];
-        if u.side != Side::Keeper || u.kills != FAME || u.lord.is_some() || u.kind == Kind::Imp {
+        if u.side != Side::Keeper
+            || u.named
+            || u.kills + u.helped / 2 < FAME
+            || u.lord.is_some()
+            || u.kind == Kind::Imp
+        {
             return;
         }
         let by = self.rng.below(self.def.bynames.len() as u32) as usize;
         let u = &mut self.units[i];
         let was = u.name.to_string();
+        u.named = true;
         u.name = format!("{was} {}", self.def.bynames[by]).into();
         u.max_health *= 1.12;
         u.health = u.max_health;
@@ -62,6 +67,10 @@ impl Keep {
         }
         let damage = damage * if covered { 0.55 } else { 1.0 };
         let damage = damage * if u.hardened > 0.0 { 0.5 } else { 1.0 };
+        if by != 0 && !u.blame.contains(&by) {
+            u.blame.rotate_right(1);
+            u.blame[0] = by;
+        }
         u.health -= damage;
         if matches!(u.doing, Doing::Sleep | Doing::Study | Doing::Eat) {
             u.doing = Doing::Idle;
@@ -82,17 +91,38 @@ impl Keep {
             u.dir = -dir;
         }
         self.events.push(Event::Struck { id, by, pos, dir, damage, heavy });
+        if dead && self.units[i].side == Side::Heroes {
+            let lord = self.units[i].kind == Kind::Lord;
+            for who in self.units[i].blame {
+                if let Some(k) = self.units.iter().position(|k| k.id == who && who != by && k.alive()) {
+                    // Everybody who was there when a Lord went down will be telling people.
+                    self.units[k].helped += if lord { 4 } else { 1 };
+                    self.earn_name(k);
+                }
+            }
+        }
         if dead && let Some(k) = self.units.iter().position(|k| k.id == by) {
             self.units[k].kills += 1;
-            self.earn_name(k);
             let (killer, killed) = (self.called(by), self.called(id));
+            if self.units[i].kind == Kind::Lord {
+                self.units[k].helped += 2 * FAME;
+            }
+            self.earn_name(k);
             let known = self.units[i].level >= 3 || self.units[k].kills >= 3 || self.units[i].kills > 0;
             let imp = self.units[i].kind == Kind::Imp || self.units[k].kind == Kind::Imp;
             // The more either of them has done, the more there is to tell.
             let fame = self.units[k].kills.max(self.units[i].kills);
             let weight = 1 + u8::from(fame >= 5) + u8::from(self.units[i].kind == Kind::Lord) * 5;
             if known && !imp {
-                self.note(weight, format!("{killer} killed {killed}."), Some(pos));
+                self.note(
+                    weight,
+                    if self.units[i].kind == Kind::Lord {
+                        format!("{killer} brought down {killed}.")
+                    } else {
+                        format!("{killer} killed {killed}.")
+                    },
+                    Some(pos),
+                );
             }
             if self.units[k].side == Side::Keeper && !imp {
                 self.learn(k, 8.0);
@@ -300,8 +330,13 @@ impl Keep {
             && self.rng.chance(0.35);
         if (special == Some(Special::Rise) || restless) && !u.risen && u.expires.is_none() {
             let id = self.spawn(u.kind, u.side, u.pos, u.level);
+            // Whoever led the others still does.
+            if let Some(l) = self.leaders.iter_mut().find(|l| **l == u.id) {
+                *l = id;
+            }
             if let Some(s) = self.unit_mut(id) {
                 s.risen = true;
+                (s.wave, s.plan, s.load, s.named, s.helped) = (u.wave, u.plan, u.load, u.named, u.helped);
                 (s.name, s.temper, s.kills) = (u.name.clone(), u.temper, u.kills);
                 s.health = s.max_health * 0.5;
                 s.xp = u.xp;
@@ -338,7 +373,7 @@ impl Keep {
                 let told = self
                     .chronicle
                     .last()
-                    .is_some_and(|d| d.weight >= 4 && d.text.ends_with(&format!("killed {}.", u.name)));
+                    .is_some_and(|d| d.weight >= 4 && d.text.ends_with(&format!("brought down {}.", u.name)));
                 if !told {
                     self.note(6, format!("{} fell.", u.name), Some(u.pos));
                 }

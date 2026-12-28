@@ -98,6 +98,8 @@ fn mood(
         for (h, cast) in [(&l.yard, air.stone), (&l.wild, air.wild)] {
             if let Some(mut m) = stones.get_mut(h) {
                 m.extension.look.cast = cast;
+                m.extension.look.moss = air.film;
+                m.extension.look.look.y = air.damp;
             }
         }
     }

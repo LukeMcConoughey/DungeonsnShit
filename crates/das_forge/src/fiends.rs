@@ -436,7 +436,7 @@ fn ghoul() -> Model {
 }
 
 /// The Mourner: walks behind every coffin. Nobody remembers hiring it.
-fn mourner() -> Model {
+pub fn mourner() -> Model {
     let robe = Drape {
         top: (1.60, 0.130),
         foot: (0.0, 0.42),

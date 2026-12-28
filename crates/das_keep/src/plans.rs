@@ -316,7 +316,18 @@ impl Keep {
         }
         let pos = u.pos;
         self.events.push(Event::Spoke { id, act: 0, pos });
-        self.say_at("lord", None, Some(pos));
+        let entrance = self.land().entrance.clone();
+        if entrance.is_empty() {
+            self.say_at("lord", None, Some(pos));
+        } else {
+            self.say_at("arrival", Some(entrance), Some(pos));
+        }
+        // Whoever worked up there has an opinion.
+        let gossip = self.land().lord.gossip.clone();
+        let old = self.minions().filter(|u| u.lord.is_some() && u.alive()).max_by_key(|u| u.lord);
+        if let Some(who) = old.map(|u| u.name.to_string()).filter(|_| !gossip.is_empty()) {
+            self.later.push((9.0, format!("{who}: \"{gossip}\"")));
+        }
     }
 
     /// The parts of a Lord's fight that are not swinging a sword.
@@ -340,6 +351,13 @@ impl Keep {
         }
         if let Some(f) = &mut self.finale {
             *f -= DT;
+        }
+        for (left, _) in &mut self.later {
+            *left -= DT;
+        }
+        if let Some(i) = self.later.iter().position(|l| l.0 <= 0.0) {
+            let line = self.later.remove(i).1;
+            self.say("quote", Some(line));
         }
         for i in 0..self.units.len() {
             if self.units[i].side == Side::Keeper && self.units[i].lord.is_some() {
@@ -398,6 +416,11 @@ impl Keep {
         self.units[i].power = SERVICE;
         let manner = self.def.lands[land.min(self.def.lands.len() - 1)].lord.manner;
         let friends = self.within(pos, 5.0, Side::Keeper);
+        let said = &self.def.lands[land.min(self.def.lands.len() - 1)].lord.serves;
+        if !said.is_empty() {
+            let line = format!("{}: \"{said}\"", self.units[i].name);
+            self.say_at("serving", Some(line), Some(pos));
+        }
         match manner {
             Manner::Herald => {
                 for j in friends {
@@ -503,11 +526,15 @@ impl Keep {
     }
 
     pub(crate) fn possess(&mut self, who: Option<u32>) {
+        let wished = who.is_some() && self.mana <= 25.0;
         let who = who.filter(|id| {
             self.unit(*id).is_some_and(|u| u.side == Side::Keeper && u.alive() && !u.held())
                 && self.mana > 25.0
         });
         if self.ridden == who {
+            if wished {
+                self.say("no_mana", None);
+            }
             return;
         }
         self.reins = (Vec2::ZERO, false);

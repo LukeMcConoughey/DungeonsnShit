@@ -224,6 +224,22 @@ pub struct LordDef {
     pub level: u8,
     /// On arriving, at two thirds, at one third, and never again.
     pub words: [String; 4],
+    /// Said on the rack, to being turned, sold and bled.
+    #[serde(default)]
+    pub fates: [String; 3],
+    /// Said while doing for you what it used to do to you.
+    #[serde(default)]
+    pub serves: String,
+    /// What a Lord who already works for you says about this one.
+    #[serde(default)]
+    pub gossip: String,
+}
+
+/// One of those who come after there are no more Lords.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Pretender {
+    pub title: String,
+    pub words: [String; 4],
 }
 
 /// What is different about living under a land.
@@ -260,6 +276,11 @@ pub struct Land {
     pub start_gold: u32,
     pub lord: LordDef,
     pub waves: Vec<Wave>,
+    /// The first thing that is said there, and what is said when its Lord comes.
+    #[serde(default)]
+    pub welcome: String,
+    #[serde(default)]
+    pub entrance: String,
     #[serde(default)]
     pub quirk: Quirk,
     /// The same in words, for whoever is choosing.
@@ -382,6 +403,8 @@ pub struct KeepDef {
     /// What a minion is called on top of its name once it has earned it.
     pub bynames: Vec<String>,
     pub hero_names: Vec<String>,
+    #[serde(default)]
+    pub pretenders: Vec<Pretender>,
     pub voice: HashMap<String, Vec<String>>,
 }
 

@@ -358,6 +358,8 @@ fn ease_off(
     /// Seconds to watch before judging, after a first second of loading.
     const WATCH: f32 = 4.0;
     const SLOWEST: f32 = 1.0 / 50.0;
+    // Whoever asked for 30 frames a second is getting what they asked for.
+    let slowest = if settings.frame_cap > 0 { SLOWEST.max(1.2 / settings.frame_cap as f32) } else { SLOWEST };
     if settings.quality_chosen || options.shots.is_some() || *screen.get() == Screen::Menu {
         *seen = (-1.0, 0);
         return;
@@ -374,7 +376,7 @@ fn ease_off(
     }
     let typical = seen.0 / seen.1 as f32;
     *seen = (-1.0, 0);
-    if typical > SLOWEST {
+    if typical > slowest {
         let next = match settings.quality {
             Quality::High => Quality::Medium,
             _ => Quality::Low,

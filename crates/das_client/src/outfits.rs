@@ -335,12 +335,14 @@ pub fn kept(kind: das_keep::Kind) -> Outfit {
         Kind::Knight => same(monster(Figure::Knight)),
         // Whoever would come. The relic is a club.
         Kind::Pilgrim => Outfit {
+            figure: "Pilgrim",
             held: vec![right("FuneralStaff", 0.9, 1.0)],
+            rim: LinearRgba::new(0.55, 0.7, 1.0, 0.22),
             scale: 0.92 * LARGER,
             glow: 1.0,
             ..one(hero(1), attacks("1H_Melee_Attack_Chop", 0.6, "1H_Melee_Attack_Slice_Diagonal", 0.4))
         },
-        Kind::Warden => same(hero(0)),
+        Kind::Warden => Outfit { figure: "Watchman", ..same(hero(0)) },
         Kind::Ashcaller => same(hero(1)),
         Kind::Gravestalker => same(hero(2)),
         Kind::Lord => Outfit { scale: 1.45 * LARGER, ..same(monster(Figure::King)) },
@@ -366,7 +368,9 @@ pub fn lord(land: usize) -> Outfit {
         3 => vec![right("Headsman", 1.0, 1.1)],
         _ => of.held.clone(),
     };
+    let figure = ["Vane", "Saint", "Regent", "Huntsman"].get(land).copied().unwrap_or(of.figure);
     Outfit {
+        figure,
         scale: size * 1.18,
         glow: of.glow.max(3.0),
         held,

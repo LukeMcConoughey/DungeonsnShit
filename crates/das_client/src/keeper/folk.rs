@@ -181,7 +181,7 @@ fn walk(
         let Some(e) = folk.live.get(&u.id) else {
             let e = {
                 // A Lord who changed sides is still himself.
-                let land = u.lord.unwrap_or(k.charter.land);
+                let land = u.lord.unwrap_or_else(|| k.guise(u).look);
                 let kind = if u.lord.is_some() { Kind::Lord } else { u.kind };
                 spawn_kept(&mut commands, &mut stage, &mut shop, &content, kind, foe, land, &cue)
             };
@@ -226,9 +226,8 @@ fn walk(
             fx.light.ring(place(pos, 0.12), r, r + 0.09, c.with_alpha(c.alpha * 0.8), c.with_alpha(0.0));
         }
         let share = u.health / u.max_health;
-        let hurt = share < 0.98
-            && u.kind != Kind::Imp
-            && (foe || matches!(u.goal, das_keep::world::Goal::Fight(_)) || share < 0.55);
+        // Theirs always, yours only when it matters, or nobody can tell what is what.
+        let hurt = if foe { share < 0.995 } else { u.kind != Kind::Imp && share < 0.55 };
         if foe && u.kind == Kind::Lord && !bare {
             crowned(&mut fx, place(pos, high + 0.30), place(pos, 0.13), wide.max(0.9));
         }
@@ -240,7 +239,7 @@ fn walk(
                 // The colour of the ring at their feet.
                 LinearRgba::new(0.24, 0.62, 0.10, 1.0)
             };
-            bar(&mut fx, place(pos, high + 0.35), u, c, hovered);
+            bar(&mut fx, place(pos, high + 0.35), u, c, hovered, if foe { 1.6 } else { 1.0 });
         }
         if u.load > 0 && fx.chance(dt * 5.0) {
             fx.glow(Particle::glint(place(pos, 0.9), LinearRgba::new(3.2, 2.2, 0.7, 0.9), 0.07));
@@ -360,7 +359,7 @@ fn crowned(fx: &mut Fx, at: Vec3, feet: Vec3, wide: f32) {
 }
 
 /// Health, with the level beside it.
-fn bar(fx: &mut Fx, at: Vec3, u: &Unit, c: LinearRgba, full: bool) {
+fn bar(fx: &mut Fx, at: Vec3, u: &Unit, c: LinearRgba, full: bool, thick: f32) {
     let (right, up) = (fx.right, fx.up);
     let share = (u.health / u.max_health).clamp(0.0, 1.0);
     let mut slab = |x0: f32, x1: f32, y0: f32, y1: f32, c: LinearRgba| {
@@ -369,8 +368,8 @@ fn bar(fx: &mut Fx, at: Vec3, u: &Unit, c: LinearRgba, full: bool) {
     };
     let half = 0.44;
     let black = LinearRgba::new(0.0, 0.0, 0.0, 0.85);
-    slab(-half - 0.03, half + 0.03, -0.03, 0.12, black);
-    slab(-half, -half + half * 2.0 * share, 0.0, 0.09, c.with_alpha(1.0));
+    slab(-half - 0.04, half + 0.04, -0.04, 0.09 * thick + 0.04, black);
+    slab(-half, -half + half * 2.0 * share, 0.0, 0.09 * thick, c.with_alpha(1.0));
     // The rest is for whoever is being looked at.
     if !full {
         return;

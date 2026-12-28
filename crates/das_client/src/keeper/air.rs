@@ -13,6 +13,12 @@ pub struct Air {
     pub moon: Color,
     /// How strong that light is.
     pub power: f32,
+    /// What grows or settles on the stone, and how much of it.
+    pub film: LinearRgba,
+    /// How much water stands on the floor; below zero there is none.
+    pub damp: f32,
+    /// How far apart torches hang.
+    pub gap: i32,
 }
 
 pub fn of(land: usize) -> Air {
@@ -30,10 +36,10 @@ pub fn of(land: usize) -> Air {
         2 => (
             [0.82, 0.58, 0.50],
             [0.48, 0.29, 0.25],
-            [1.0, 0.46, 0.16],
+            [1.0, 0.50, 0.22],
             [3.2, 0.50, 0.05],
-            [1.0, 0.70, 0.56],
-            1700.0,
+            [0.90, 0.86, 0.86],
+            1900.0,
         ),
         // Buried: violet fire over bruised stone.
         3 => (
@@ -42,7 +48,7 @@ pub fn of(land: usize) -> Air {
             [0.84, 0.58, 1.0],
             [1.0, 0.24, 1.6],
             [0.78, 0.78, 1.0],
-            1900.0,
+            950.0,
         ),
         // Royal: pale marble and a great many candles.
         4 => (
@@ -71,6 +77,16 @@ pub fn of(land: usize) -> Air {
             2100.0,
         ),
     };
+    let (film, damp, gap) = match land {
+        // Weed, and the river that came in and stayed.
+        1 => ([0.030, 0.075, 0.030, 0.62], 1.5, 3),
+        // Ash, on everything that lies flat.
+        2 => ([0.62, 0.60, 0.60, 1.25], -1.4, 5),
+        // Nobody is wasting oil on the buried.
+        3 => ([0.06, 0.05, 0.09, 0.30], -0.4, 5),
+        5 => ([0.10, 0.14, 0.20, 0.42], -0.2, 4),
+        _ => ([0.05, 0.06, 0.02, 0.22], -1.4, 3),
+    };
     let [r, g, b] = flame;
     Air {
         stone: Vec3::from(stone).extend(0.55),
@@ -79,5 +95,8 @@ pub fn of(land: usize) -> Air {
         flame: LinearRgba::new(r, g, b, 0.7),
         moon: Color::srgb_from_array(moon),
         power,
+        film: LinearRgba::from_f32_array(film),
+        damp,
+        gap,
     }
 }

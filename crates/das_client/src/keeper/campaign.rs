@@ -4,7 +4,7 @@
 use super::{Happening, Reign};
 use crate::{options::Options, session::Leave, settings::data_dir};
 use bevy::{app::AppExit, prelude::*};
-use das_keep::{Event, Follower, Keep, KeepDef, Kind, Outcome, Side};
+use das_keep::{Event, Follower, Keep, KeepDef, Kind, Outcome, Side, world::Sentence};
 use das_rules::Pcg32;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, sync::Arc};
@@ -32,6 +32,11 @@ pub struct Campaign {
     pub boons: Vec<usize>,
     /// Lands whose Lords changed sides, the latest first.
     pub lords: Vec<usize>,
+    /// Lords who were sold back, and Lords who were bled.
+    pub sold: Vec<usize>,
+    pub bled: Vec<usize>,
+    /// The land whose Lord is on the rack, waiting to hear.
+    pub judging: Option<usize>,
     /// Minions who come along, for as long as they live.
     pub friends: Vec<Follower>,
     /// Who is asking to.
@@ -116,6 +121,17 @@ impl Campaign {
         self.save();
     }
 
+    /// Decides about the Lord on the rack.
+    pub fn judge(&mut self, what: Sentence) {
+        let Some(land) = self.judging.take() else { return };
+        match what {
+            Sentence::Turn => self.lords.insert(0, land),
+            Sentence::Ransom => self.sold.push(land),
+            Sentence::Bleed => self.bled.push(land),
+        }
+        self.save();
+    }
+
     /// Takes one of the boons that are on offer.
     pub fn take(&mut self, boon: usize) {
         if self.offer.contains(&boon) {
@@ -128,9 +144,16 @@ impl Campaign {
     /// Writes a victory down. The first over each Lord is worth a boon.
     fn win(&mut self, k: &Keep) {
         let land = k.charter.land;
-        if k.racked && !self.lords.contains(&land) {
-            self.lords.insert(0, land);
+        // Lords in your service can die in it.
+        for f in &k.charter.retinue {
+            let Some(l) = f.lord else { continue };
+            if !k.units.iter().any(|u| u.lord == Some(l) && u.side == Side::Keeper && u.alive()) {
+                self.lords.retain(|o| *o != l);
+                self.lost.push(f.name.clone());
+            }
         }
+        let settled = [&self.lords, &self.sold, &self.bled].iter().any(|l| l.contains(&land));
+        self.judging = (k.racked && !settled && !k.land().endless).then_some(land);
         self.buried += k.kills;
         // Only the living go on, and they are not who they were.
         let came = k.charter.retinue.iter().filter(|f| f.lord.is_none());

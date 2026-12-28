@@ -127,6 +127,15 @@ pub struct Unit {
     pub temper: Temper,
     pub side: Side,
     pub kills: u32,
+    /// Kills by others of somebody it had a hand in.
+    #[serde(default)]
+    pub helped: u32,
+    /// Whether it has been given a second name.
+    #[serde(default)]
+    pub named: bool,
+    /// Who has hurt it, the last few of them.
+    #[serde(default)]
+    pub(crate) blame: [u32; 5],
     pub plan: Plan,
     /// How many of a Lord's three acts it is into.
     pub stage: u8,
@@ -168,6 +177,15 @@ pub struct Unit {
     /// How long it has been after somebody. Below zero it has given up for now.
     pub(crate) chase: f32,
 }
+
+/// Kills before a minion is called something for it. Two that it helped with are worth one.
+pub(crate) const FAME: u32 = 5;
+/// What the family of a Lord sends down for every land.
+pub const STIPEND: u32 = 900;
+/// How much stronger the heart is for each Lord it was given.
+pub const BLOOD: f32 = 0.12;
+/// How much of what was read is still of use for another study.
+pub const NOTES: f32 = 0.5;
 
 /// Somebody who comes along from one land to the next.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -301,6 +319,15 @@ pub struct Standard {
     pub left: f32,
 }
 
+/// Name, title, words and looks of a Lord.
+pub struct Guise<'a> {
+    pub name: String,
+    pub title: &'a str,
+    pub words: &'a [String; 4],
+    /// As the Lord of this land.
+    pub look: usize,
+}
+
 /// A line of the story, for reading at the end.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Deed {
@@ -356,6 +383,12 @@ pub struct Charter {
     pub boons: Vec<usize>,
     /// Who came along.
     pub retinue: Vec<Follower>,
+    /// Lords whose families still pay for them.
+    #[serde(default)]
+    pub ransomed: u8,
+    /// Lords who were given to the heart.
+    #[serde(default)]
+    pub bled: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -396,6 +429,8 @@ pub enum Command {
     },
     Grab(u32),
     Drop(Vec2),
+    /// Lets go of everybody at once.
+    Empty(Vec2),
     Slap(u32),
     /// What the Library works on next.
     Study(What),
@@ -564,6 +599,9 @@ pub struct Keep {
     pub(crate) warned: bool,
     /// Who each attack looks up to.
     pub(crate) leaders: Vec<u32>,
+    /// Things that will be said in a while.
+    #[serde(default)]
+    pub(crate) later: Vec<(f32, String)>,
     /// Heroes who got away: what they were, how good, and what they are called.
     pub(crate) escaped: Vec<(Kind, u8, Arc<str>)>,
     /// Bodies buried since the last soldier rose.
@@ -645,6 +683,7 @@ impl Keep {
             skipped: 0.0,
             warned: false,
             leaders: Vec::new(),
+            later: Vec::new(),
             escaped: Vec::new(),
             buried: 0,
             alarm: 0.0,
@@ -673,6 +712,8 @@ impl Keep {
                 _ => k.give(stat, by),
             }
         }
+        k.heart_gold += u32::from(k.charter.ransomed) * STIPEND;
+        k.heart_full *= 1.0 + BLOOD * f32::from(k.charter.bled);
         k.heart = k.heart_full;
         for i in 0..imps {
             let at = middle(k.map.heart) + Vec2::from_angle(i as f32 * 1.6 + 0.8) * 2.4;
@@ -683,6 +724,7 @@ impl Keep {
             let id = k.spawn(f.kind, Side::Keeper, at, f.level);
             if let Some(u) = k.unit_mut(id) {
                 (u.name, u.temper, u.kills, u.lord) = (f.name.into(), f.temper, f.kills, f.lord);
+                u.named = f.kills >= FAME;
                 if u.lord.is_some() {
                     u.max_health *= 1.4;
                     u.health = u.max_health;
@@ -690,7 +732,11 @@ impl Keep {
             }
         }
         k.topic = k.offer().first().copied();
-        k.say("welcome", None);
+        if k.land().welcome.is_empty() {
+            k.say("welcome", None);
+        } else {
+            k.say("quote", Some(k.land().welcome.clone()));
+        }
         k
     }
 
@@ -792,12 +838,50 @@ impl Keep {
 
     /// The parts of the story worth telling, in the order they happened.
     #[must_use]
-    pub fn tale(&self, most: usize) -> Vec<&Deed> {
-        let mut best: Vec<(usize, &Deed)> = self.chronicle.iter().enumerate().collect();
+    pub fn tale(&self, most: usize) -> Vec<Deed> {
+        let mut told: Vec<Deed> = Vec::new();
+        for d in &self.chronicle {
+            // The same thing happening to a dozen people is one line.
+            let end = [" changed sides.", " came back."].into_iter().find(|e| d.text.ends_with(e));
+            let first = end.and_then(|e| told.iter_mut().find(|t| t.text.ends_with(e)));
+            match (end, first) {
+                (Some(e), Some(t)) => {
+                    let who = t.text.trim_end_matches(e);
+                    let (who, n) = match who.rsplit_once(" and ").map(|(w, n)| (w, n.split(' ').next())) {
+                        Some((w, Some(n))) if n.parse::<u32>().is_ok() => {
+                            (w, n.parse::<u32>().unwrap_or(1) + 1)
+                        }
+                        _ => (who, 1),
+                    };
+                    let others = if n == 1 { "other" } else { "others" };
+                    t.text = format!("{who} and {n} {others}{e}");
+                }
+                _ => told.push(d.clone()),
+            }
+        }
+        let mut best: Vec<(usize, Deed)> = told.into_iter().enumerate().collect();
         best.sort_by_key(|(i, d)| std::cmp::Reverse((d.weight, *i)));
         best.truncate(most);
         best.sort_by_key(|(i, _)| *i);
         best.into_iter().map(|(_, d)| d).collect()
+    }
+
+    /// Who a Lord is. In the Long Night there is always another one.
+    #[must_use]
+    pub fn guise(&self, u: &Unit) -> Guise<'_> {
+        let land = self.land();
+        let turn = u.wave / 6;
+        match self.def.pretenders.get(turn % self.def.pretenders.len().max(1)) {
+            Some(p) if land.endless && u.side == Side::Heroes => {
+                Guise { name: u.name.to_string(), title: &p.title, words: &p.words, look: turn % 5 }
+            }
+            _ => Guise {
+                name: land.lord.name.clone(),
+                title: &land.lord.title,
+                words: &land.lord.words,
+                look: self.charter.land,
+            },
+        }
     }
 
     /// Up to three things the Library could work on.
@@ -838,6 +922,7 @@ impl Keep {
             "hungry" | "no_lair" | "gold_full" => 60.0,
             "heart" => 25.0,
             "slap" => 40.0,
+            "serving" => 90.0,
             "no_gold" | "no_mana" => 4.0,
             "arrived" | "thief" | "burning" | "disarmed" | "robbed" => 30.0,
             _ => 0.0,
@@ -879,6 +964,9 @@ impl Keep {
             temper,
             side,
             kills: 0,
+            helped: 0,
+            named: false,
+            blame: [0; 5],
             plan: Plan::Heart,
             stage: 0,
             wave: 0,
@@ -1098,11 +1186,23 @@ impl Keep {
                 }
             }
             Command::Drop(at) => self.drop_at(at),
+            Command::Empty(at) => {
+                // In a loose ring, so that they do not land on each other.
+                for n in 0..self.hand.len() {
+                    let ring = Vec2::from_angle(n as f32 * 2.4) * 0.34 * (n as f32).sqrt();
+                    let to = if matches!(self.map.ground(tile(at + ring)), Ground::Floor | Ground::Room(_)) {
+                        at + ring
+                    } else {
+                        at
+                    };
+                    self.drop_at(to);
+                }
+            }
             Command::Study(what) => {
                 if self.topic != Some(what) && self.offer().contains(&what) {
                     self.topic = Some(what);
                     // Notes on one thing are not much use for another.
-                    self.study *= 0.5;
+                    self.study *= NOTES;
                 }
             }
             Command::Judge(body, sentence) => {

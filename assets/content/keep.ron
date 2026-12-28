@@ -130,10 +130,14 @@
     ],
 
     lands: [
-        (name: "Hollowmere", text: "Mild weather, good soil, and a lord who has never lost a tournament he paid for.",
+        (name: "Hollowmere", welcome: "The last Keeper went up the stairs one night, and did not come back down. So this is yours now. Mark some earth, and the imps will see to it.",
+            entrance: "The Lord has come in person, wearing the good armour.",
+            text: "Mild weather, good soil, and a lord who has never lost a tournament he paid for.",
             terrain: (crag: 5, water: 2, lava: 1, seams: 8, gates: 2), start_gold: 2800,
             lord: (name: "Aldous Vane", title: "Lord of Hollowmere", manner: Herald, level: 6, words: (
-                "I say! Is anybody down here?", "Rally to me! Rally! Somebody rally!", "This was a gift from my mother!", "But the armour was so good.")),
+                "I say! Is anybody down here?", "Rally to me! Rally! Somebody rally!", "This was a gift from my mother!", "But the armour was so good."),
+                fates: ("May I keep the helmet?", "My mother will pay. She always pays.", "It is only a little blood. Is it only a little?"),
+                serves: "Rally to me! I mean it this time!", gossip: ""),
             waves: [
                 (at: 210, parties: [(name: "Three pilgrims", who: [(Pilgrim, 3, 1)])]),
                 (at: 350, parties: [(name: "Pilgrims, and somebody to hide behind", who: [(Pilgrim, 3, 2), (Warden, 1, 2)]),
@@ -145,11 +149,15 @@
                 (at: 780, parties: [(name: "Vane's own men", who: [(Warden, 4, 5), (Gravestalker, 3, 5), (Pilgrim, 4, 4)])]),
                 (at: 940, parties: [(name: "Lord Vane himself", who: [(Lord, 1, 6), (Warden, 4, 6), (Ashcaller, 3, 5), (Gravestalker, 3, 5)])]),
             ]),
-        (name: "The Drowned Parish", text: "The river took the village and the faithful stayed. There are a great many of them, and they do not stay down.",
+        (name: "The Drowned Parish", welcome: "There are old tunnels under the river, and the same hand dug them. The imps know the way. They will not say how.",
+            entrance: "That is Mother Perpetua. She has buried everybody you are about to meet, some of them twice.",
+            text: "The river took the village and the faithful stayed. There are a great many of them, and they do not stay down.",
             quirk: Restless, custom: "The dead are restless here. One hero in three gets up again.",
             terrain: (crag: 3, water: 8, lava: 0, seams: 8, gates: 2), start_gold: 2700,
             lord: (name: "Mother Perpetua", title: "Saint, by her own account", manner: Saint, level: 7, words: (
-                "Rise, my children. You may rest when I do.", "Up! Up, all of you! You are not excused!", "I have died before. It did not take.", "Oh. So this is what I was telling them about.")),
+                "Rise, my children. You may rest when I do.", "Up! Up, all of you! You are not excused!", "I have died before. It did not take.", "Oh. So this is what I was telling them about."),
+                fates: ("I have served worse, and called it holy.", "The parish will pay. The parish always pays.", "Take it. I have been giving it away for years."),
+                serves: "You are excused when I say so.", gossip: "I know her. Whatever you do, do not let her bless you."),
             waves: [
                 (at: 200, parties: [(name: "A procession", who: [(Pilgrim, 5, 1)])]),
                 (at: 330, parties: [(name: "A choir", who: [(Pilgrim, 8, 2)]), (name: "Bell-ringers", who: [(Warden, 2, 2), (Pilgrim, 3, 2)])]),
@@ -161,11 +169,15 @@
                 (at: 890, parties: [(name: "The whole congregation", who: [(Pilgrim, 14, 6), (Warden, 4, 6), (Ashcaller, 2, 6)])]),
                 (at: 1060, parties: [(name: "Mother Perpetua", who: [(Lord, 1, 8), (Pilgrim, 12, 7), (Warden, 5, 7), (Ashcaller, 3, 7)])]),
             ]),
-        (name: "Cinderwick", text: "They burn everything here: fields, books, relatives. Keep your Library behind a door.",
+        (name: "Cinderwick", welcome: "Somebody has written on the walls here, under the soot. It says: sell the heart, buy a crown. It does not say whether it worked.",
+            entrance: "The Regent is here. Move anything you would rather not see lit.",
+            text: "They burn everything here: fields, books, relatives. Keep your Library behind a door.",
             quirk: Kindling, custom: "Everything is dry. Fire burns half as long again, theirs and yours.",
             terrain: (crag: 5, water: 0, lava: 7, seams: 9, gates: 2), start_gold: 2700,
             lord: (name: "Isolde Marrow", title: "The Ash Regent", manner: Regent, level: 8, words: (
-                "How damp it is down here. Allow me.", "Oh, you are flammable. How nice.", "Burn with me, then. There is room.", "At last. Something warm.")),
+                "How damp it is down here. Allow me.", "Oh, you are flammable. How nice.", "Burn with me, then. There is room.", "At last. Something warm."),
+                fates: ("Will there be coal?", "They will pay to have me kept warm, and far away.", "Careful. It is hot."),
+                serves: "Allow me. I have missed this.", gossip: "Isolde! I had tapestries, before she came to dinner."),
             waves: [
                 (at: 195, parties: [(name: "Two arsonists", who: [(Ashcaller, 1, 1), (Pilgrim, 3, 1)])]),
                 (at: 325, parties: [(name: "The kindling", who: [(Ashcaller, 2, 2), (Pilgrim, 4, 2)]), (name: "Coal-diggers", who: [(Warden, 3, 2)])]),
@@ -176,11 +188,15 @@
                 (at: 880, parties: [(name: "A wall of fire", who: [(Ashcaller, 6, 6), (Warden, 4, 6)])]),
                 (at: 1060, parties: [(name: "The Ash Regent", who: [(Lord, 1, 8), (Ashcaller, 4, 7), (Warden, 4, 7), (Gravestalker, 2, 7)])]),
             ]),
-        (name: "Vellgrave", text: "Thin seams and long nights. Whoever hunts here has never needed the light.",
+        (name: "Vellgrave", welcome: "The imps have found a chair, with your crest on it and somebody else's name. The Huntsman was hired to see that nobody ever sat in it again.",
+            entrance: "The Huntsman is in the tunnels. He has been for some time.",
+            text: "Thin seams and long nights. Whoever hunts here has never needed the light.",
             quirk: Dark, custom: "It is dark. Nobody sees as far, and the map shows heroes only on your ground.",
             terrain: (crag: 11, water: 3, lava: 1, seams: 4, gates: 2), start_gold: 3200,
             lord: (name: "Corvin Hale", title: "The Huntsman of Vellgrave", manner: Huntsman, level: 9, words: (
-                "Do not get up. I prefer them running.", "You are looking at me. That was the idea.", "Good. I was getting bored.", "You move quietly. For a Keeper.")),
+                "Do not get up. I prefer them running.", "You are looking at me. That was the idea.", "Good. I was getting bored.", "You move quietly. For a Keeper."),
+                fates: ("Fine. Point me at something.", "Nobody would pay for me. Oh. Somebody has. How insulting.", "Slowly. I want to see how it is done."),
+                serves: "That one is mine. And that one.", gossip: "Do not look for him. He hates to be looked for."),
             waves: [
                 (at: 190, parties: [(name: "Two poachers", who: [(Gravestalker, 2, 1), (Pilgrim, 1, 1)])]),
                 (at: 320, parties: [(name: "A pack", who: [(Gravestalker, 4, 2)]), (name: "Beaters", who: [(Pilgrim, 7, 2)])]),
@@ -192,11 +208,15 @@
                 (at: 1010, parties: [(name: "Everyone with a bow", who: [(Gravestalker, 10, 8), (Warden, 4, 8)])]),
                 (at: 1190, parties: [(name: "The Huntsman", who: [(Lord, 1, 10), (Gravestalker, 6, 9), (Warden, 4, 9), (Ashcaller, 2, 9)])]),
             ]),
-        (name: "The Candle Throne", text: "Everybody above you kneels to one man. Three roads lead down from his gate.",
+        (name: "The Candle Throne", welcome: "The heart is beating faster. It knows the footsteps upstairs. It used to hear them down here.",
+            entrance: "The King has come down. The imps have stood up. They have not stood up for anybody in forty years.",
+            text: "Everybody above you kneels to one man. Three roads lead down from his gate.",
             quirk: Rich, custom: "The King's men carry twice the gold. Your minions have heard, and want more.",
             terrain: (crag: 6, water: 3, lava: 3, seams: 9, gates: 3), start_gold: 3400,
             lord: (name: "Osric the Unburied", title: "King of Everything Above", manner: King, level: 10, words: (
-                "I had this place dug. I would like it back.", "Kneel. It will hurt less. That is a lie.", "All my candles. You put out all my candles.", "Who will light them now?")),
+                "I had this place dug. I would like it back.", "Kneel. It will hurt less. That is a lie.", "All my candles. You put out all my candles.", "Hello, old heart. You found somebody, then."),
+                fates: ("I kept it for thirty years. I suppose the chair is taken.", "You are selling me to my own treasury. I did the same to the last one.", "Go on, old thing. You have been owed this for forty years."),
+                serves: "Kneel. There, you see? It is not so hard.", gossip: "That is him. He came up out of a hole one morning, with a crown. Nobody liked to ask."),
             waves: [
                 (at: 190, parties: [(name: "Heralds", who: [(Pilgrim, 4, 2), (Warden, 1, 2)])]),
                 (at: 315, parties: [(name: "The first road", who: [(Warden, 2, 3), (Gravestalker, 2, 3), (Pilgrim, 3, 3)]),
@@ -210,7 +230,9 @@
                 (at: 1130, parties: [(name: "All the King's men", who: [(Warden, 6, 8), (Gravestalker, 6, 8), (Ashcaller, 4, 8), (Pilgrim, 4, 8)])]),
                 (at: 1310, parties: [(name: "Osric the Unburied", who: [(Lord, 1, 10), (Warden, 6, 8), (Ashcaller, 4, 8), (Gravestalker, 5, 8)])]),
             ]),
-        (name: "The Long Night", text: "No lord, no end, no land to win. Only heroes, and how many of them you can bury.",
+        (name: "The Long Night", welcome: "Nobody rules up there now. It turns out that they come anyway.",
+            entrance: "Another one with a crown. They must be handing them out.",
+            text: "No lord, no end, no land to win. Only heroes, and how many of them you can bury.",
             terrain: (crag: 5, water: 3, lava: 3, seams: 11, gates: 2), start_gold: 3200, endless: true,
             lord: (name: "Nobody", title: "Yet", manner: King, level: 9, words: (
                 "Another one of these holes.", "You are better than the last one.", "I was told this was the easy one.", "Tell them I was winning.")),
@@ -219,6 +241,15 @@
                 (at: 325, parties: [(name: "A few more", who: [(Pilgrim, 3, 2), (Warden, 1, 2), (Gravestalker, 1, 2)])]),
                 (at: 450, parties: [(name: "A hunting party", who: [(Gravestalker, 3, 3), (Pilgrim, 4, 3)]), (name: "Book-burners", who: [(Ashcaller, 2, 3), (Warden, 2, 3)])]),
             ]),
+    ],
+
+    // Whoever comes for the Long Night with a crown on.
+    pretenders: [
+        (title: "Heir to most of it", words: ("My uncle died down here. I would like his boots.", "Is it always this dark?", "I do not want it any more!", "He can keep the boots.")),
+        (title: "Saint, pending", words: ("I have had a vision about you. It was short.", "The vision was unclear on this part!", "I see a light. No. That is a torch.", "It was about stairs.")),
+        (title: "Regent, until further notice", words: ("I am only here until they find somebody.", "They have not found anybody, have they?", "I should like to give notice.", "Further notice, then.")),
+        (title: "Champion of the third-best tourney", words: ("I will tell you exactly how this goes.", "That is not how it goes.", "Let us call it a draw!", "It was the second-best, really.")),
+        (title: "King of what was left", words: ("Everybody else said no.", "I am beginning to see why.", "It was a very small crown anyway!", "Tell them. Tell them I said no.")),
     ],
 
     minion_names: ["Grask", "Mub", "Old Tithe", "Skerrit", "Nail", "Hob Wenn", "Lumper", "Vetch", "Grist", "Little Tom", "Ossa", "Bile", "Crumb", "Yarrow", "Tallow", "Snib", "Dregs", "Maude", "Rusk", "Uncle", "Pock", "Gully", "Withers", "Clot", "Sedge", "Mildew", "Harrow", "Knuckle", "Bramble", "Fust", "Midden", "Scab", "Thole", "Wick", "Rennet", "Gall", "Burdock", "Slake", "Moult", "Ember", "Cousin", "Hasp", "Tatter", "Quill", "Loam", "Grub", "Sorrow", "Pike", "Nettle", "Dole", "Marrow", "Suet", "Rook", "Weft", "Cinder", "Bodkin", "Phlegm", "Stitch", "Morrow", "Ditch"],
@@ -240,6 +271,9 @@
         "warning": ["Heroes are on their way. They have brought a song about it.", "There are boots overhead. A good many.", "Somebody has kissed their family goodbye. You will be meeting them shortly.", "They are sharpening things upstairs."],
         "wave": ["Heroes have broken in.", "There are heroes in your dungeon. They are being heroic.", "They are in. Try to look surprised.", "Here they come, all shining and full of blood."],
         "lord": ["The Lord has come in person, wearing the good armour.", "That is no scout. Look at the crown."],
+        "quote": ["{}"],
+        "arrival": ["{}"],
+        "serving": ["{}"],
         "wave_done": ["That is the last of them. For now.", "They are dead. The song will need another verse.", "Quiet again. Mind where you step.", "Somebody upstairs is setting too many places at table."],
         "heart": ["The heart is under attack!", "They are hitting the heart. It dislikes that.", "The heart! You will want to look at that."],
         "learned": ["The library has worked something out: {}.", "They have finished with {}. Two of them can still read.", "{}. It was in the back of the book all along."],
@@ -262,7 +296,7 @@
         "door": ["They are through the door."],
         "possess": ["Try it on. Mind the knees."],
         "won": ["The land above has no lord. You may help yourself to it.", "Nobody is left to stop you. They usually leave somebody."],
-        "racked": ["The Lord is on your rack, and has begun to be reasonable. You will be travelling together."],
+        "racked": ["They got the Lord down, and there was still breath under the armour. Your people carried what was left to the rack."],
         "lost": ["The heart has stopped. You were only ever renting it."],
     },
 )

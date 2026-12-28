@@ -158,7 +158,9 @@ impl Grasp {
         match self.tool {
             Tool::Bare => c.ground.diggable() && (self.from.is_none() || c.marked != self.marking),
             Tool::Build(_) => c.ground == Ground::Floor && c.trap.is_none(),
-            Tool::Lay(_) => c.ground == Ground::Floor && c.trap.is_none(),
+            Tool::Lay(trap) => {
+                c.ground == Ground::Floor && c.trap.is_none() && (trap != Trap::Door || k.map.doorway(t))
+            }
             Tool::Sell => matches!(c.ground, Ground::Room(_)) || c.trap.is_some(),
             Tool::Cast(_) => false,
         }
@@ -496,7 +498,7 @@ fn act(
                 // What is held is put down first, or it would be picked up again.
                 let more = keys.pressed(KeyCode::ShiftLeft);
                 if !k.hand.is_empty() && (!more || mine.is_none() || k.hand.len() >= HAND) {
-                    k.command(Command::Drop(g.cursor));
+                    k.command(Command::Empty(g.cursor));
                 } else if let Some(u) = mine {
                     k.command(Command::Grab(u));
                     if more {

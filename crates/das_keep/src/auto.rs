@@ -61,6 +61,11 @@ impl Auto {
                 corridor(k, t, &mut out);
             }
         }
+        if k.topic.is_none()
+            && let Some(w) = k.offer().first()
+        {
+            out.push(Command::Study(*w));
+        }
         self.defend(k, &mut out);
         out
     }

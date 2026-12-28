@@ -28,6 +28,7 @@ use bevy::{
 use das_keep::{
     Command, Doing, Event, Ground, Keep, Kind, Outcome, Plan, Room, Side, Spell, Trap, Unit, What,
     map::{Dungeon, SIZE},
+    world::Sentence,
 };
 use std::{collections::HashMap, fmt::Write};
 
@@ -508,6 +509,7 @@ fn build(
         map,
         due: 0.0,
         said: 0.0,
+        // Not always the same first words, whatever happens first.
         used: HashMap::new(),
         pictures: HashMap::new(),
         ending: None,
@@ -550,6 +552,7 @@ fn press(
                 deck.dirty = true;
             }
             Act::Boon(b) if deck.ending.is_some() => campaign.take(usize::from(*b)),
+            Act::Fate(s) if deck.ending.is_some() => campaign.judge(*s),
             Act::Bring(i) if deck.ending.is_some() => campaign.bring(usize::from(*i)),
             Act::Fetch(kind) => {
                 let k = &mut reign.keep;
@@ -791,7 +794,8 @@ fn count(
     let study = match k.studying() {
         _ if k.tiles_of(Room::Library) == 0 => "No library yet".into(),
         Some((w, done)) => format!("{}, {:.0}%", k.def.name(w), done * 100.0),
-        None => "Nothing left to learn".to_owned(),
+        None if k.offer().is_empty() => "Nothing left to learn".to_owned(),
+        None => "Choose what to study".to_owned(),
     };
     paint.text(deck.study, &study);
     let foes = k.invaders().count();
@@ -916,6 +920,12 @@ fn about(k: &Keep, card: Card) -> (String, String) {
             let other = entry.and_then(|r| r.against).map_or_else(String::new, |a| {
                 format!("\n\nIt is this or {}. Nobody has ever managed both.", k.def.name(a))
             });
+            let other = match k.studying() {
+                Some((now, done)) if now != w && done > 0.02 => {
+                    format!("{other}\n\nHalf of the notes on {} would be of no use for it.", k.def.name(now))
+                }
+                _ => other,
+            };
             let _ = write!(
                 s,
                 "{}{other}\n\nClick to set your readers to it. It is {whole:.0} pages long.",
@@ -999,6 +1009,19 @@ fn explain(
     mut paint: Painter,
 ) {
     let k = &reign.keep;
+    if let Some(u) = k.ridden.and_then(|r| k.unit(r)) {
+        // Somebody else's knees.
+        let left = k.mana / das_keep::POSSESSION;
+        let text = format!(
+            "{:.0} of {:.0} health\nThe heart can hold on for {left:.0} more seconds.\nMove with the arrow keys or the usual ones, click to strike. F lets go.",
+            u.health.max(0.0),
+            u.max_health,
+        );
+        paint.show(deck.tip, true);
+        paint.text(deck.tip_title, &k.called(u.id));
+        paint.text(deck.tip_text, &text);
+        return;
+    }
     let mut said = cards.iter().find(|(h, _)| h.get()).map(|(_, c)| about(k, *c));
     if said.is_none() && !grasp.away {
         said = match (grasp.tool, grasp.stretch()) {
@@ -1009,6 +1032,19 @@ fn explain(
                     "Rooms go on floor that your imps have claimed.".into()
                 } else {
                     format!("{n} {}, {cost} gold", if n == 1 { "tile" } else { "tiles" })
+                };
+                Some((d.name.clone(), line))
+            }
+            (Tool::Lay(trap), _) => {
+                let (d, t) = (k.def.trap(trap), k.map.get(grasp.tile));
+                let line = if t.trap.is_some() {
+                    "There is something here already.".into()
+                } else if t.ground != Ground::Floor {
+                    "Only on floor that your imps have claimed, and not in a room.".into()
+                } else if trap == Trap::Door && !k.map.doorway(grasp.tile) {
+                    "A door needs a wall on both sides.".into()
+                } else {
+                    format!("{} gold", d.cost)
                 };
                 Some((d.name.clone(), line))
             }
@@ -1044,7 +1080,7 @@ fn explain(
         let mut s = format!("Level {}   {:.0} of {:.0} health", u.level, u.health.max(0.0), u.max_health,);
         if u.kind != Kind::Imp {
             let _ = write!(s, "\n{}. {}\n{}", temper.name, temper.text, state(u));
-            let _ = write!(s, ".  {} killed.  Paid {}.", u.kills, k.wage(u));
+            let _ = write!(s, ".  {} killed, helped with {}.  Paid {}.", u.kills, u.helped, k.wage(u));
         } else {
             let _ = write!(s, "\n{}.", state(u));
         }
@@ -1178,14 +1214,24 @@ fn speak(
             deck.scolded = 3.0;
         }
         let Some(all) = reign.keep.def.voice.get(*line).filter(|a| !a.is_empty()) else { continue };
-        let turn = deck.used.entry(line).or_default();
+        let start = reign.keep.charter.seed as usize % 7;
+        let turn = deck.used.entry(line).or_insert(start);
         let text = all[*turn % all.len()].replace("{}", gap.as_deref().unwrap_or(""));
         *turn += 1;
         deck.said = 4.0 + text.len() as f32 * 0.035;
         paint.text(deck.voice_text, &text);
         let grave = matches!(
             *line,
-            "heart" | "wave" | "lord" | "warning" | "unpaid" | "lost" | "thief" | "burning" | "door"
+            "heart"
+                | "wave"
+                | "lord"
+                | "arrival"
+                | "warning"
+                | "unpaid"
+                | "lost"
+                | "thief"
+                | "burning"
+                | "door"
         );
         paint.color(deck.voice_text, if grave { BAD } else { BONE });
     }
@@ -1227,7 +1273,7 @@ fn advice(k: &Keep, charged: bool, held: bool) -> [(bool, &'static str); 10] {
         ),
         (
             held || k.wave > 1,
-            "Click minions to pick them up, with Shift for all of them nearby. The next click drops them, beside the heroes for preference. Space stops time while you think.",
+            "Click minions to pick them up, with Shift for all of them nearby. The next click drops them all, beside the heroes for preference. A right click drops one. Space stops time while you think.",
         ),
         (
             charged,
@@ -1442,7 +1488,8 @@ fn conclude(
     if *menu == Panel::None {
         *menu = Panel::Reckoning;
     }
-    let open = campaign.offer.len() * 10 + campaign.hopefuls.len();
+    let open =
+        campaign.offer.len() * 10 + campaign.hopefuls.len() + usize::from(campaign.judging.is_some()) * 100;
     if deck.ending.is_some() && deck.offered == open {
         return;
     }
@@ -1481,12 +1528,14 @@ fn conclude(
     let boons: Vec<(usize, Handle<Image>)> =
         campaign.offer.iter().map(|b| (*b, picture(&mut images, boon_still(*b)))).collect();
     let best = k.minions().max_by_key(|u| u.kills).filter(|u| u.kills > 0);
+    let fates = campaign.judging.filter(|_| won).map(|l| &k.def.lands[l].lord);
     let hopefuls: Vec<(String, String, Handle<Image>)> = campaign
         .hopefuls
         .iter()
         .map(|f| {
             let temper = k.def.temper(f.temper).name.to_lowercase();
-            let line = format!("{}, {temper}. {} killed.", k.def.creature(f.kind).name, f.kills);
+            let deeds = if f.kills == 0 { "Was there".to_owned() } else { format!("{} killed", f.kills) };
+            let line = format!("{}, {temper}. {deeds}.", k.def.creature(f.kind).name);
             (f.name.clone(), line, picture(&mut images, still(Card::Minion(f.kind))))
         })
         .collect();
@@ -1504,7 +1553,7 @@ fn conclude(
             let head = if over { "Everything above is yours".into() } else if won { format!("{} is yours", land.name) } else { "The heart has stopped".into() };
             p.spawn(label(&art.display_font, head, 46.0, if won { GOOD } else { BAD }));
             p.spawn((label(&art.text_font, line, 19.0, BONE), TextLayout::justify(Justify::Center)));
-            if over && boons.is_empty() && hopefuls.is_empty() {
+            if over && fates.is_none() && boons.is_empty() && hopefuls.is_empty() {
                 p.spawn(stack(FlexDirection::Row, 12.0)).with_children(|p| {
                     for (i, face) in thrones.into_iter().enumerate() {
                         let yours = campaign.lords.contains(&i);
@@ -1517,7 +1566,15 @@ fn conclude(
                                 ImageNode::new(face).with_color(tint),
                             ));
                             p.spawn(label(&art.bold_font, &k.def.lands[i].lord.name, 16.0, GOLD));
-                            let fate = if yours { "Yours" } else { "Under the floor" };
+                            let fate = if yours {
+                                "Yours"
+                            } else if campaign.sold.contains(&i) {
+                                "Sold back"
+                            } else if campaign.bled.contains(&i) {
+                                "In the heart"
+                            } else {
+                                "Under the floor"
+                            };
                             p.spawn(label(&art.text_font, fate, 15.0, if yours { GOOD } else { DIM }));
                         });
                     }
@@ -1589,6 +1646,32 @@ fn conclude(
                     }
                 });
             });
+            if let Some(lord) = fates {
+                let head = format!("{} is on your rack", lord.name);
+                p.spawn(label(&art.display_font, head, 26.0, GOLD));
+                p.spawn(stack(FlexDirection::Row, 14.0)).with_children(|p| {
+                    let gold = das_keep::world::STIPEND;
+                    let more = das_keep::world::BLOOD * 100.0;
+                    let all = [
+                        (Sentence::Turn, "Turn", "Comes along, and does for you what was done to you. Can die of it.".to_owned()),
+                        (Sentence::Ransom, "Sell", format!("The family sends {gold} gold down at the start of every land.")),
+                        (Sentence::Bleed, "Bleed", format!("The heart is {more:.0}% stronger from now on.")),
+                    ];
+                    for ((what, name, text), words) in all.into_iter().zip(&lord.fates) {
+                        let node = Node {
+                            width: px(280),
+                            padding: px(14).into(),
+                            ..stack(FlexDirection::Column, 5.0)
+                        };
+                        p.spawn(pressable(Act::Fate(what), node)).with_children(|p| {
+                            p.spawn(label(&art.bold_font, name, 21.0, GOLD));
+                            p.spawn(label(&art.text_font, text, 15.0, BONE));
+                            p.spawn(label(&art.text_font, format!("\"{words}\""), 16.0, DIM));
+                        });
+                    }
+                });
+                return;
+            }
             if !boons.is_empty() {
                 p.spawn(label(&art.display_font, "Take something with you", 26.0, GOLD));
                 p.spawn(stack(FlexDirection::Row, 14.0)).with_children(|p| {
@@ -1671,11 +1754,22 @@ fn conclude(
 
 /// What became of everybody, once there is nobody left to conquer.
 fn epilogue(c: &Campaign) -> Vec<String> {
-    let mut all = vec![match c.lords.len() {
-        0 => "Five Lords came down. None of them was asked to stay. The songs about it are short, and mostly about stairs.".to_owned(),
-        n if n >= 5 => "Five Lords came down, and five Lords work the night shift. Osric does the candles.".to_owned(),
-        n => format!("{n} of the five Lords changed sides. The others are holding up the floor, which is also a kind of service."),
-    }];
+    // The last King was the last Keeper, who sold the heart and bought a crown.
+    let king = if c.lords.contains(&4) {
+        "Osric kept this heart for thirty years, sold it, and bought a crown. He is back at work now, on nights. The heart lets him do the candles. It does not let him near the stairs."
+    } else if c.sold.contains(&4) {
+        "Osric sold this heart once, and bought a crown with it. You have sold Osric, and bought a longer table. The heart has noticed who it takes after."
+    } else if c.bled.contains(&4) {
+        "Osric kept this heart for thirty years, sold it, and bought a crown. He has paid it back. It beats a little like him now, late at night, when the candles go out."
+    } else {
+        "Osric kept this heart for thirty years, sold it, and bought a crown. He lies under it now, as near as he could get. The imps go round him. They used to be his."
+    };
+    let mut all = vec![king.to_owned()];
+    all.push(match c.lords.iter().filter(|l| **l != 4).count() {
+        0 => "The other Lords are not in your service. The songs about them are short, and mostly about stairs.".to_owned(),
+        1 => "One of the others works for you, and says it is only until something comes up.".to_owned(),
+        n => format!("{n} of the others work for you. They have asked whether there is a senior position."),
+    });
     all.push(format!(
         "{} heroes are buried under what used to be theirs. Rents above have come down considerably.",
         c.buried

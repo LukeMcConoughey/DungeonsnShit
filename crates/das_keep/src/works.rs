@@ -83,10 +83,23 @@ impl Keep {
                     self.give(stat, by);
                 }
             }
-            self.topic = self.offer().first().copied();
+            // What rules something else out is not for librarians to decide.
+            let free = |w: &What| {
+                !self.def.research.iter().any(|r| r.what == *w && r.against.is_some_and(|a| !self.knows(a)))
+            };
+            let offer = self.offer();
+            self.topic = offer.iter().find(|w| free(w)).copied();
+            let stuck = self.topic.is_none() && !offer.is_empty();
             let name = self.def.name(what).to_owned();
             self.events.push(Event::Learned(what));
             self.say("learned", Some(name));
+            if stuck {
+                self.later.push((
+                    5.0,
+                    "The Library has come to a fork in the book. It would like to be told which way to read."
+                        .into(),
+                ));
+            }
         }
     }
 

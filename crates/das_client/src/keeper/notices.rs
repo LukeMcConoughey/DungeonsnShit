@@ -48,7 +48,13 @@ struct Notices {
     quoted: f32,
     bars: [Entity; 2],
     card: Entity,
-    card_words: Entity,
+    /// His face, name, title and words.
+    card_face: Entity,
+    card_says: [Entity; 3],
+    /// The same for whoever was here last, who may be dead by now.
+    who: (String, String, [String; 4]),
+    faces: Vec<Handle<Image>>,
+    look: usize,
     /// How far into his entrance he is, and what was being looked at before.
     scene: Option<(f32, Vec2)>,
     /// He is not coming in, but going, and this is where.
@@ -170,7 +176,10 @@ fn build(
     };
     let bars = [bar(true), bar(false)];
     let land = reign.keep.land();
-    let face = images.add(picture(&library.pack, &format!("lord/{}", reign.keep.charter.land)));
+    // Where they never stop coming, it is not always the same one.
+    let faces: Vec<_> = if land.endless { (0..5).collect() } else { vec![reign.keep.charter.land] };
+    let faces: Vec<Handle<Image>> =
+        faces.into_iter().map(|l| images.add(picture(&library.pack, &format!("lord/{l}")))).collect();
     let card = add(root, &mut |e| {
         let n = Node {
             left: px(0),
@@ -191,23 +200,23 @@ fn build(
         );
         e.insert((pinned(n), GlobalZIndex(7), BackgroundGradient::from(shade)));
     });
-    add(card, &mut |e| {
+    let card_face = add(card, &mut |e| {
         let n = Node { width: px(210), height: px(210), border: px(2).into(), ..default() };
-        e.insert((n, BorderColor::all(BRASS), ImageNode::new(face.clone())));
+        e.insert((n, BorderColor::all(BRASS), ImageNode::new(faces[0].clone())));
     });
     let words = add(card, &mut |e| {
         e.insert(stack(FlexDirection::Column, 4.0));
     });
-    let mut card_words = words;
-    for (text, size, color, font) in [
+    let card_says = [
         (land.lord.name.clone(), 62.0, GOLD, &art.display_font),
         (land.lord.title.clone(), 24.0, BONE, &art.text_font),
         (format!("\"{}\"", land.lord.words[0]), 26.0, BONE, &art.text_font),
-    ] {
-        card_words = add(words, &mut |e| {
+    ]
+    .map(|(text, size, color, font)| {
+        add(words, &mut |e| {
             e.insert(label(font, text.clone(), size, color));
-        });
-    }
+        })
+    });
     commands.insert_resource(Notices {
         list: Vec::new(),
         root,
@@ -223,7 +232,11 @@ fn build(
         quoted: 0.0,
         bars,
         card,
-        card_words,
+        card_face,
+        card_says,
+        who: (land.lord.name.clone(), land.lord.title.clone(), land.lord.words.clone()),
+        faces,
+        look: 0,
         scene: None,
         dying: None,
     });
@@ -251,6 +264,7 @@ fn word(line: &str, gap: &str, party: &str) -> Option<(String, Color)> {
         "captive" => (format!("{gap} is on the rack"), GOLD),
         "turned" => (format!("{gap} works for you now"), GOOD),
         "learned" => (format!("Learned: {gap}"), GOOD),
+        "serving" => (gap.to_owned(), GOLD),
         "rout" => ("Their courage has gone, and so are they".into(), GOOD),
         _ => return None,
     };
@@ -428,8 +442,12 @@ fn lord(
     if let Some(mut d) = dials.get_mut(&notes.dial) {
         d.gauge.state = v.clamp(Vec2::ZERO, Vec2::ONE).extend(0.0).extend(0.0);
     }
-    let def = &k.land().lord;
+    let def = k.guise(u);
     paint.text(notes.lord_name, &format!("{}, {}", def.name, def.title));
+    if notes.who.0 != def.name {
+        notes.who = (def.name.clone(), def.title.to_owned(), def.words.clone());
+        notes.look = def.look.min(notes.faces.len() - 1);
+    }
     notes.quoted -= if reign.frozen() { 0.0 } else { dt };
     let words = &def.words[usize::from(u.stage).min(2)];
     paint.text(notes.lord_words, &if notes.quoted > 0.0 { format!("\"{words}\"") } else { String::new() });
@@ -483,7 +501,16 @@ fn entrance(
         paint.node(b, |n| n.height = px(tall));
     }
     let part = if notes.dying.is_some() { 3 } else { 0 };
-    paint.text(notes.card_words, &format!("\"{}\"", reign.keep.land().lord.words[part]));
+    let says = [notes.who.0.clone(), notes.who.1.clone(), format!("\"{}\"", notes.who.2[part])];
+    for (e, text) in notes.card_says.into_iter().zip(says) {
+        paint.text(e, &text);
+    }
+    let face = &notes.faces[notes.look];
+    paint.image(notes.card_face, |i| {
+        if i.image != *face {
+            i.image = face.clone();
+        }
+    });
     paint.show(notes.card, said);
     // The stage is his: no gauges, no buttons, no small print.
     let bare = wide > 0.0;

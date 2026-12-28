@@ -80,6 +80,8 @@ pub enum Act {
     Resume(usize),
     /// Let somebody come along to the next land. Past the end is nobody.
     Bring(u8),
+    /// What becomes of a Lord on the rack.
+    Fate(das_keep::world::Sentence),
     /// What the Library works on.
     Study(What),
     /// Do not wait for the next attack.
@@ -144,6 +146,8 @@ pub struct Menu {
     pub class: u16,
     /// Set to rebuild the open panel.
     dirty: bool,
+    /// Asked once already whether something may be lost.
+    sure: bool,
     notice: Option<String>,
     /// Text being typed, when a field has focus.
     typing: Option<String>,
@@ -392,6 +396,9 @@ fn act(
 ) {
     for Pressed { act, alternate } in pressed.read().cloned() {
         menu.dirty = true;
+        if !matches!(act, Act::Begin(_) | Act::Again) {
+            menu.sure = false;
+        }
         let back = alternate;
         // Clicking anywhere else accepts what was typed.
         if *panel == Panel::Raid
@@ -407,6 +414,11 @@ fn act(
         match act {
             Act::Class(c) => menu.class = c,
             Act::Land(l) => campaign.chosen = l,
+            Act::Begin(l) if campaign.left(l).is_some() && !std::mem::take(&mut menu.sure) => {
+                // There is something to lose, so it asks once.
+                menu.sure = true;
+            }
+            Act::Again if *panel == Panel::Pause && !std::mem::take(&mut menu.sure) => menu.sure = true,
             Act::Begin(l) => {
                 menu.notice = None;
                 enthrone.write(Enthrone::Land(l));
@@ -424,6 +436,7 @@ fn act(
             | Act::Fetch(_)
             | Act::Study(_)
             | Act::Bring(_)
+            | Act::Fate(_)
             | Act::Hasten
             | Act::Halt
             | Act::Speed(_)
@@ -613,9 +626,9 @@ fn rebuild(
     let sheet = session.as_ref().and_then(|s| s.client.sheet.as_ref());
     root.with_children(|p| match (*panel, sheet) {
         (Panel::Title, _) => title(p, art, &settings, &menu, &campaign, &rules.0),
-        (Panel::Lands, _) => lands(p, art, &content, &settings, &campaign, &rules.0, &views),
+        (Panel::Lands, _) => lands(p, art, &content, &settings, &campaign, &rules.0, (&views, menu.sure)),
         (Panel::Raid, _) => raid(p, art, &content, &settings, &menu, &emblems),
-        (Panel::Pause, _) => pause_panel(p, art, session.as_deref(), reign.is_some()),
+        (Panel::Pause, _) => pause_panel(p, art, session.as_deref(), reign.is_some(), menu.sure),
         (Panel::Settings, _) => settings_panel(p, art, &settings),
         (Panel::Keys, _) => keys_panel(p, art, &settings, &menu),
         (Panel::Inventory, Some(sheet)) => {
@@ -745,7 +758,7 @@ fn lands(
     settings: &Settings,
     campaign: &Campaign,
     rules: &KeepDef,
-    views: &Views,
+    (views, sure): (&Views, bool),
 ) {
     let picture = |p: &mut ChildSpawnerCommands, h: &Handle<Image>, size: f32, tint: Color| {
         p.spawn((
@@ -868,7 +881,8 @@ fn lands(
                         28.0,
                         GOLD,
                     ));
-                    button(p, art, "Start over", Act::Begin(chosen), false);
+                    let ask = if sure { "Sure? What is down there will be lost" } else { "Start over" };
+                    button(p, art, ask, Act::Begin(chosen), sure);
                 } else if campaign.open(rules, chosen) {
                     let node = Node { padding: UiRect::axes(px(44), px(10)), ..default() };
                     p.spawn((pressable(Act::Begin(chosen), node), Chosen)).with_child(label(
@@ -983,7 +997,7 @@ fn column(width: f32) -> Node {
     Node { width: px(width), max_height: percent(94), ..stack(FlexDirection::Column, 10.0) }
 }
 
-fn pause_panel(p: &mut ChildSpawnerCommands, art: &Art, session: Option<&Session>, keeper: bool) {
+fn pause_panel(p: &mut ChildSpawnerCommands, art: &Art, session: Option<&Session>, keeper: bool, sure: bool) {
     p.spawn(panel(Node { align_items: AlignItems::Stretch, ..column(360.0) })).with_children(|p| {
         heading(p, art, "A moment's rest");
         let line = match session {
@@ -1000,7 +1014,8 @@ fn pause_panel(p: &mut ChildSpawnerCommands, art: &Art, session: Option<&Session
         p.spawn(label(&art.text_font, line, 18.0, DIM));
         button(p, art, "Back to the dark", Act::Back, false);
         if keeper {
-            button(p, art, "Start this land again", Act::Again, false);
+            let ask = if sure { "Sure? This dungeon will be lost" } else { "Start this land again" };
+            button(p, art, ask, Act::Again, sure);
         }
         button(p, art, "Settings", Act::Open(Panel::Settings), false);
         button(p, art, if keeper { "Leave it for later" } else { "Abandon the run" }, Act::Leave, false);

@@ -520,7 +520,7 @@ fn linger(
     sky.rocks.retain(|r| r.age < 1.0);
 
     // What dragging the hand over the ground would do.
-    if let Some((a, b)) = grasp.stretch() {
+    if let Some((a, b)) = grasp.stretch().filter(|_| reign.keep.ridden.is_none()) {
         let k = &reign.keep;
         let c = grasp.ink();
         for t in between(a, b).filter(|t| grasp.suits(k, *t)).take(900) {

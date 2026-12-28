@@ -26,7 +26,21 @@ pub const CLOAK: [&str; 4] = ["chest", "cloak.a", "cloak.b", "cloak.c"];
 pub const NECK: Vec3 = Vec3::new(0.0, 1.655, 0.0);
 
 pub fn all() -> Vec<Model> {
-    vec![warden(), ashcaller(), gravestalker()]
+    vec![
+        warden(),
+        ashcaller(),
+        gravestalker(),
+        watchman(),
+        pilgrim(),
+        regalia(warden(), "Vane", Regalia { cloth: [0.30, 0.255, 0.20], rays: Rays::Plume }),
+        regalia(ashcaller(), "Regent", Regalia { cloth: [0.40, 0.125, 0.030], rays: Rays::Candles }),
+        regalia(gravestalker(), "Huntsman", Regalia { cloth: [0.080, 0.120, 0.070], rays: Rays::Antlers }),
+        regalia(
+            crate::fiends::mourner(),
+            "Saint",
+            Regalia { cloth: [0.255, 0.270, 0.285], rays: Rays::Halo },
+        ),
+    ]
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -340,6 +354,10 @@ const OXBLOOD: Rgb = [0.26, 0.070, 0.058];
 /// The Warden: a jailer walled into his own armour. The helm has been
 /// hammered shut, the shield is a coffin lid.
 fn warden() -> Model {
+    warden_in(true)
+}
+
+fn warden_in(crowned: bool) -> Model {
     let cuirass = trunk(1.12)
         .swell(0.012)
         .and(&egg(v(0.0, 1.43, 0.035), v(0.15, 0.14, 0.105)), 0.05)
@@ -453,7 +471,8 @@ fn warden() -> Model {
         ),
         0.0,
     );
-    Model::figure("Warden")
+    let coat = if crowned { OXBLOOD } else { [0.105, 0.130, 0.155] };
+    let m = Model::figure("Warden")
         .pair(&leg(0.082, 0.056), LEATHER, &LEG_L, FAIR, 500)
         .pair(&cuisse, IRON, &["upperleg.l"], FAIR, 900)
         .pair(&greave, IRON, &["lowerleg.l"], FAIR, 1100)
@@ -468,7 +487,7 @@ fn warden() -> Model {
                 ..Drape::SKIRT
             }
             .hang(),
-            cloth(OXBLOOD),
+            cloth(coat),
             on(&ROBE),
             FAIR,
             3200,
@@ -485,7 +504,6 @@ fn warden() -> Model {
         .add(spikes, STEEL, on(&["upperarm.l", "chest"]), FAIR, 300)
         .add(head_at(&helm, 1.02), IRON, on(&["head"]), FINE, 3200)
         .add(head_at(&cross, 1.02), BRASS, on(&["head"]), FINE, 700)
-        .add(head_at(&crown, 1.02), IRON, on(&["head"]), FINE, 900)
         .add(
             head_at(&egg(v(0.0, 0.148, 0.055), v(0.055, 0.008, 0.02)), 1.0),
             ember([1.0, 0.42, 0.10]),
@@ -510,7 +528,7 @@ fn warden() -> Model {
                 seed: 40,
             }
             .hang(),
-            cloth([0.185, 0.062, 0.056]),
+            cloth(if crowned { [0.185, 0.062, 0.056] } else { [0.085, 0.108, 0.132] }),
             on(&CLOAK),
             0.012,
             3400,
@@ -527,7 +545,8 @@ fn warden() -> Model {
             on(&["head"]),
             FINE,
             500,
-        )
+        );
+    if crowned { m.add(head_at(&crown, 1.02), IRON, on(&["head"]), FINE, 900) } else { m }
 }
 
 const CHAR: Rgb = [0.150, 0.128, 0.122];
@@ -695,6 +714,204 @@ fn ashcaller() -> Model {
             2400,
         )
         .add(necklace, BONE, on(&["chest"]), 0.0045, 2800)
+}
+
+/// What sets a Lord apart from the people who follow him.
+struct Regalia {
+    cloth: Rgb,
+    rays: Rays,
+}
+
+enum Rays {
+    /// A crest as tall as his opinion of himself.
+    Plume,
+    Candles,
+    Antlers,
+    Halo,
+}
+
+/// The same body, dressed for ruling: a mantle, a chain of office, and
+/// something behind the head that can be seen from across a dungeon.
+fn regalia(mut m: Model, name: &'static str, r: Regalia) -> Model {
+    name.clone_into(&mut m.name);
+    let mantle = Drape {
+        top: (1.66, 0.150),
+        foot: (0.10, 0.52),
+        flat: 0.84,
+        folds: 9.0,
+        deep: 0.036,
+        rags: 0.16,
+        wrap: 1.55,
+        back: 0.13,
+        thick: 0.018,
+        seed: 88,
+    };
+    let collar = join(
+        (0..13).map(|i| {
+            let a = (i as f32 - 6.0) / 6.0 * 2.3 + PI;
+            egg(v(a.sin() * 0.235, 1.610 - (a.cos() + 1.0) * 0.02, a.cos() * 0.165), v(0.056, 0.052, 0.056))
+        }),
+        0.035,
+    )
+    .worn(0.012, |p| rough(p * 30.0, 61) * 0.012);
+    let chain = links(&sag(v(-0.17, 1.55, 0.13), v(0.17, 1.55, 0.13), 0.17, 13), 0.026);
+    let seal = drum(v(0.0, 1.335, 0.185), 0.010, 0.052, 0.046, 0.004).rx(0.0);
+    m = m
+        .add(mantle.hang(), cloth(r.cloth), on(&CLOAK), 0.012, 3600)
+        .add(collar, Paint { stain: SOOT, stained: 0.25, ..LINEN }, on(&["chest", "cloak.a"]), FAIR, 1800)
+        .add(chain, BRASS, on(&["chest"]), FINE, 2000)
+        .add(seal, BRASS, on(&["chest"]), FINE, 300);
+    let ring =
+        |r: f32| hoop(v(0.0, 0.0, 0.0), r, Vec2::new(0.012, 0.012)).rx(PI / 2.0).moved(v(0.0, 0.17, -0.10));
+    match r.rays {
+        Rays::Plume => {
+            let crest = Form::new(v(-0.05, 0.20, -0.42), v(0.05, 0.78, 0.20), |p| {
+                let q = Vec2::new(p.z + 0.06, p.y - 0.24);
+                let a = q.y.atan2(q.x);
+                let edge =
+                    0.40 + (a * 19.0).cos() * 0.020 + noise(p * 12.0, 71) * 0.03 - (a - 1.9).abs() * 0.07;
+                let thick = 0.026 + (q.length() * 62.0).cos() * 0.004;
+                (q.length() - edge).max(p.x.abs() - thick).max(-q.y).max(0.05 - q.length()) * 0.6
+            });
+            m.add(head_at(&crest, 1.0), cloth([0.34, 0.050, 0.040]), on(&["head"]), FINE, 1800)
+        }
+        Rays::Candles => {
+            let at = |i: i32| {
+                let a = (i as f32 - 4.0) * 0.36;
+                v(a.sin() * 0.30, 0.17 + a.cos() * 0.30, -0.10)
+            };
+            let wax = join((0..9).map(|i| limb(at(i), at(i) + Vec3::Y * 0.10, 0.017, 0.014)), 0.0);
+            let fire = join(
+                (0..9).map(|i| limb(at(i) + Vec3::Y * 0.115, at(i) + Vec3::Y * 0.165, 0.012, 0.002)),
+                0.0,
+            );
+            m.add(head_at(&ring(0.30), 1.0), BRASS, on(&["head"]), FINE, 700)
+                .add(head_at(&wax, 1.0), BONE, on(&["head"]), FINE, 900)
+                .add(head_at(&fire, 1.0), ember([1.0, 0.46, 0.10]), on(&["head"]), 0.005, 500)
+        }
+        Rays::Antlers => {
+            let beam = chain_of(&[
+                (v(0.06, 0.24, -0.04), 0.020),
+                (v(0.22, 0.42, -0.10), 0.018),
+                (v(0.36, 0.68, -0.06), 0.013),
+                (v(0.33, 0.92, 0.02), 0.003),
+            ]);
+            let tines = [
+                (v(0.22, 0.42, -0.10), v(0.42, 0.44, 0.04)),
+                (v(0.30, 0.56, -0.08), v(0.52, 0.66, 0.02)),
+                (v(0.36, 0.68, -0.06), v(0.54, 0.88, -0.02)),
+            ];
+            let one = tines.into_iter().fold(beam, |f, (a, b)| f.and(&limb(a, b, 0.014, 0.002), 0.012));
+            m.add(head_at(&one.lumpy(0.02, 0.003, 74).both(), 1.0), BONE, on(&["head"]), FINE, 2600)
+        }
+        Rays::Halo => {
+            let rays = join(
+                (0..17).map(|i| {
+                    let a = i as f32 / 17.0 * TAU;
+                    let far = if i % 2 == 0 { 0.46 } else { 0.37 };
+                    let to = |r: f32| v(a.sin() * r, 0.17 + a.cos() * r, -0.10);
+                    limb(to(0.27), to(far), 0.013, 0.002)
+                }),
+                0.0,
+            );
+            m.add(
+                head_at(&ring(0.27).and(&ring(0.235), 0.0).and(&rays, 0.0), 1.0),
+                BRASS,
+                on(&["head"]),
+                FINE,
+                2600,
+            )
+        }
+    }
+}
+
+fn chain_of(points: &[(Vec3, f32)]) -> Form {
+    chain(points, 0.01)
+}
+
+/// Whoever stands at a gate for money: the gaoler's plate without the crown,
+/// under a wide kettle hat, in the colours of whoever pays.
+fn watchman() -> Model {
+    let mut m = warden_in(false);
+    "Watchman".clone_into(&mut m.name);
+    let brim = drum(v(0.0, 0.215, 0.0), 0.007, 0.235, 0.225, 0.004)
+        .and(&egg(v(0.0, 0.225, 0.0), v(0.130, 0.092, 0.142)), 0.020)
+        .worn(0.008, |p| noise(p * 9.0, 92) * 0.008)
+        .lumpy(0.06, 0.004, 91);
+    m.add(head_at(&brim, 1.02), IRON, on(&["head"]), FINE, 1500)
+}
+
+/// The Pilgrim: came a long way on foot to be here, and has not been told what
+/// for. A hood, a blindfold, a rope, a bell and everything they own.
+fn pilgrim() -> Model {
+    let robe = Drape {
+        top: (1.12, 0.135),
+        foot: (0.16, 0.31),
+        flat: 0.90,
+        folds: 8.0,
+        deep: 0.026,
+        rags: 0.22,
+        wrap: PI,
+        back: 0.02,
+        thick: 0.015,
+        seed: 23,
+    };
+    let cape = Drape {
+        top: (1.64, 0.120),
+        foot: (1.02, 0.33),
+        flat: 0.86,
+        folds: 7.0,
+        deep: 0.022,
+        rags: 0.18,
+        wrap: PI,
+        back: 0.02,
+        thick: 0.016,
+        seed: 24,
+    };
+    let face = egg(v(0.0, 0.105, 0.018), v(0.066, 0.100, 0.076))
+        .and(&limb(v(0.0, 0.120, 0.090), v(0.0, 0.080, 0.110), 0.009, 0.014), 0.016)
+        .cut(&egg(v(0.0, 0.040, 0.088), v(0.022, 0.010, 0.022)), 0.006);
+    let blind = hoop(v(0.0, 0.128, 0.014), 0.072, Vec2::new(0.007, 0.024)).stretched(v(0.95, 1.0, 1.10));
+    let roll = limb(v(-0.22, 1.40, -0.24), v(0.22, 1.40, -0.24), 0.088, 0.088)
+        .worn(0.010, |p| (((p.y - 1.40).atan2(p.z + 0.24) * 3.0) + p.x * 4.0).cos() * 0.006);
+    let straps = join(
+        [-0.12, 0.12]
+            .map(|x| hoop(v(0.0, 0.0, 0.0), 0.092, Vec2::splat(0.011)).rz(PI / 2.0).moved(v(x, 1.40, -0.24))),
+        0.0,
+    );
+    let pots = egg(v(0.20, 1.17, -0.25), v(0.062, 0.058, 0.062))
+        .cut(&egg(v(0.20, 1.225, -0.25), v(0.050, 0.040, 0.050)), 0.0);
+    let rope = links(&sag(v(-0.13, 1.09, 0.12), v(0.13, 1.09, 0.12), 0.03, 6), 0.022);
+    let cross = block(v(0.0, 1.30, 0.165), v(0.013, 0.095, 0.010), 0.003)
+        .and(&block(v(0.0, 1.335, 0.165), v(0.055, 0.012, 0.010), 0.003), 0.003);
+    let undyed = [0.265, 0.235, 0.190];
+    Model::figure("Pilgrim")
+        .add(robe.hang(), cloth(undyed), on(&ROBE), FAIR, 5200)
+        .add(trunk(0.88).swell(0.010), cloth(undyed), on(&TRUNK), FAIR, 1200)
+        .pair(&bare(1.0), CORPSE, &FOOT_L, FAIR, 700)
+        .pair(&arm(0.058, 0.050), cloth(undyed), &ARM_L, FAIR, 700)
+        .pair(&fist(0.92), CORPSE, &["hand.l", "wrist.l"], FINE, 1000)
+        .add(
+            cape.hang(),
+            cloth([0.150, 0.158, 0.165]),
+            on(&["chest", "spine", "cloak.a", "upperarm.l", "upperarm.r"]),
+            FAIR,
+            3000,
+        )
+        .add(
+            head_at(&hood(1.02, 0.02), 1.0),
+            cloth([0.150, 0.158, 0.165]),
+            on(&["head", "chest", "hood"]),
+            0.008,
+            3000,
+        )
+        .add(head_at(&face, 1.0), CORPSE, on(&["head"]), 0.005, 1500)
+        .add(head_at(&blind, 1.0), Paint { stain: BLOOD, stained: 0.35, ..LINEN }, on(&["head"]), 0.005, 700)
+        .add(roll, LINEN, on(&["chest", "cloak.a"]), FAIR, 900)
+        .add(straps, LEATHER, on(&["chest", "cloak.a"]), FAIR, 400)
+        .add(pots, IRON, on(&["chest", "cloak.a"]), FINE, 700)
+        .add(rope, LINEN, on(&["hips", "spine"]), FINE, 700)
+        .add(cross, crate::paint::TIMBER, on(&["chest"]), FINE, 300)
 }
 
 /// One long feather, pointing down.

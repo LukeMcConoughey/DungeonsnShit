@@ -1,0 +1,25 @@
+// Statuses, and what happens when a hit meets one. Reactions are checked in
+// order and the first match wins.
+(
+    statuses: [
+        (status: Burning, duration: 3.0, dps: 5.0),
+        (status: Chilled, duration: 3.0, speed: 0.55),
+        (status: Frozen, duration: 1.6, speed: 0.0, disables: true, exposes: true),
+        (status: Soaked, duration: 6.0, speed: 0.92),
+        (status: Oiled, duration: 8.0, speed: 0.75),
+        (status: Shocked, duration: 3.0, exposes: true),
+        (status: Bleeding, duration: 4.0, dps: 4.0),
+        (status: Poisoned, duration: 5.0, dps: 3.0, hinders: true),
+        (status: Stunned, duration: 0.7, speed: 0.0, disables: true, exposes: true),
+    ],
+    reactions: [
+        (name: "Conflagration", status: Oiled, hit_by: Fire, outcome: Cast("conflagration")),
+        (name: "Combustion", status: Poisoned, hit_by: Fire, outcome: Cast("combustion")),
+        (name: "Conduct", status: Soaked, hit_by: Storm, outcome: Cast("conduct")),
+        (name: "Flash Freeze", status: Soaked, hit_by: Cold, outcome: Become(Frozen)),
+        (name: "Deep Freeze", status: Chilled, hit_by: Cold, outcome: Become(Frozen)),
+        (name: "Shatter", status: Frozen, hit_by: Physical, outcome: Amplify(2.0)),
+        (name: "Thermal Shock", status: Frozen, hit_by: Fire, outcome: Amplify(1.6)),
+        (name: "Quench", status: Burning, hit_by: Cold, outcome: Amplify(1.4)),
+    ],
+)

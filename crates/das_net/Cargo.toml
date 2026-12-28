@@ -1,0 +1,16 @@
+[package]
+name = "das_net"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+renet.workspace = true
+renet_netcode.workspace = true
+bitcode.workspace = true
+serde.workspace = true

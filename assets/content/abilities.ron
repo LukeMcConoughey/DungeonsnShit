@@ -1,0 +1,92 @@
+// Every attack, spell, trap and explosion. Heroes, monsters, procs and hazards
+// all draw from this one list.
+[
+    // ----- Warden: heavy melee, crowd control -----
+    (id: "cleave", name: "Cleave", text: "A broad swing. Builds focus.",
+        windup: 0.12, recover: 0.2, cost: -8, mobility: 0.45,
+        shape: Arc(range: 2.3, degrees: 130), damage: (dice: "2d6+5", kind: Physical), knockback: 2.5),
+    (id: "skullsplitter", name: "Skullsplitter", text: "Overhead blow that stuns. Shatters the frozen.",
+        cooldown: 2.0, windup: 0.28, recover: 0.24, cost: 22, mobility: 0.2,
+        shape: Arc(range: 2.6, degrees: 60), damage: (dice: "5d8+10", kind: Physical), inflicts: [(status: Stunned)], knockback: 5.0),
+    (id: "shield_rush", name: "Shield Rush", text: "Charge through everything in the way.",
+        cooldown: 5.0, windup: 0.05, recover: 0.12, cost: 15, mobility: 0.0,
+        shape: Dash(distance: 6.0, width: 1.3), damage: (dice: "3d6+4", kind: Physical), inflicts: [(status: Stunned)], knockback: 7.0),
+    (id: "winters_oath", name: "Winter's Oath", text: "A ring of frost chills all around you. Chill twice to freeze.",
+        cooldown: 8.0, windup: 0.22, recover: 0.2, cost: 30, mobility: 0.3,
+        shape: Nova(radius: 4.6), damage: (dice: "3d8+4", kind: Cold), inflicts: [(status: Chilled)], knockback: 1.0),
+
+    // ----- Ashcaller: ranged fire and oil -----
+    (id: "ember", name: "Ember", text: "A quick bolt of fire. Builds focus.",
+        windup: 0.1, recover: 0.2, cost: -6, mobility: 0.55,
+        shape: Projectile(speed: 17, radius: 0.28, range: 14), damage: (dice: "2d6+3", kind: Fire), inflicts: [(status: Burning, chance: 0.25)], knockback: 1.0),
+    (id: "fireball", name: "Fireball", text: "The classic. Mind the oil.",
+        cooldown: 1.6, windup: 0.22, recover: 0.2, cost: 26, mobility: 0.3,
+        shape: Projectile(speed: 13, radius: 0.4, range: 15, blast: 2.7), damage: (dice: "5d6+6", kind: Fire), inflicts: [(status: Burning)], knockback: 4.0),
+    (id: "oil_flask", name: "Oil Flask", text: "Coat an area in oil. Any fire sets it off.",
+        cooldown: 5.0, windup: 0.14, recover: 0.14, cost: 12, mobility: 0.5,
+        shape: Zone(range: 11, radius: 3.0, delay: 0.3, duration: 5.0, every: 0.4), inflicts: [(status: Oiled)]),
+    (id: "stormcall", name: "Stormcall", text: "Lightning strikes a moment later. Arcs between the soaked.",
+        cooldown: 7.0, windup: 0.18, recover: 0.2, cost: 30, mobility: 0.3,
+        shape: Zone(range: 13, radius: 2.6, delay: 0.45), damage: (dice: "6d8", kind: Storm), inflicts: [(status: Shocked)], knockback: 2.0),
+
+    // ----- Gravestalker: fast, crits, poison -----
+    (id: "quickshot", name: "Quickshot", text: "Loose an arrow. Builds focus.",
+        windup: 0.07, recover: 0.17, cost: -6, mobility: 0.7,
+        shape: Projectile(speed: 24, radius: 0.22, range: 15), damage: (dice: "1d8+4", kind: Physical), knockback: 1.0),
+    (id: "fan_of_thorns", name: "Fan of Thorns", text: "Five barbed arrows. Best up close.",
+        cooldown: 1.4, windup: 0.12, recover: 0.2, cost: 24, mobility: 0.5,
+        shape: Projectile(speed: 21, radius: 0.22, range: 10, count: 5, spread: 44, pierce: 1), damage: (dice: "2d6+3", kind: Physical), inflicts: [(status: Bleeding)], knockback: 2.0),
+    (id: "shadow_step", name: "Shadow Step", text: "Slip through enemies, opening their veins.",
+        cooldown: 4.5, windup: 0.0, recover: 0.05, cost: 12, mobility: 0.0,
+        shape: Dash(distance: 5.5, width: 1.1), damage: (dice: "3d6+3", kind: Physical), inflicts: [(status: Bleeding)]),
+    (id: "blight_trap", name: "Blight Trap", text: "A cloud of venom. Poisoned enemies fight poorly, and burn well.",
+        cooldown: 7.0, windup: 0.12, recover: 0.14, cost: 26, mobility: 0.5,
+        shape: Zone(range: 11, radius: 3.0, delay: 0.25, duration: 4.0, every: 0.5), damage: (dice: "1d6+1", kind: Venom), inflicts: [(status: Poisoned)]),
+
+    // ----- Reactions -----
+    (id: "conflagration", name: "Conflagration", shape: Nova(radius: 2.6), damage: (dice: "4d6+6", kind: Fire), inflicts: [(status: Burning)], knockback: 5.0),
+    (id: "combustion", name: "Combustion", shape: Nova(radius: 2.0), damage: (dice: "3d6", kind: Fire), knockback: 3.0),
+    (id: "conduct", name: "Conduct", shape: Nova(radius: 4.5), damage: (dice: "3d6", kind: Storm), inflicts: [(status: Shocked)]),
+
+    // ----- Procs from gear and boons -----
+    (id: "ember_burst", name: "Ember Burst", shape: Nova(radius: 2.2), damage: (dice: "2d8+4", kind: Fire), inflicts: [(status: Burning)], knockback: 2.0),
+    (id: "arc_spark", name: "Arc Spark", shape: Nova(radius: 2.8), damage: (dice: "2d10", kind: Storm), inflicts: [(status: Shocked)]),
+    (id: "frost_ring", name: "Frost Ring", shape: Nova(radius: 3.2), damage: (dice: "2d6", kind: Cold), inflicts: [(status: Chilled)]),
+    (id: "burning_trail", name: "Burning Trail", shape: Zone(range: 0, radius: 1.5, delay: 0.0, duration: 3.0, every: 0.5), damage: (dice: "1d8+3", kind: Fire), inflicts: [(status: Burning)]),
+    (id: "corpse_bloom", name: "Corpse Bloom", shape: Nova(radius: 2.6), damage: (dice: "3d8", kind: Venom), inflicts: [(status: Poisoned)], knockback: 2.0),
+    (id: "quake", name: "Quake", shape: Nova(radius: 3.4), damage: (dice: "3d8+4", kind: Physical), inflicts: [(status: Stunned)], knockback: 6.0),
+    (id: "bone_splinters", name: "Bone Splinters", shape: Projectile(speed: 15, radius: 0.22, range: 7, count: 8, spread: 360), damage: (dice: "2d6+2", kind: Physical)),
+
+    // ----- Monsters. Windup is how long the player has to react. -----
+    (id: "rusty_slash", name: "Rusty Slash", cooldown: 1.3, windup: 0.5, recover: 0.4,
+        shape: Arc(range: 1.7, degrees: 95), damage: (dice: "2d6+2", kind: Physical), knockback: 2.0),
+    (id: "bone_arrow", name: "Bone Arrow", cooldown: 2.3, windup: 0.7, recover: 0.35,
+        shape: Projectile(speed: 11, radius: 0.25, range: 14), damage: (dice: "2d6+1", kind: Physical), knockback: 1.0),
+    (id: "claw", name: "Claw", cooldown: 0.9, windup: 0.32, recover: 0.25,
+        shape: Arc(range: 1.4, degrees: 80), damage: (dice: "1d6+2", kind: Physical)),
+    (id: "pounce", name: "Pounce", cooldown: 4.5, windup: 0.5, recover: 0.5,
+        shape: Dash(distance: 4.5, width: 0.9), damage: (dice: "2d6+1", kind: Physical), inflicts: [(status: Bleeding)], knockback: 2.0),
+    (id: "grave_bolt", name: "Grave Bolt", cooldown: 2.6, windup: 0.75, recover: 0.4,
+        shape: Projectile(speed: 8, radius: 0.35, range: 14), damage: (dice: "2d8", kind: Cold), inflicts: [(status: Chilled)]),
+    (id: "belch", name: "Belch", cooldown: 2.4, windup: 0.8, recover: 0.6,
+        shape: Arc(range: 2.4, degrees: 70), damage: (dice: "2d6+2", kind: Venom), inflicts: [(status: Poisoned)]),
+    (id: "rupture", name: "Rupture",
+        shape: Zone(range: 0, radius: 2.6, delay: 0.8), damage: (dice: "4d6", kind: Venom), inflicts: [(status: Poisoned)], knockback: 5.0),
+    (id: "tomb_cleave", name: "Tomb Cleave", cooldown: 2.0, windup: 0.75, recover: 0.6,
+        shape: Arc(range: 2.8, degrees: 140), damage: (dice: "3d8+3", kind: Physical), knockback: 6.0),
+    (id: "ground_slam", name: "Ground Slam", cooldown: 6.0, windup: 0.95, recover: 0.8,
+        shape: Nova(radius: 3.6), damage: (dice: "3d8+3", kind: Physical), inflicts: [(status: Stunned)], knockback: 7.0),
+    (id: "kings_reap", name: "King's Reap", cooldown: 2.2, windup: 0.7, recover: 0.5,
+        shape: Arc(range: 3.6, degrees: 170), damage: (dice: "2d10+3", kind: Physical), knockback: 6.0),
+    (id: "crown_of_bone", name: "Crown of Bone", cooldown: 6.0, windup: 0.9, recover: 0.6,
+        shape: Projectile(speed: 7.5, radius: 0.32, range: 16, count: 16, spread: 360), damage: (dice: "2d6+2", kind: Physical)),
+    (id: "drowning_grave", name: "Drowning Grave", cooldown: 7.5, windup: 0.5, recover: 0.4,
+        shape: Zone(range: 16, radius: 3.0, delay: 1.0, duration: 4.0, every: 0.5), damage: (dice: "1d10+2", kind: Cold), inflicts: [(status: Chilled)]),
+    (id: "royal_charge", name: "Royal Charge", cooldown: 8.0, windup: 0.85, recover: 0.8,
+        shape: Dash(distance: 9.0, width: 1.8), damage: (dice: "3d8+2", kind: Physical), inflicts: [(status: Stunned)], knockback: 8.0),
+
+    // ----- Hazards. They do not care whose side you are on. -----
+    (id: "oil_barrel_blast", name: "Oil Barrel", shape: Nova(radius: 3.4), damage: (dice: "6d6+8", kind: Fire), inflicts: [(status: Burning)], knockback: 8.0),
+    (id: "blight_urn_burst", name: "Blight Urn", shape: Zone(range: 0, radius: 2.8, delay: 0.0, duration: 4.0, every: 0.5), damage: (dice: "1d8+2", kind: Venom), inflicts: [(status: Poisoned)]),
+    (id: "spike_trap", name: "Spikes", shape: Zone(range: 0, radius: 1.3, delay: 0.55), damage: (dice: "3d8", kind: Physical), inflicts: [(status: Bleeding)]),
+]

@@ -1,0 +1,40 @@
+[
+    (id: "drowned_ossuary", name: "The Drowned Ossuary",
+        intro: [
+            "The river took the crypts. The crypts did not mind.",
+            "Deeper. The water remembers every name carved here.",
+            "The last vault. Something is still wearing the crown.",
+        ],
+        palette: (
+            floor: (0.30, 0.31, 0.34), wall: (0.24, 0.25, 0.30), accent: (0.62, 0.56, 0.42),
+            fog: (0.012, 0.018, 0.030), ambient: (0.35, 0.48, 0.75), torch: (1.0, 0.52, 0.20)),
+        floors: 3,
+        packs: [
+            (members: [("skeleton", 3)], weight: 10, cost: 3),
+            (members: [("ghoul", 5)], weight: 9, cost: 3),
+            (members: [("skeleton", 2), ("archer", 1)], weight: 10, cost: 3),
+            (members: [("archer", 3)], weight: 5, cost: 3),
+            (members: [("bloater", 1), ("ghoul", 3)], weight: 7, cost: 4),
+            (members: [("necromancer", 1), ("skeleton", 3)], weight: 8, cost: 5, min_floor: 2),
+            (members: [("bloater", 2), ("archer", 2)], weight: 6, cost: 5, min_floor: 2),
+            (members: [("necromancer", 1), ("ghoul", 6)], weight: 6, cost: 6, min_floor: 3),
+        ],
+        elites: ["tomb_knight"],
+        boss: "ossuary_king",
+        hazards: [
+            (id: "oil_barrel", name: "Oil Barrel", kind: Barrel, ability: "oil_barrel_blast", weight: 5),
+            (id: "blight_urn", name: "Blight Urn", kind: Barrel, ability: "blight_urn_burst", weight: 3),
+            (id: "spikes", name: "Spike Plate", kind: Trap, ability: "spike_trap", weight: 3),
+        ],
+        inscriptions: [
+            "HERE LIES OSRIC. HE SAID THE BARREL WAS EMPTY.",
+            "Water carries lightning. We learned this at a wedding.",
+            "The priests raise only what is left whole. Leave nothing whole.",
+            "Count the stones. One wall here was built by a liar.",
+            "The King asked to be buried with his army. The army was not asked.",
+            "Bloat-dead burst when they fall. Let them fall among friends.",
+            "Cold, then cold again, then the hammer.",
+            "An altar takes blood and gives steel. It has never once been fair.",
+        ],
+    ),
+]

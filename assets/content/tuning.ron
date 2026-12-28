@@ -1,0 +1,26 @@
+// Global rules. `modules` are tabletop rules you can switch on and off.
+(
+    modules: (
+        graze: true,
+        advantage: true,
+        death_saves: true,
+        friendly_fire: false,
+        monster_criticals: true,
+    ),
+    // Multipliers on the numbers in monsters.ron and abilities.ron.
+    difficulties: [
+        (name: "Tourist", text: "Monsters hit softly. For the sights and the loot.", monster_health: 1.1, monster_damage: 1.0, death_save_dc: 5),
+        (name: "Delver", text: "The intended experience. Careless heroes die.", monster_health: 1.6, monster_damage: 2.1, death_save_dc: 10),
+        (name: "Doomed", text: "You asked for this. The dungeon agrees.", monster_health: 2.2, monster_damage: 3.0, death_save_dc: 14),
+    ],
+    floor_health_growth: 0.65,
+    floor_damage_growth: 0.55,
+    party_health_growth: 0.6,
+    xp_base: 60,
+    xp_growth: 1.32,
+    flask_heal: 0.45,
+    flask_charges: 3,
+    kills_per_flask: 14,
+    altar_blood_price: 0.35,
+    reforge_cost: 10,
+)

@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+das_rules = { path = "crates/das_rules" }
+das_worldgen = { path = "crates/das_worldgen" }
+das_sim = { path = "crates/das_sim" }
+das_net = { path = "crates/das_net" }
+bevy = { version = "0.20.1", default-features = false }
+bevy_ecs = { version = "0.20.1", default-features = false, features = ["std"] }
+glam = { version = "0.33", features = ["serde"] }
+renet = "2.0.1"
+renet_netcode = "2.0.1"
+serde = { version = "1.0.230", features = ["derive"] }
+ron = "0.12.3"
+bitcode = "0.6.9"
+proptest = "1.12.0"
+serde_json = "1"
+thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+# Bevy systems take many parameters and have long query types by design.
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

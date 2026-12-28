@@ -1,0 +1,20 @@
+[package]
+name = "das_sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+das_rules.workspace = true
+das_worldgen.workspace = true
+bevy_ecs.workspace = true
+glam.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

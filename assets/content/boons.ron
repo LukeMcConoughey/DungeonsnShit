@@ -1,0 +1,21 @@
+// Offered three at a time on level up.
+[
+    (id: "ironhide", name: "Ironhide", text: "+25 maximum health, +1 defence.", weight: 10, max_ranks: 4, effects: [Stat(MaxHealth, 25), Stat(Defence, 1)]),
+    (id: "keen_edge", name: "Keen Edge", text: "Critical range +1.", weight: 9, max_ranks: 3, effects: [Stat(CritRange, 1)]),
+    (id: "executioner", name: "Executioner", text: "+40% critical damage.", weight: 7, max_ranks: 2, effects: [Stat(CritPower, 40)]),
+    (id: "bloodlust", name: "Bloodlust", text: "+12% attack speed, +1 life on hit.", weight: 9, max_ranks: 3, effects: [Stat(Haste, 12), Stat(LifeOnHit, 1)]),
+    (id: "brutality", name: "Brutality", text: "+18% damage.", weight: 10, max_ranks: 4, effects: [Stat(Power, 18)]),
+    (id: "clear_mind", name: "Clear Mind", text: "+15% cooldown recovery, +15% focus gain.", weight: 8, max_ranks: 3, effects: [Stat(Recovery, 15), Stat(FocusGain, 15)]),
+    (id: "split_shot", name: "Split Shot", text: "Projectile abilities fire one more.", weight: 6, max_ranks: 2, effects: [ExtraProjectiles(1)]),
+    (id: "impaler", name: "Impaler", text: "Projectiles pierce one more enemy.", weight: 5, max_ranks: 2, effects: [Pierce(1)]),
+    (id: "wide_arc", name: "Wide Reach", text: "+20% area of effect.", weight: 8, max_ranks: 3, effects: [Area(20)]),
+    (id: "pyre", name: "Walking Pyre", text: "Kills have a 35% chance to burst into flame.", weight: 7, effects: [Proc(on: Kill, chance: 0.35, action: CastOnTarget("ember_burst"))]),
+    (id: "live_wire", name: "Live Wire", text: "Critical hits discharge lightning.", weight: 7, effects: [Proc(on: Crit, chance: 1.0, action: CastOnTarget("arc_spark"))]),
+    (id: "cold_blood", name: "Cold Blood", text: "Being hurt has a 30% chance to chill everything near you.", weight: 6, effects: [Proc(on: Hurt, chance: 0.3, action: CastOnSelf("frost_ring"))]),
+    (id: "cinder_heels", name: "Cinder Heels", text: "Dodging leaves burning ground.", weight: 7, effects: [Proc(on: Dodge, chance: 1.0, action: CastOnSelf("burning_trail"))]),
+    (id: "gravebloom", name: "Gravebloom", text: "Kills have a 30% chance to bloom with venom.", weight: 7, effects: [Proc(on: Kill, chance: 0.3, action: CastOnTarget("corpse_bloom"))]),
+    (id: "opportunist", name: "Opportunist", text: "+35% damage to stunned enemies, +35% to bleeding.", weight: 7, effects: [Versus(Stunned, 35), Versus(Bleeding, 35)]),
+    (id: "reaper", name: "Reaper's Due", text: "Kills restore 6 health.", weight: 8, max_ranks: 2, effects: [Proc(on: Kill, chance: 1.0, action: Heal(6))]),
+    (id: "fleet", name: "Fleet", text: "+10% movement speed.", weight: 6, max_ranks: 2, effects: [Stat(MoveSpeed, 10)]),
+    (id: "lingering", name: "Lingering Malice", text: "+30% status duration, +20% damage to the poisoned and burning.", weight: 6, effects: [Stat(Affliction, 30), Versus(Poisoned, 20), Versus(Burning, 20)]),
+]

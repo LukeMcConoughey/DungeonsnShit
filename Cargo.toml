@@ -22,7 +22,7 @@ bevy_ecs = { version = "0.20.1", default-features = false, features = ["std"] }
 glam = { version = "0.33", features = ["serde"] }
 renet = "2.0.1"
 renet_netcode = "2.0.1"
-serde = { version = "1.0.230", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive", "rc"] }
 ron = "0.12.3"
 bitcode = "0.6.9"
 proptest = "1.12.0"

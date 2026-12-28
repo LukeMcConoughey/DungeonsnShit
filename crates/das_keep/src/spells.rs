@@ -41,7 +41,7 @@ impl Keep {
         if !self.knows(What::Spell(spell)) || !self.reaches(spell, at) {
             return;
         }
-        let price = self.def.price(spell, level);
+        let price = self.price(spell, level);
         if self.mana < price {
             self.say("no_mana", None);
             return;
@@ -171,9 +171,11 @@ impl Keep {
                 for b in near {
                     let b = self.bodies.remove(b);
                     let strong = b.level.max(1) + [0, 1, 2][i];
+                    let full = self.minions().count() >= self.def.max_minions;
                     let id = self.spawn(Kind::Skeleton, Side::Keeper, b.pos, strong);
                     if let Some(u) = self.unit_mut(id) {
-                        u.expires = [Some(60.0), Some(100.0), None][i];
+                        u.name = b.name;
+                        u.expires = if i == 2 && !full { None } else { Some([60.0, 100.0, 180.0][i]) };
                     }
                     also.push(b.pos);
                     self.events.push(Event::Rose { id, pos: b.pos });
@@ -186,6 +188,7 @@ impl Keep {
                 total: [5.0, 6.0, 7.5][i],
                 damage: [16.0, 20.0, 26.0][i],
                 pull: if level == 3 { 1.7 } else { 0.0 },
+                theirs: false,
             }),
         }
         self.events.push(Event::Cast { spell, level, pos: at, also });

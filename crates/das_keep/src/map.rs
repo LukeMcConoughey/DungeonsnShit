@@ -1,8 +1,9 @@
 //! The ground: what each tile is, and a new dungeon to start in.
 
-use crate::def::{Room, Trap};
+use crate::def::{Room, Terrain, Trap};
 use das_rules::Pcg32;
 use glam::{IVec2, Vec2};
+use serde::{Deserialize, Serialize};
 
 pub const SIZE: i32 = 48;
 pub const SIDES: [IVec2; 4] = [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y];
@@ -17,7 +18,7 @@ pub const AROUND: [IVec2; 8] = [
     IVec2::new(-1, 1),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ground {
     /// Nothing gets through this.
     Crag,
@@ -62,7 +63,7 @@ impl Ground {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Cell {
     pub ground: Ground,
     /// The Keeper wants it dug.
@@ -71,6 +72,7 @@ pub struct Cell {
     pub work: f32,
     /// In the seam, or lying in the hoard.
     pub gold: u32,
+    /// For a door, `work` is what is left of it.
     pub trap: Option<Trap>,
     /// Until the trap can go off again.
     pub rest: f32,
@@ -93,7 +95,7 @@ pub fn toughness(g: Ground) -> f32 {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Dungeon {
     cells: Vec<Cell>,
     /// Middle of the heart.
@@ -174,9 +176,16 @@ impl Dungeon {
     pub fn sees(&self, a: Vec2, b: Vec2) -> bool {
         let steps = (a.distance(b) * 4.0).ceil().max(1.0);
         (1..steps as i32).all(|i| {
-            let g = self.ground(tile(a.lerp(b, i as f32 / steps)));
-            !g.solid() || g == Ground::Heart
+            let c = self.get(tile(a.lerp(b, i as f32 / steps)));
+            (!c.ground.solid() || c.ground == Ground::Heart) && c.trap != Some(Trap::Door)
         })
+    }
+
+    /// Whether a door would shut anything there: something solid on two opposite sides.
+    #[must_use]
+    pub fn doorway(&self, t: IVec2) -> bool {
+        let shut = |d: IVec2| self.ground(t + d).solid() && self.ground(t - d).solid();
+        shut(IVec2::X) != shut(IVec2::Y)
     }
 
     /// Whether the portal touches ground that is yours.
@@ -186,7 +195,7 @@ impl Dungeon {
     }
 
     #[must_use]
-    pub fn generate(seed: u64, seam: u32) -> Self {
+    pub fn generate(seed: u64, seam: u32, of: &Terrain) -> Self {
         let mut rng = Pcg32::new(seed, 41);
         let mut d = Self {
             cells: vec![Cell::new(Ground::Earth); (SIZE * SIZE) as usize],
@@ -226,18 +235,23 @@ impl Dungeon {
             }
             None
         };
-        for _ in 0..5 {
+        for _ in 0..of.crag {
             blob(&mut d, &mut rng, Ground::Crag, 11.0, 26.0, 9);
         }
-        for _ in 0..2 {
+        for _ in 0..of.water {
             blob(&mut d, &mut rng, Ground::Water, 9.0, 20.0, 13);
         }
-        blob(&mut d, &mut rng, Ground::Lava, 10.0, 22.0, 11);
+        for _ in 0..of.lava {
+            blob(&mut d, &mut rng, Ground::Lava, 10.0, 22.0, 11);
+        }
         // Two seams close by, so that nobody starts poor.
         for (near, far, size) in [(5.0, 8.0, 7), (6.0, 10.0, 7)] {
             blob(&mut d, &mut rng, Ground::Gold, near, far, size);
         }
-        for _ in 0..8 {
+        if square(d.heart, 11).filter(|t| d.ground(*t) == Ground::Gold).count() < 10 {
+            blob(&mut d, &mut rng, Ground::Gold, 5.0, 11.0, 7);
+        }
+        for _ in 0..of.seams {
             blob(&mut d, &mut rng, Ground::Gold, 9.0, 26.0, 8);
         }
         // The heart, and room to walk round it.
@@ -250,7 +264,7 @@ impl Dungeon {
         let toward = |a: f32, r: f32| d.heart + (Vec2::from_angle(a) * r).round().as_ivec2();
         let turn = rng.range_f32(0.0, std::f32::consts::TAU);
         let portal = toward(turn, 11.0);
-        let gates = [toward(turn + 2.2, 17.0), toward(turn - 2.2, 17.0)];
+        let gates = [2.2, -2.2, std::f32::consts::PI].map(|a| toward(turn + a, 17.0));
         d.portal = portal.clamp(IVec2::splat(6), IVec2::splat(SIZE - 7));
         for t in square(d.portal, 2) {
             d.put(t, Ground::Path);
@@ -258,7 +272,7 @@ impl Dungeon {
         for t in square(d.portal, 1) {
             d.put(t, Ground::Portal);
         }
-        for g in gates {
+        for g in gates.into_iter().take(of.gates as usize) {
             let g = g.clamp(IVec2::splat(5), IVec2::splat(SIZE - 6));
             for t in square(g, 2) {
                 if (t - g).abs().element_sum() < 4 {

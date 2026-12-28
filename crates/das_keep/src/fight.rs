@@ -2,9 +2,9 @@
 
 use crate::{
     DT,
-    def::{Kind, Room, Special},
+    def::{Kind, Room, Special, Temper},
     map::{Ground, middle, tile},
-    world::{Body, Doing, Event, Field, Goal, Keep, Mark, Missile, Shot, Side, Unit, vigour},
+    world::{Body, Doing, Event, Field, Goal, Keep, Mark, Missile, Plan, Sentence, Shot, Side, Unit, vigour},
 };
 use glam::Vec2;
 
@@ -25,10 +25,16 @@ impl Keep {
 
     /// `by` is the id of whoever did it, or 0 for the dungeon.
     pub(crate) fn hurt(&mut self, i: usize, damage: f32, by: u32, dir: Vec2, heavy: bool) {
+        // A shield in front of somebody takes the worst of it.
+        let covered = !heavy && self.sheltered(i);
         let u = &mut self.units[i];
         if !u.alive() || u.held() {
             return;
         }
+        if covered {
+            self.events.push(Event::Shielded { pos: u.pos });
+        }
+        let damage = damage * if covered { 0.55 } else { 1.0 };
         let damage = damage * if u.hardened > 0.0 { 0.5 } else { 1.0 };
         u.health -= damage;
         if matches!(u.doing, Doing::Sleep | Doing::Study | Doing::Eat) {
@@ -36,7 +42,11 @@ impl Keep {
             u.think = 0.0;
         }
         // Being hit is a good reason to stop digging and look up.
-        if by != 0 && !matches!(u.goal, Goal::Fight(Mark::Unit(_))) && u.kind != Kind::Imp {
+        if by != 0
+            && !matches!(u.goal, Goal::Fight(Mark::Unit(_)))
+            && u.kind != Kind::Imp
+            && u.plan != Plan::Flee
+        {
             u.goal = Goal::Fight(Mark::Unit(by));
             u.way.clear();
         }
@@ -46,11 +56,17 @@ impl Keep {
             u.dir = -dir;
         }
         self.events.push(Event::Struck { id, by, pos, dir, damage, heavy });
-        if dead
-            && let Some(k) = self.units.iter().position(|k| k.id == by && k.side == Side::Keeper)
-            && self.units[k].kind != Kind::Imp
-        {
-            self.learn(k, 8.0);
+        if dead && let Some(k) = self.units.iter().position(|k| k.id == by) {
+            self.units[k].kills += 1;
+            let (killer, killed) = (self.called(by), self.called(id));
+            let known = self.units[i].level >= 3 || self.units[k].kills >= 3 || self.units[i].kills > 0;
+            let imp = self.units[i].kind == Kind::Imp || self.units[k].kind == Kind::Imp;
+            if known && !imp {
+                self.note(format!("{killer} killed {killed}."), Some(pos));
+            }
+            if self.units[k].side == Side::Keeper && !imp {
+                self.learn(k, 8.0);
+            }
         }
     }
 
@@ -62,11 +78,25 @@ impl Keep {
     }
 
     /// A swing comes to its end.
-    pub(crate) fn land(&mut self, i: usize, at: Mark) {
+    pub(crate) fn connect(&mut self, i: usize, at: Mark) {
         let u = &self.units[i];
         let def = self.def.creature(u.kind);
         let recover = def.recover / if u.hasted > 0.0 { 1.5 } else { 1.0 };
-        let damage = def.damage * vigour(u.level) * self.rng.range_f32(0.8, 1.2);
+        let mut damage = def.damage * vigour(u.level) * self.rng.range_f32(0.8, 1.2);
+        if u.side == Side::Keeper {
+            damage *= self.gifts.damage;
+        }
+        if u.kind != Kind::Lord {
+            damage *= match u.temper {
+                Temper::Vicious => 1.15,
+                Temper::Sour => 1.2,
+                _ => 1.0,
+            };
+        }
+        // It hits like it means it with you inside.
+        if self.ridden == Some(u.id) {
+            damage *= 1.8;
+        }
         let (id, pos, dir, side, level, kind) = (u.id, u.pos, u.dir, u.side, u.level, u.kind);
         let (reach, special) = (def.reach, def.special);
         let ready = u.cool <= 0.0;
@@ -99,13 +129,14 @@ impl Keep {
             return;
         }
         if special == Some(Special::Slam) && ready && level >= 2 && at != Mark::Heart {
-            self.units[i].cool = 6.0;
+            self.units[i].cool = if self.units[i].stage == 2 { 3.5 } else { 6.0 };
             let radius = if kind == Kind::Lord { 2.4 } else { 1.7 };
             let foe = if side == Side::Keeper { Side::Heroes } else { Side::Keeper };
             self.events.push(Event::Slammed { pos: pos + dir * 0.7, radius });
             for j in self.within(pos + dir * 0.7, radius, foe) {
                 let away = (self.units[j].pos - pos).normalize_or(dir);
                 self.hurt(j, damage * 0.9, id, away, true);
+                self.shove(j, away, 0.5);
                 self.units[j].doing = Doing::Reel { left: 0.7 };
             }
             return;
@@ -169,7 +200,7 @@ impl Keep {
         for mut f in std::mem::take(&mut self.fields) {
             let beat = (f.left / 0.5).floor() > ((f.left - DT) / 0.5).floor();
             f.left -= DT;
-            for j in self.within(f.pos, f.radius, Side::Heroes) {
+            for j in self.within(f.pos, f.radius, if f.theirs { Side::Keeper } else { Side::Heroes }) {
                 if f.pull > 0.0 {
                     let to = (f.pos - self.units[j].pos).clamp_length_max(f.pull * DT);
                     let next = self.units[j].pos + to;
@@ -216,6 +247,7 @@ impl Keep {
                 self.units[i].cool = 14.0;
                 let id = self.spawn(Kind::Skeleton, Side::Keeper, b.pos, level.saturating_sub(1).max(1));
                 if let Some(s) = self.unit_mut(id) {
+                    s.name = b.name;
                     s.expires = Some(40.0);
                 }
                 self.events.push(Event::Rose { id, pos: b.pos });
@@ -235,6 +267,7 @@ impl Keep {
             let id = self.spawn(u.kind, u.side, u.pos, u.level);
             if let Some(s) = self.unit_mut(id) {
                 s.risen = true;
+                (s.name, s.temper, s.kills) = (u.name.clone(), u.temper, u.kills);
                 s.health = s.max_health * 0.5;
                 s.xp = u.xp;
                 s.doing = Doing::Reel { left: 1.2 };
@@ -250,20 +283,27 @@ impl Keep {
                 total: 2.5,
                 damage: 14.0 * vigour(u.level),
                 pull: 0.0,
+                theirs: u.side == Side::Heroes,
             });
             self.events.push(Event::Burst { kind: Missile::Curse, pos: u.pos, radius: 1.9 });
         }
         if u.side == Side::Heroes {
             self.kills += 1;
             // Their purses are theirs no longer.
-            let purse = 30 + 25 * u32::from(u.level);
+            let purse = 30 + 25 * u32::from(u.level) + u.load;
             self.bank(None, purse);
-            if self.invaders().next().is_none() && self.wave < self.def.waves.len() {
+            self.lost_leader(&u);
+            if self.invaders().next().is_none() && self.until_wave().is_some() {
                 self.say("wave_done", None);
             }
             if u.kind == Kind::Lord {
+                self.note(format!("{} fell.", u.name), Some(u.pos));
+                self.racked |= self.tiles_of(Room::Torture) >= 6;
                 return;
             }
+        } else if u.kind != Kind::Imp && u.expires.is_none() && (u.level >= 3 || u.kills >= 3) {
+            let who = crate::world::title(&self.def, u.kind, &u.name);
+            self.say_at("fallen", Some(who), Some(u.pos));
         }
         if u.kind == Kind::Imp {
             return;
@@ -277,6 +317,8 @@ impl Keep {
             id,
             was: u.id,
             kind: u.kind,
+            name: u.name,
+            sentence: Sentence::Turn,
             level: u.level,
             pos: u.pos,
             age: 0.0,

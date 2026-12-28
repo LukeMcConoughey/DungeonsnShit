@@ -26,7 +26,7 @@ impl Keep {
             && self.units[i].think <= 0.0
         {
             self.units[i].think = 1.2;
-            let away = self.send(i, |t| middle(t).distance(from) > 6.0);
+            let away = self.send(i, |_, t| middle(t).distance(from) > 6.0);
             self.units[i].goal = if away { Goal::Wander(on) } else { Goal::None };
             let body = self.units[i].body.take();
             self.release(body);
@@ -35,6 +35,7 @@ impl Keep {
             return;
         }
         let speed = if self.units[i].hasted > 0.0 { 1.7 } else { 1.0 } * DT;
+        let picks = speed * self.gifts.dig;
         match self.units[i].goal {
             Goal::Dig(t) => {
                 let c = self.map.get(t);
@@ -47,7 +48,7 @@ impl Keep {
                     self.idle(i);
                     return;
                 }
-                self.dig(i, t, speed);
+                self.dig(i, t, picks);
             }
             Goal::Claim(t) => {
                 if on != t || self.map.ground(t) != Ground::Path {
@@ -122,6 +123,9 @@ impl Keep {
                         Ground::Room(Room::Torture) if self.bodies[at].breathing => {
                             let b = &mut self.bodies[at];
                             (b.carried, b.racked, b.pos) = (None, Some(0.0), middle(t));
+                            let (kind, name) = (b.kind, b.name.clone());
+                            let who = crate::world::title(&self.def, kind, &name);
+                            self.say_at("captive", Some(who), Some(middle(t)));
                         }
                         Ground::Room(Room::Graveyard) => {
                             self.bodies.remove(at);
@@ -170,7 +174,7 @@ impl Keep {
         })
     }
 
-    fn dig(&mut self, i: usize, t: IVec2, by: f32) {
+    pub(crate) fn dig(&mut self, i: usize, t: IVec2, by: f32) {
         let Some(c) = self.map.cell(t) else { return };
         let before = c.work;
         c.work -= by;
@@ -249,7 +253,7 @@ impl Keep {
             .map(|b| (b.id, b.pos.floor().as_ivec2()))
             .next();
         if let Some((b, at)) = body
-            && self.send(i, |t| t == at)
+            && self.send(i, |_, t| t == at)
         {
             self.units[i].goal = Goal::Fetch(b);
             return;
@@ -307,7 +311,7 @@ impl Keep {
         let on = self.units[i].on();
         let to = on + IVec2::new(self.rng.below(7) as i32 - 3, self.rng.below(7) as i32 - 3);
         let quiet = matches!(self.map.ground(to), Ground::Floor | Ground::Room(_));
-        if quiet && self.send(i, |t| t == to) {
+        if quiet && self.send(i, |_, t| t == to) {
             // Not all the way across the dungeon to get round a wall.
             if self.units[i].way.len() > 9 {
                 self.units[i].way.clear();

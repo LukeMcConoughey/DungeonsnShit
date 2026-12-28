@@ -13,13 +13,16 @@ mod imps;
 pub mod map;
 mod minds;
 mod path;
+mod plans;
 mod spells;
 mod works;
 pub mod world;
 
-pub use def::{KeepDef, Kind, Room, Spell, Trap, What};
+pub use def::{KeepDef, Kind, Room, Spell, Temper, Trap, What};
 pub use map::{Cell, Dungeon, Ground, SIZE};
-pub use world::{Body, Command, Doing, Event, Keep, Outcome, Shot, Side, Unit};
+pub use plans::POSSESSION;
+pub use works::{blood, ransom};
+pub use world::{Body, Charter, Command, Doing, Event, Keep, Outcome, Plan, Sentence, Shot, Side, Unit};
 
 /// Steps in a second.
 pub const TICKS: u32 = 20;

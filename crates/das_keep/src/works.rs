@@ -4,7 +4,7 @@ use crate::{
     DT,
     def::{Kind, Room, Trap, What},
     map::{Dungeon, Ground, between, middle, tile},
-    world::{Boulder, Event, Field, Keep, Side},
+    world::{Boulder, Event, Field, Keep, Sentence, Side},
 };
 use glam::{IVec2, Vec2};
 
@@ -83,11 +83,15 @@ impl Keep {
         self.pay();
         self.traps();
         self.rack();
-        let ready = self.def.research.get(self.learned).filter(|r| self.study >= r.study);
-        if let Some(what) = ready.map(|r| r.what) {
+        if let Some((what, _)) = self.studying().filter(|s| s.1 >= 1.0) {
             self.study = 0.0;
-            self.learned += 1;
             self.known.push(what);
+            if let What::Craft(c) = what {
+                for (stat, by) in self.def.crafts[usize::from(c)].gives.clone() {
+                    self.give(stat, by);
+                }
+            }
+            self.topic = self.offer().first().copied();
             let name = self.def.name(what).to_owned();
             self.events.push(Event::Learned(what));
             self.say("learned", Some(name));
@@ -100,11 +104,8 @@ impl Keep {
             return;
         }
         self.payday = self.def.payday;
-        let owed: Vec<(u32, u32)> = self
-            .minions()
-            .map(|u| (u.id, self.def.creature(u.kind).wage * (2 + u32::from(u.level)) / 3))
-            .filter(|w| w.1 > 0)
-            .collect();
+        let owed: Vec<(u32, u32)> =
+            self.minions().map(|u| (u.id, self.wage(u))).filter(|w| w.1 > 0).collect();
         if owed.is_empty() {
             return;
         }
@@ -127,10 +128,14 @@ impl Keep {
             }
             let (t, came) = (u.on(), u.dir);
             let c = self.map.get(t);
-            let Some(trap) = c.trap.filter(|_| c.rest <= 0.0) else { continue };
-            let (damage, rest) = (self.def.trap(trap).damage, self.def.trap(trap).rest);
+            let Some(trap) = c.trap.filter(|k| c.rest <= 0.0 && *k != Trap::Door) else { continue };
+            if self.sees_through(i, t) {
+                continue;
+            }
+            let (damage, rest) = (self.def.trap(trap).damage * self.gifts.trap, self.def.trap(trap).rest);
             self.events.push(Event::Sprung { trap, at: t });
             match trap {
+                Trap::Door => {}
                 Trap::Spikes => {
                     for j in 0..self.units.len() {
                         if self.units[j].side == Side::Heroes && self.units[j].on() == t {
@@ -145,6 +150,7 @@ impl Keep {
                     total: 2.0,
                     damage,
                     pull: 0.0,
+                    theirs: false,
                 }),
                 Trap::Boulder => {
                     // Straight back at whoever set it off.
@@ -165,7 +171,7 @@ impl Keep {
                 c.rest = rest;
             }
         }
-        let damage = self.def.trap(Trap::Boulder).damage;
+        let damage = self.def.trap(Trap::Boulder).damage * self.gifts.trap;
         for mut b in std::mem::take(&mut self.boulders) {
             b.pos += b.dir * 6.5 * DT;
             for j in 0..self.units.len() {
@@ -186,20 +192,45 @@ impl Keep {
     }
 
     fn rack(&mut self) {
-        let mut turned = Vec::new();
+        let mut room = self.def.max_minions.saturating_sub(self.minions().count());
+        let mut done = Vec::new();
         for b in &mut self.bodies {
             if let Some(t) = &mut b.racked {
                 *t += DT / TURNING;
-                if *t >= 1.0 {
-                    turned.push((b.id, b.kind, b.level, b.pos));
+                // Nobody changes sides while there is no room on the other one.
+                let turning = b.sentence == Sentence::Turn;
+                if *t >= 1.0 && (!turning || room > 0) {
+                    room -= usize::from(turning);
+                    done.push(b.id);
                 }
             }
         }
-        for (id, kind, level, pos) in turned {
-            self.bodies.retain(|b| b.id != id);
-            let id = self.spawn(kind, Side::Keeper, pos, level);
-            self.events.push(Event::Rose { id, pos });
-            self.say("turned", None);
+        for id in done {
+            let Some(at) = self.bodies.iter().position(|b| b.id == id) else { continue };
+            let b = self.bodies.remove(at);
+            let who = crate::world::title(&self.def, b.kind, &b.name);
+            self.events.push(Event::Judged { sentence: b.sentence, pos: b.pos });
+            match b.sentence {
+                Sentence::Turn => {
+                    let id = self.spawn(b.kind, Side::Keeper, b.pos, b.level);
+                    if let Some(u) = self.unit_mut(id) {
+                        u.name = b.name;
+                    }
+                    self.events.push(Event::Rose { id, pos: b.pos });
+                    self.note(format!("{who} changed sides."), Some(b.pos));
+                    self.say_at("turned", Some(who), Some(b.pos));
+                }
+                Sentence::Ransom => {
+                    self.bank(None, ransom(b.level));
+                    self.note(format!("{who} was sold back to the family."), Some(b.pos));
+                    self.say_at("ransomed", Some(who), Some(b.pos));
+                }
+                Sentence::Bleed => {
+                    self.mana = (self.mana + blood(b.level)).min(self.def.mana_cap);
+                    self.note(format!("{who} went into the heart."), Some(b.pos));
+                    self.say_at("bled", Some(who), Some(b.pos));
+                }
+            }
         }
     }
 
@@ -215,4 +246,16 @@ impl Keep {
             }
         }
     }
+}
+
+/// What a family pays to have one of them back.
+#[must_use]
+pub fn ransom(level: u8) -> u32 {
+    200 + 90 * u32::from(level)
+}
+
+/// How much mana there is in a hero.
+#[must_use]
+pub fn blood(level: u8) -> f32 {
+    150.0 + 45.0 * f32::from(level)
 }

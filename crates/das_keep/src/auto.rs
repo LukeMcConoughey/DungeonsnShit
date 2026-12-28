@@ -110,7 +110,7 @@ impl Auto {
         let at = foe.pos;
         let crowd = k.within(at, 2.5, Side::Heroes).len();
         let friends = k.within(at, 3.0, Side::Keeper);
-        let rich = |s: Spell, level: u8| k.knows(What::Spell(s)) && k.mana >= k.def.price(s, level);
+        let rich = |s: Spell, level: u8| k.knows(What::Spell(s)) && k.mana >= k.price(s, level);
         if k.banner.is_none() && rich(Spell::Rally, 1) && k.minions().count() > 1 {
             out.push(Command::Cast { spell: Spell::Rally, level: 1, at });
         } else if crowd >= 3 && rich(Spell::Hellmouth, 2) {
@@ -167,12 +167,13 @@ pub struct Report {
     pub gold: u32,
     pub heart: f32,
     pub learned: usize,
+    pub escaped: usize,
 }
 
 /// Plays a whole game without anybody watching.
 #[must_use]
-pub fn play(def: std::sync::Arc<crate::KeepDef>, seed: u64, limit: f32, idle: bool) -> Report {
-    let mut k = Keep::new(def, seed);
+pub fn play(def: std::sync::Arc<crate::KeepDef>, charter: crate::Charter, limit: f32, idle: bool) -> Report {
+    let mut k = Keep::found(def, charter);
     let mut auto = Auto { idle, ..Auto::default() };
     while k.outcome == crate::Outcome::Going && k.time < limit {
         for c in auto.think(&k) {
@@ -189,6 +190,7 @@ pub fn play(def: std::sync::Arc<crate::KeepDef>, seed: u64, limit: f32, idle: bo
         minions: k.minions().filter(|u| u.kind != Kind::Imp).count(),
         gold: k.gold(),
         heart: k.heart,
-        learned: k.learned,
+        learned: k.known.len() - k.def.known.len(),
+        escaped: k.escaped.len(),
     }
 }

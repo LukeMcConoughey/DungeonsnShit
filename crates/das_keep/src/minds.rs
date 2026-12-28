@@ -2,9 +2,9 @@
 
 use crate::{
     DT,
-    def::{Kind, Room},
+    def::{Kind, Room, Temper},
     map::{Ground, middle},
-    world::{Doing, Event, Goal, Keep, Mark, Side, beside_heart, lesson, vigour},
+    world::{Doing, Event, Goal, Keep, Mark, Plan, beside_heart, lesson, vigour},
 };
 use glam::IVec2;
 
@@ -24,7 +24,12 @@ impl Keep {
             .filter(|e| e.side != u.side && e.alive() && !e.held())
             .map(|e| {
                 // Imps are beneath notice while there is anything else.
-                let dull = if e.kind == Kind::Imp { 3.0 } else { 0.0 };
+                let dull = match (e.kind, u.plan) {
+                    (Kind::Imp, _) => 3.0,
+                    // Hunters know whose magic it is.
+                    (Kind::Necromancer | Kind::Archer, Plan::Hunt) => -3.5,
+                    _ => 0.0,
+                };
                 (e.pos.distance(u.pos) + dull, e)
             })
             .filter(|(d, e)| *d < sight && self.map.sees(u.pos, e.pos))
@@ -61,10 +66,9 @@ impl Keep {
         if self.units[i].think <= 0.0 || self.units[i].way.is_empty() {
             self.units[i].think = THOUGHT;
             let there = to.floor().as_ivec2();
-            let map = self.map.clone();
             let found = match at {
-                Mark::Unit(_) => self.send(i, |t| t == there),
-                Mark::Heart => self.send(i, |t| beside_heart(&map, t)),
+                Mark::Unit(_) => self.send(i, |_, t| t == there),
+                Mark::Heart => self.send(i, beside_heart),
             };
             if !found {
                 return false;
@@ -86,12 +90,20 @@ impl Keep {
         let guarding = matches!(u.goal, Goal::Guard(_));
         if !undead {
             let (hunger, tired) = (self.def.hunger, self.def.tiredness);
+            let (appetite, grudge) = (self.gifts.appetite, self.gifts.resentment);
             let u = &mut self.units[i];
-            u.hunger += DT / hunger;
-            u.tired += DT / tired;
+            u.hunger += DT / hunger * appetite * if u.temper == Temper::Gluttonous { 1.5 } else { 1.0 };
+            u.tired += DT / tired * if u.temper == Temper::Idle { 1.6 } else { 1.0 };
+            let grudge = grudge.max(0.5)
+                * match u.temper {
+                    Temper::Loyal => 0.35,
+                    Temper::Idle => 0.6,
+                    Temper::Sour => 1.6,
+                    _ => 1.0,
+                };
             // Nothing makes up for an empty stomach or a cold floor.
             let sour = (u.hunger > 1.35) as u8 + (u.lair.is_none() && u.tired > 1.0) as u8;
-            u.gripe = (u.gripe + DT * (f32::from(sour) / 110.0 - 0.002)).max(0.0);
+            u.gripe = (u.gripe + DT * (f32::from(sour) / 110.0 * grudge - 0.002)).max(0.0);
         }
         let quiet = !matches!(self.units[i].goal, Goal::Fight(_));
         if self.units[i].think <= 0.0 && quiet {
@@ -109,6 +121,7 @@ impl Keep {
         if let Goal::Fight(at) = self.units[i].goal {
             if !self.engage(i, at) {
                 self.idle(i);
+                self.units[i].think = 0.4;
             }
             return;
         }
@@ -166,7 +179,7 @@ impl Keep {
                         self.units[i].think = 1.0;
                         return;
                     }
-                    self.learn(i, 2.0);
+                    self.learn(i, if self.units[i].temper == Temper::Greedy { 2.8 } else { 2.0 });
                 }
             }
             Goal::Study(t) if on == t && self.map.ground(t) == Ground::Room(Room::Library) => {
@@ -177,8 +190,10 @@ impl Keep {
                     Kind::Pilgrim => 0.7,
                     _ => 0.4,
                 };
-                self.study += DT * bright * (0.9 + 0.1 * f32::from(u.level));
-                if self.learned >= self.def.research.len() || u.hunger > 1.0 || u.tired > 1.0 {
+                let bright = bright * if u.temper == Temper::Bookish { 1.6 } else { 1.0 };
+                let done = u.hunger > 1.0 || u.tired > 1.0;
+                self.study += DT * bright * (0.9 + 0.1 * f32::from(u.level)) * self.gifts.study;
+                if done || !self.curious() {
                     self.idle(i);
                 }
             }
@@ -193,7 +208,9 @@ impl Keep {
             Goal::Guard(_) => self.units[i].doing = Doing::Idle,
             Goal::Leave => {
                 let id = self.units[i].id;
-                self.say("leaving", None);
+                let (who, pos) = (self.called(id), self.units[i].pos);
+                self.note(format!("{who} walked out."), Some(pos));
+                self.say_at("leaving", Some(who), Some(pos));
                 // Gone, not dead: nobody gets a body out of it.
                 self.units[i].health = 0.0;
                 self.units[i].expires = Some(0.0);
@@ -214,7 +231,7 @@ impl Keep {
         {
             return;
         }
-        if self.send(i, |t| (t - to).abs().max_element() <= 1) {
+        if self.send(i, |_, t| (t - to).abs().max_element() <= 1) {
             self.units[i].goal = Goal::Rally(to);
         }
     }
@@ -258,7 +275,7 @@ impl Keep {
             let (hurt, hunger, tired, lair) = (u.health < u.max_health * 0.55, u.hunger, u.tired, u.lair);
             if gripe >= 1.0 {
                 let door = self.map.portal;
-                if self.send(i, |t| t == door) {
+                if self.send(i, |_, t| t == door) {
                     self.units[i].goal = Goal::Leave;
                     return;
                 }
@@ -274,7 +291,7 @@ impl Keep {
             if hurt || tired > 0.95 || lair.is_none() {
                 let bed = match lair.filter(|t| self.map.ground(*t) == Ground::Room(Room::Lair)) {
                     Some(t) => {
-                        let ok = self.send(i, |s| s == t);
+                        let ok = self.send(i, |_, s| s == t);
                         if ok {
                             self.units[i].goal = Goal::Sleep(t);
                         }
@@ -293,8 +310,9 @@ impl Keep {
                 }
             }
         }
-        let scholar = matches!(kind, Kind::Necromancer | Kind::Ashcaller | Kind::Pilgrim);
-        let studious = kind.reads() && self.learned < self.def.research.len() && !undead;
+        let bookish = self.units[i].temper == Temper::Bookish;
+        let scholar = bookish || matches!(kind, Kind::Necromancer | Kind::Ashcaller | Kind::Pilgrim);
+        let studious = (kind.reads() || bookish) && self.curious() && !undead;
         if studious && (scholar || self.rng.chance(0.4)) && self.visit(i, Room::Library, Goal::Study) {
             return;
         }
@@ -320,36 +338,11 @@ impl Keep {
         }
         u.xp = 0.0;
         u.level += 1;
-        let full = self.def.creature(u.kind).health * vigour(u.level);
+        // Whatever else makes them healthier still counts.
+        let full = u.max_health * vigour(u.level) / vigour(u.level - 1);
         u.health += full - u.max_health;
         u.max_health = full;
         let (id, pos) = (u.id, u.pos);
         self.events.push(Event::Levelled { id, pos });
-    }
-
-    pub(crate) fn hero(&mut self, i: usize) {
-        if self.units[i].think <= 0.0 {
-            // A hero already digging does not look round quite so often.
-            if !matches!(self.units[i].goal, Goal::Fight(Mark::Unit(_))) {
-                let prey = self.prey(i, 4.5);
-                self.units[i].goal = Goal::Fight(prey.map_or(Mark::Heart, Mark::Unit));
-                if prey.is_some() {
-                    self.units[i].way.clear();
-                }
-            }
-        }
-        let Goal::Fight(at) = self.units[i].goal else {
-            self.units[i].goal = Goal::Fight(Mark::Heart);
-            return;
-        };
-        if !self.engage(i, at) {
-            self.idle(i);
-        } else if self.units[i].side == Side::Heroes && at == Mark::Heart {
-            // The way to the heart changes slowly. Think about it less.
-            let u = &mut self.units[i];
-            if u.think > 0.0 && u.think < DT * 1.5 && !u.way.is_empty() {
-                u.think = 0.0;
-            }
-        }
     }
 }

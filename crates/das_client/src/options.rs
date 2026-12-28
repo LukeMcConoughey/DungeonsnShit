@@ -150,7 +150,11 @@ fn take_shots(
             *taken += 1;
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-    } else if times.last().is_some_and(|last| t > last + 3.0) {
+    } else if times.last().is_some_and(|last| {
+        // Slow machines take a while to write the last one down.
+        let saved = (0..times.len()).all(|i| dir.join(format!("shot-{i:02}.png")).exists());
+        t > last + if saved { 2.0 } else { 40.0 }
+    }) {
         exit.write(AppExit::Success);
     }
 }

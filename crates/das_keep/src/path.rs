@@ -1,6 +1,9 @@
 //! Finding the way, and finding the nearest thing worth going to.
 
-use crate::map::{AROUND, Dungeon, Ground, SIZE};
+use crate::{
+    def::Trap,
+    map::{AROUND, Dungeon, Ground, SIZE},
+};
 use glam::IVec2;
 use std::{cmp::Reverse, collections::BinaryHeap};
 
@@ -14,7 +17,10 @@ pub enum Walker {
 }
 
 fn step_cost(d: &Dungeon, t: IVec2, who: Walker) -> Option<u32> {
-    match d.ground(t) {
+    let c = d.get(t);
+    match c.ground {
+        // Doors open for whoever lives there.
+        _ if c.trap == Some(Trap::Door) && who == Walker::Invader => Some(120),
         Ground::Water => Some(16),
         g if g.open() => Some(10),
         Ground::Earth | Ground::Gold if who == Walker::Invader => Some(70),

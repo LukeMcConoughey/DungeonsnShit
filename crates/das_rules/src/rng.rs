@@ -4,7 +4,7 @@
 //! dependency update, so the generator is owned by the project rather than
 //! borrowed from a crate whose stream may change between versions.
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pcg32 {
     state: u64,
     inc: u64,

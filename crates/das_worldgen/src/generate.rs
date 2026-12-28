@@ -370,13 +370,18 @@ fn add_secrets(map: &mut TileMap, rng: &mut Pcg32, rooms: &mut Vec<Room>) {
         }
         let depth = host.depth;
         let min = centre - IVec2::splat(SIZE / 2);
+        // The rock may be a rounded corner of a room that is there already.
+        let new = Room { min, size: IVec2::splat(SIZE), role: RoomRole::Secret, depth };
+        if rooms.iter().any(|r| r.gap(&new) < 0) {
+            continue;
+        }
         for y in 0..SIZE {
             for x in 0..SIZE {
                 map.set(min + IVec2::new(x, y), Tile::Floor);
             }
         }
         map.set(door, Tile::Cracked);
-        rooms.push(Room { min, size: IVec2::splat(SIZE), role: RoomRole::Secret, depth });
+        rooms.push(new);
     }
 }
 
@@ -572,6 +577,18 @@ mod tests {
         let b = generate(&DB.biomes[0], 1234, 1);
         assert_eq!(a.checksum(), b.checksum());
         assert_ne!(a.checksum(), generate(&DB.biomes[0], 1235, 1).checksum());
+    }
+
+    #[test]
+    fn secrets_stay_out_of_other_rooms() {
+        // The first seed once put one in the rounded corner of the last vault.
+        for seed in (4_121_288_413_061_057_486..).take(60) {
+            let floor = generate(&DB.biomes[0], seed, 3);
+            for s in floor.rooms.iter().filter(|r| r.role == RoomRole::Secret) {
+                let others = floor.rooms.iter().filter(|r| r.min != s.min);
+                assert!(others.into_iter().all(|r| r.gap(s) >= 0), "seed {seed}");
+            }
+        }
     }
 
     proptest! {

@@ -62,6 +62,11 @@ Add an entry to `biomes.ron`. The generator, renderer palette and music read fro
 several is the one missing piece: `Simulation::enter_floor` and the client both use the first biome.
 Carry a biome index in `Run` and in the floor message when the second one arrives.
 
+## The Keeper's game
+
+Rooms, traps, spells, creatures, waves, research and everything the voice says are in `assets/content/keep.ron`.
+`cargo run --release -p das_keep --example tally 40` plays 40 games and says how they went.
+
 ## A dungeon lord
 
 The seams already in place, and what is left to do:

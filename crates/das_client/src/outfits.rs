@@ -294,6 +294,59 @@ pub fn monster(figure: Figure) -> Outfit {
     }
 }
 
+/// Everybody in the Keeper's dungeon. Drawn a little larger than life, since
+/// they are looked at from the ceiling.
+pub fn kept(kind: das_keep::Kind) -> Outfit {
+    use das_keep::Kind;
+    const LARGER: f32 = 1.18;
+    let one = |o: Outfit, attack: Attack| Outfit {
+        scale: o.scale * LARGER,
+        manner: Manner { attacks: vec![attack], ..o.manner },
+        ..o
+    };
+    let same = |o: Outfit| Outfit { scale: o.scale * LARGER, ..o };
+    match kind {
+        Kind::Imp => Outfit {
+            figure: "Imp",
+            held: vec![right("Pickaxe", 1.15, 0.5)],
+            manner: Manner {
+                idle: "Unarmed_Idle",
+                walk: "Walking_C",
+                run: "Running_C",
+                stride: 3.6,
+                attacks: vec![attack("2H_Melee_Attack_Chop", 0.82)],
+                stoop: 0.30,
+                unrest: 1.3,
+                ..HERO_MANNER
+            },
+            scale: 0.80,
+            glow: 5.0,
+            rim: LinearRgba::new(1.0, 0.45, 0.25, 0.30),
+            bony: false,
+        },
+        Kind::Ghoul => one(
+            monster(Figure::Ghoul),
+            attacks("Unarmed_Melee_Attack_Punch_A", 0.5, "Unarmed_Melee_Attack_Punch_B", 0.5),
+        ),
+        Kind::Skeleton => same(monster(Figure::Skeleton)),
+        Kind::Archer => same(monster(Figure::Archer)),
+        Kind::Bloater => same(monster(Figure::Bloater)),
+        Kind::Necromancer => same(monster(Figure::Necromancer)),
+        Kind::Knight => same(monster(Figure::Knight)),
+        // Whoever would come. The relic is a club.
+        Kind::Pilgrim => Outfit {
+            held: vec![right("FuneralStaff", 0.9, 1.0)],
+            scale: 0.92 * LARGER,
+            glow: 1.0,
+            ..one(hero(1), attacks("1H_Melee_Attack_Chop", 0.6, "1H_Melee_Attack_Slice_Diagonal", 0.4))
+        },
+        Kind::Warden => same(hero(0)),
+        Kind::Ashcaller => same(hero(1)),
+        Kind::Gravestalker => same(hero(2)),
+        Kind::Lord => Outfit { scale: 1.45 * LARGER, ..same(monster(Figure::King)) },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,7 +364,7 @@ mod tests {
             Figure::Knight,
             Figure::King,
         ];
-        for o in (0..3).map(hero).chain(monsters.map(monster)) {
+        for o in (0..3).map(hero).chain(monsters.map(monster)).chain(das_keep::Kind::ALL.map(kept)) {
             assert!(pack.figure(o.figure).is_some(), "no figure {}", o.figure);
             for h in &o.held {
                 assert!(pack.prop(h.prop).is_some(), "no prop {}", h.prop);

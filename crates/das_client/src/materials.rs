@@ -23,6 +23,8 @@ pub struct StoneLook {
     pub moss: LinearRgba,
     /// Relief strength, dampness, depth before darkness, brightness of embers.
     pub look: Vec4,
+    /// Light it gives off by itself, and how much.
+    pub tint: Vec4,
 }
 
 /// Weathers architecture: grain, moss, puddles and darkness below.

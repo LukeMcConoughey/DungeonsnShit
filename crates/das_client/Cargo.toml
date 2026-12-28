@@ -17,6 +17,7 @@ workspace = true
 das_rules.workspace = true
 das_worldgen.workspace = true
 das_sim.workspace = true
+das_keep.workspace = true
 das_net.workspace = true
 das_art.workspace = true
 serde.workspace = true

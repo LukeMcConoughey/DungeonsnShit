@@ -6,7 +6,7 @@ use crate::{
     fiends::bone,
     form::{Form, all as join, ball, block, chain, drum, egg, limb, noise, rough, v},
     heroes::{claw, jaw, skull},
-    look, map,
+    keep, look, map,
     paint::{BONE, BRASS, CORPSE, IRON, LEATHER, Paint, STONE, ember},
     rites, spoils, things,
 };
@@ -568,14 +568,134 @@ pub fn all() -> Vec<Picture> {
     models.extend(rites::all());
     models.extend(things::all());
     models.extend(spoils::all());
+    models.extend(keep::all());
     let mut wanted = stills();
     wanted.extend(goods());
+    wanted.extend(works());
     models.retain(|m| wanted.iter().any(|s| s.parts.iter().any(|p| p.0 == m.name)));
     let props: HashMap<String, Shape> = crate::cast(models).into_iter().map(|(m, s)| (m.name, s)).collect();
-    map(&wanted, |s| develop(s, &props))
+    let mut all = map(&wanted, |s| compose(s, &props));
+    all.extend(portraits());
+    all
 }
 
-fn develop(s: &Still, props: &HashMap<String, Shape>) -> Picture {
+/// Everybody who can work for the Keeper, or against, from the chest up.
+fn portraits() -> Vec<Picture> {
+    let sitters = [
+        ("Imp", "keep/imp", FIRE, "Unarmed_Idle", 0.56),
+        ("Ghoul", "keep/ghoul", BLOOD, "Unarmed_Idle", 0.44),
+        ("Soldier", "keep/skeleton", DUST, "Idle_Combat", 0.44),
+        ("Hanged", "keep/archer", DUST, "Idle_Combat", 0.44),
+        ("Bloater", "keep/bloater", BILE, "Unarmed_Idle", 0.52),
+        ("Mourner", "keep/necromancer", COLD, "Idle", 0.46),
+        ("TombKnight", "keep/knight", FIRE, "2H_Melee_Idle", 0.50),
+        ("Warden", "keep/warden", COLD, "Idle", 0.46),
+        ("Ashcaller", "keep/ashcaller", FIRE, "Idle", 0.46),
+        ("Ashcaller", "keep/pilgrim", DUST, "Unarmed_Idle", 0.46),
+        ("Gravestalker", "keep/gravestalker", BILE, "Idle", 0.46),
+        ("King", "keep/lord", BLOOD, "2H_Melee_Idle", 0.50),
+    ];
+    let mut models = crate::heroes::all();
+    models.extend(crate::fiends::all());
+    models.extend(keep::all());
+    models.retain(|m| m.skinned && sitters.iter().any(|s| s.0 == m.name));
+    let cast = crate::cast(models);
+    map(&sitters, |(figure, name, haze, clip, share)| {
+        let Some((_, shape)) = cast.iter().find(|(m, _)| m.name == *figure) else {
+            panic!("{name} needs a {figure}")
+        };
+        let mut shape = shape.clone();
+        look::pose(&mut shape, clip, 0.4);
+        shape.transform(Mat4::from_rotation_y(0.45));
+        let high = shape.positions.iter().map(|p| p[1]).fold(0.0, f32::max);
+        let span = high * share;
+        develop(name, *haze, &shape, 0.10, Vec3::new(0.02, high - span * 0.46, 0.0), span)
+    })
+}
+
+/// The Keeper's rooms, traps and spells. Rooms are seen from above, like the
+/// real ones.
+fn works() -> Vec<Still> {
+    const UP: [f32; 3] = [0.0; 3];
+    let turned = [0.0, 0.6, 0.0];
+    vec![
+        still(
+            "keep/hoard",
+            DUST,
+            [("floor_vault", [0.0; 3], turned, 1.0), ("hoard_large", [0.0; 3], turned, 1.05)],
+        ),
+        still("keep/lair", DUST, [("floor_straw", [0.0; 3], turned, 1.0), ("nest", [0.0; 3], turned, 1.0)]),
+        still(
+            "keep/larder",
+            BLOOD,
+            [
+                ("floor_planks", [0.0; 3], turned, 1.0),
+                ("larder", [-0.35, 0.0, -0.35], turned, 1.25),
+                ("rat", [0.35, 0.0, 0.35], [0.0, -0.5, 0.0], 1.7),
+            ],
+        ),
+        still(
+            "keep/training",
+            FIRE,
+            [("floor_sand", [0.0; 3], turned, 1.0), ("dummy", [0.0; 3], [0.0, 0.3, 0.0], 1.0)],
+        ),
+        still(
+            "keep/library",
+            COLD,
+            [
+                ("floor_chequer", [0.0; 3], turned, 1.0),
+                ("bookcase", [-0.15, 0.0, -0.40], turned, 0.95),
+                ("lectern", [0.45, 0.0, 0.45], [0.0, 0.4, 0.0], 0.75),
+            ],
+        ),
+        still(
+            "keep/graveyard",
+            BILE,
+            [("floor_grave", [0.0; 3], turned, 1.0), ("headstone", [-0.30, 0.0, -0.45], turned, 1.35)],
+        ),
+        still(
+            "keep/torture",
+            BLOOD,
+            [("floor_drain", [0.0; 3], turned, 1.0), ("rack", [0.0; 3], turned, 1.0)],
+        ),
+        still(
+            "keep/guard",
+            FIRE,
+            [("floor_guard", [0.0; 3], turned, 1.0), ("brazier", [0.0; 3], turned, 1.3)],
+        ),
+        still("keep/spikes", BLOOD, one("spikes", [0.35, 0.5, 0.0])),
+        still("keep/vent", FIRE, [("vent", [0.0; 3], UP, 1.0), ("fire", [0.0, 0.15, 0.0], UP, 1.1)]),
+        still("keep/boulder", DUST, one("boulder", [0.3, 0.5, 0.2])),
+        still("keep/spell_imp", FIRE, one("Pickaxe", [0.1, 0.9, -0.7])),
+        still("keep/spell_bolt", STORM, one("coldfire", [0.0, 0.0, 0.15])),
+        still("keep/spell_mend", BLOOD, one("heart", [0.0, 0.3, 0.0])),
+        still("keep/spell_frenzy", BLOOD, one("grin", [0.05, 0.5, 0.0])),
+        still("keep/spell_rally", FIRE, one("war_banner", [0.0, 0.5, 0.0])),
+        still(
+            "keep/spell_cavein",
+            DUST,
+            [
+                ("boulder", [-0.30, 0.35, 0.0], [0.4, 0.2, 0.3], 0.60),
+                ("boulder", [0.38, -0.05, 0.15], [1.4, 1.2, 0.3], 0.45),
+                ("boulder", [0.25, 0.72, -0.1], [2.4, 0.2, 1.3], 0.32),
+            ],
+        ),
+        still("keep/spell_raise", COLD, one("hand_cast", [1.25, 0.0, 0.0])),
+        still(
+            "keep/spell_hellmouth",
+            FIRE,
+            [
+                ("fire", [-0.30, 0.0, 0.0], UP, 0.8),
+                ("fire", [0.0, 0.0, -0.1], [0.0, 1.0, 0.0], 1.25),
+                ("fire", [0.32, 0.0, 0.1], [0.0, 2.0, 0.0], 0.75),
+            ],
+        ),
+        still("keep/dig", DUST, one("gold_a", [0.0, 0.6, 0.0])),
+        still("keep/sell", DUST, one("hoard_small", [0.0, 0.3, 0.0])),
+    ]
+}
+
+fn compose(s: &Still, props: &HashMap<String, Shape>) -> Picture {
     let mut scene = Shape::default();
     for (name, at, turn, size) in &s.parts {
         let Some(prop) = props.get(*name) else { panic!("{} needs a {name}", s.name) };
@@ -587,8 +707,8 @@ fn develop(s: &Still, props: &HashMap<String, Shape>) -> Picture {
         ));
         scene.append(&prop);
     }
-    const PITCH: f32 = 0.22;
-    let tilt = Mat4::from_rotation_x(PITCH);
+    let pitch = if s.parts.iter().any(|p| p.0.starts_with("floor_")) { 0.62 } else { 0.22 };
+    let tilt = Mat4::from_rotation_x(pitch);
     let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
     for p in &scene.positions {
         let p = tilt.transform_point3(Vec3::from(*p));
@@ -599,8 +719,13 @@ fn develop(s: &Still, props: &HashMap<String, Shape>) -> Picture {
     let wide = hi - lo;
     let span = wide.x.max(wide.y).min(wide.x.min(wide.y) * 1.9) * 1.10;
     let centre = tilt.inverse().transform_point3((lo + hi) * 0.5);
+    develop(s.name, s.haze, &scene, pitch, centre, span)
+}
+
+/// Photographs a scene, and puts smoke behind it.
+fn develop(name: &str, haze: [f32; 3], scene: &Shape, pitch: f32, centre: Vec3, span: f32) -> Picture {
     let n = SIZE * FINE;
-    let (rgb, solid) = look::photograph(&scene, 0.0, PITCH, n, centre, span);
+    let (rgb, solid) = look::photograph(scene, 0.0, pitch, n, centre, span);
     let mut out = Vec::with_capacity(SIZE * SIZE * 3);
     for y in 0..SIZE {
         for x in 0..SIZE {
@@ -616,14 +741,14 @@ fn develop(s: &Still, props: &HashMap<String, Shape>) -> Picture {
             (c, a) = (c / share, a / share);
             // Smoke behind, brightest behind the middle, black at the corners.
             let q = Vec3::new(x as f32, y as f32, 0.0) / SIZE as f32 * 2.0 - Vec3::new(1.0, 1.0, 0.0);
-            let smoke = rough(q * 1.6 + s.name.len() as f32, 21) * 0.5 + 0.5;
+            let smoke = rough(q * 1.6 + name.len() as f32, 21) * 0.5 + 0.5;
             let fade = (1.15 - q.length() * 0.85).clamp(0.0, 1.0);
-            let back = Vec3::from(s.haze) * (0.015 + 0.22 * smoke * smoke * fade * fade);
+            let back = Vec3::from(haze) * (0.015 + 0.22 * smoke * smoke * fade * fade);
             let scratch = 1.0 - 0.25 * (noise(q * Vec3::new(3.0, 40.0, 1.0), 5) - 0.35).max(0.0);
             let lit = (c + back * (1.0 - a)) * scratch * (0.35 + 0.65 * fade.sqrt());
             let lit = (lit / (lit + 0.62) * 1.30).powf(1.0 / 2.2);
             out.extend(lit.to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8));
         }
     }
-    Picture { name: s.name.to_owned(), size: SIZE as u16, rgb: out }
+    Picture { name: name.to_owned(), size: SIZE as u16, rgb: out }
 }

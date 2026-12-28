@@ -10,6 +10,7 @@ pub mod arms;
 pub mod fiends;
 pub mod form;
 pub mod heroes;
+pub mod keep;
 pub mod look;
 pub mod mesh;
 pub mod paint;
@@ -160,6 +161,7 @@ pub fn models() -> Vec<Model> {
     all.extend(rooms::all());
     all.extend(rites::all());
     all.extend(things::all());
+    all.extend(keep::all());
     all
 }
 

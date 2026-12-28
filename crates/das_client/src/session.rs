@@ -102,7 +102,7 @@ pub fn plugin(app: &mut App) {
 fn start_from_options(options: Res<Options>, mut start: MessageWriter<Start>) {
     if let Some(address) = options.connect {
         start.write(Start::Join { class: options.class, address });
-    } else if options.autoplay {
+    } else if options.autoplay && !options.keeper {
         start.write(Start::Solo { class: options.class });
     }
 }

@@ -20,6 +20,8 @@ struct Stone {
     moss: vec4<f32>,
     // x: relief strength, y: how damp, z: how far down walls stay visible, w: brightness of embers.
     look: vec4<f32>,
+    // Light it gives off by itself: rgb, and how much.
+    tint: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> stone: Stone;
@@ -98,6 +100,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         glow = in.color.rgb * stone.look.w * breath;
         color = vec3(0.0);
     }
+    // Marked by the Keeper. Beats slowly, and sits in the high parts.
+    let mark = stone.tint.a * (0.72 + 0.28 * sin(globals.time * 3.4));
+    glow += stone.tint.rgb * mark * (0.25 + 0.75 * near.height) * (0.35 + 0.65 * open);
     pbr.material.base_color = vec4(color, 1.0);
     pbr.material.perceptual_roughness = rough;
     pbr.material.metallic = metal(kind, rough);

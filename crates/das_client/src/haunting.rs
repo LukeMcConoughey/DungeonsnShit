@@ -29,9 +29,7 @@ struct Haunts {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PreStartup, compose)
-        .add_systems(Startup, begin)
-        .add_systems(Update, (stir, heed.run_if(resource_changed::<Settings>)));
+    app.add_systems(PreStartup, compose).add_systems(Startup, begin).add_systems(Update, (stir, heed));
 }
 
 fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
@@ -51,20 +49,26 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
 #[derive(Component)]
 struct Drone;
 
-const DRONE: f32 = 0.42;
+/// Barely there. It is meant to be missed when it stops, not noticed while it plays.
+const DRONE: f32 = 0.11;
+/// Seconds for it to come up out of nothing and go away again.
+const TIDE: f32 = 150.0;
+/// How loud everything else in here is.
+const NOISE: f32 = 0.55;
 
 fn begin(mut commands: Commands, haunts: Res<Haunts>) {
     commands.spawn((
         Drone,
         AudioPlayer(haunts.drone.clone()),
-        PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(DRONE), ..default() },
+        PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() },
     ));
 }
 
-/// The drone never ends, so it has to be told when the volume changes.
-fn heed(settings: Res<Settings>, mut drone: Query<&mut AudioSink, With<Drone>>) {
+/// The drone comes and goes, and for more than half the time is not there.
+fn heed(time: Res<Time<Real>>, settings: Res<Settings>, mut drone: Query<&mut AudioSink, With<Drone>>) {
+    let swell = (time.elapsed_secs() / TIDE * TAU - 1.2).sin().max(0.0);
     for mut sink in &mut drone {
-        sink.set_volume(Volume::Linear(DRONE * settings.volume));
+        sink.set_volume(Volume::Linear(DRONE * swell * settings.volume * settings.ambience * 2.0));
     }
 }
 
@@ -76,18 +80,24 @@ struct Unrest {
 
 impl Default for Unrest {
     fn default() -> Self {
-        Self { dice: Pcg32::new(13, 13), wait: 5.0, last: usize::MAX }
+        Self { dice: Pcg32::new(13, 13), wait: 12.0, last: usize::MAX }
     }
 }
 
 /// Lets something make a noise, at no particular time.
-fn stir(mut commands: Commands, time: Res<Time>, haunts: Res<Haunts>, mut unrest: Local<Unrest>) {
+fn stir(
+    mut commands: Commands,
+    time: Res<Time>,
+    settings: Res<Settings>,
+    haunts: Res<Haunts>,
+    mut unrest: Local<Unrest>,
+) {
     let u = &mut *unrest;
     u.wait -= time.delta_secs();
     if u.wait > 0.0 {
         return;
     }
-    u.wait = u.dice.range_f32(5.0, 14.0);
+    u.wait = u.dice.range_f32(16.0, 42.0);
     let total: u32 = haunts.noises.iter().map(|n| n.1).sum();
     let mut pick = u.dice.below(total);
     let mut which = 0;
@@ -107,7 +117,7 @@ fn stir(mut commands: Commands, time: Res<Time>, haunts: Res<Haunts>, mut unrest
         AudioPlayer(sound.clone()),
         PlaybackSettings {
             mode: PlaybackMode::Despawn,
-            volume: Volume::Linear(volume * u.dice.range_f32(0.55, 1.0)),
+            volume: Volume::Linear(volume * NOISE * settings.ambience * 2.0 * u.dice.range_f32(0.5, 1.0)),
             speed: u.dice.range_f32(0.84, 1.08),
             ..default()
         },

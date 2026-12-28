@@ -3,6 +3,32 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version may break
 content files and network compatibility. Clients and servers must match exactly.
 
+## 0.4.0 (28 December 2026)
+
+You are the Keeper. Not compatible with 0.3 online.
+
+**Being the Keeper**
+
+- A new main mode, seen from above: mark earth and gold, and imps dig it, carry it, claim it and wall it in brick
+- Eight rooms: Hoard, Lair, Larder, Training Pit, Library, Graveyard, Rack Room and Guard Post
+- Seven kinds of creature work for you, and four kinds of hero can be talked into it on the rack
+- They want beds, food and wages, and leave if they do not get them
+- A hand that marks, picks up, drops and slaps
+- Eight spells. Hold the button and each one charges twice: a bolt becomes a chain, and then a storm
+- Three traps, a library that works out new things, and eight attacks, the last led by the Lord of the Land
+- Advice for new Keepers in the corner, and a voice with opinions
+
+**Looks**
+
+- 52 new sculpted models and 33 new pictures for the Keeper's world
+- Both modes are much brighter and clearer, with a real key light, shadows, stronger color and far less fog
+- Stone is less green, less wet and easier to read
+
+**Sound**
+
+- The drone is a fraction as loud and silent more than half of the time. Noises come less often
+- "Music and moans" has its own setting, down to nothing
+
 ## 0.3.1 (28 December 2026)
 
 Not compatible with 0.3.0 online.

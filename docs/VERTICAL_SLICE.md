@@ -19,7 +19,7 @@ picked because leaving it out would make the answer meaningless.
 ## Deliberately out
 
 Town and persistent characters (would hide a weak core loop behind progress), more biomes (one good
-one first), controller support, accounts and matchmaking, the dungeon-lord mode, authored music and
+one first), controller support, accounts and matchmaking, playing the Keeper against other people, authored music and
 voice, and saving mid-run. Runs are meant to be short enough not to need it.
 
 ## Done when
@@ -41,6 +41,6 @@ Each ends in a build someone can play.
    first balance pass on human data. Real GPU numbers. Controller support.
 2. **Next, a reason to return.** A small camp between runs, unlockable starting boons, a second biome
    with one new environmental rule, and 12 more legendaries.
-3. **Then, the other chair.** A prototype of the dungeon lord: one player, a budget, a map view and the
-   existing monsters, played over the existing server.
+3. **Then, both chairs at once.** The Keeper is playable alone since 0.4.0. Next, doors, possession of a single
+   minion, and other players as the heroes, over the existing server.
 4. **After that, safe in public.** Encrypted sessions, a lobby, relays so nobody forwards ports, replay audits.

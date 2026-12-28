@@ -49,10 +49,11 @@ struct Lantern;
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (rebuild, flicker, favour, carry_lantern, ripple)
+        (rebuild, flicker, favour, carry_lantern)
             .run_if(in_state(Screen::Game).and_then(resource_exists::<Session>)),
     )
     .add_systems(OnExit(Screen::Game), clear);
+    app.add_systems(Update, ripple.run_if(not(in_state(Screen::Menu))));
 }
 
 fn clear(mut commands: Commands, parts: Query<Entity, With<LevelPart>>) {
@@ -240,7 +241,7 @@ fn crust(heap: &mut Heap, map: &TileMap, min: IVec2) {
                     heap.shape.positions.push(p.to_array());
                     heap.shape.normals.push(n.normalize_or(Vec3::Y).to_array());
                     let k = light * (0.45 + 0.35 * vary(c, 91));
-                    heap.colors.push([0.030 * k, 0.026 * k, 0.026 * k, 0.92]);
+                    heap.colors.push([0.046 * k, 0.033 * k, 0.025 * k, 0.92]);
                     heap.surface.push([earth(light), 1.0]);
                     i
                 })
@@ -288,7 +289,7 @@ fn spawn_lights(
         Lantern,
         PointLight {
             color: Color::srgb(1.0, 0.82, 0.62),
-            intensity: 520_000.0,
+            intensity: 560_000.0,
             range: 17.0,
             radius: 0.2,
             shadow_maps_enabled: settings.quality != Quality::Low,

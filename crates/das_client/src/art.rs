@@ -107,7 +107,7 @@ fn create(
     commands.insert_resource(Art {
         glow: materials.add(StandardMaterial { unlit: true, fog_enabled: false, ..default() }),
         water: materials.add(StandardMaterial {
-            base_color: Color::srgba(0.02, 0.07, 0.09, 0.80),
+            base_color: Color::srgba(0.03, 0.11, 0.14, 0.86),
             normal_map_texture: Some(ripples),
             perceptual_roughness: 0.08,
             reflectance: 0.7,
@@ -165,7 +165,7 @@ fn ripples(size: u32) -> Image {
     let mut data = Vec::with_capacity((size * size * 4) as usize);
     for y in 0..s {
         for x in 0..s {
-            let slope = 3.2;
+            let slope = 6.5;
             let n = Vec3::new(
                 (height(x - 1, y) - height(x + 1, y)) * slope,
                 (height(x, y - 1) - height(x, y + 1)) * slope,

@@ -48,6 +48,8 @@ pub enum Look {
     Embers,
     HealthOrb,
     Projectile(u16),
+    /// Somebody in the Keeper's dungeon.
+    Kept(das_keep::Kind),
 }
 
 /// Everything shared by actors that look alike.
@@ -87,7 +89,7 @@ pub struct Actor {
 
 /// Dead, falling, and soon to burn away.
 #[derive(Component)]
-struct Remains {
+pub struct Remains {
     age: f32,
     drift: Vec3,
     lasts: f32,
@@ -118,7 +120,8 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(Update, (tumble, decay))
         .add_systems(PostUpdate, trails.after(TransformSystems::Propagate).before(fx::Submit))
-        .add_systems(OnExit(Screen::Game), clear);
+        .add_systems(OnExit(Screen::Game), clear)
+        .add_systems(OnExit(Screen::Keep), clear);
 }
 
 fn clear(
@@ -859,6 +862,49 @@ pub fn spawn_recruit(
     let look = Look::Hero(class);
     let rig = stage.rigs.entry(look).or_insert_with(|| Arc::new(shop.rig(outfits::hero(class)))).clone();
     spawn_actor(commands, rig, &shop.library, cue, look, db)
+}
+
+/// Puts somebody in the Keeper's dungeon.
+pub fn spawn_kept(
+    commands: &mut Commands,
+    stage: &mut Stage,
+    shop: &mut Workshop,
+    db: &ContentDb,
+    kind: das_keep::Kind,
+    cue: &Cue,
+) -> Entity {
+    let look = Look::Kept(kind);
+    let rig = stage.rigs.entry(look).or_insert_with(|| Arc::new(shop.rig(outfits::kept(kind)))).clone();
+    spawn_actor(commands, rig, &shop.library, cue, look, db)
+}
+
+impl Actor {
+    /// A blow lands on it.
+    pub fn strike(&mut self, heavy: bool) {
+        self.flash = 1.0;
+        self.motion.struck(heavy);
+    }
+
+    pub fn height(&self) -> f32 {
+        self.rig.height * self.size
+    }
+
+    /// Shows what has happened to it.
+    pub fn finish(&mut self, cue: &Cue, dt: f32, tags: &mut Query<&mut MeshTag>) {
+        refinish(self, cue, dt, tags);
+    }
+}
+
+impl Remains {
+    /// Falls, and lies there for as long as it is told to.
+    pub fn new(drift: Vec3, lasts: f32) -> Self {
+        Self { age: 0.0, drift, lasts }
+    }
+
+    /// Burns away now.
+    pub fn end(&mut self) {
+        self.lasts = self.lasts.min(self.age);
+    }
 }
 
 /// Animates a hero who is not in a game.

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.97"
 license = "UNLICENSED"
@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 das_rules = { path = "crates/das_rules" }
 das_worldgen = { path = "crates/das_worldgen" }
+das_keep = { path = "crates/das_keep" }
 das_sim = { path = "crates/das_sim" }
 das_net = { path = "crates/das_net" }
 das_art = { path = "crates/das_art" }

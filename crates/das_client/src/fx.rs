@@ -390,7 +390,7 @@ impl Fx {
         Vec3::new(a.cos() * d, 0.0, a.sin() * d)
     }
 
-    fn burst(&mut self, pos: Vec3, radius: f32, kind: DamageKind) {
+    pub fn burst(&mut self, pos: Vec3, radius: f32, kind: DamageKind) {
         let c = palette::damage(kind);
         let hot = |k: f32, a: f32| LinearRgba::new(c.red * k, c.green * k, c.blue * k, a);
         // Mostly dirt. The light is only what the dirt is lit by.
@@ -559,7 +559,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, react.run_if(in_state(Screen::Game).and_then(resource_exists::<Session>)))
         .add_systems(Update, (float_texts, fade_flashes, draw_swings))
         .add_systems(PostUpdate, (simulate, submit).chain().in_set(Submit).after(TransformSystems::Propagate))
-        .add_systems(OnExit(Screen::Game), sweep);
+        .add_systems(OnExit(Screen::Game), sweep)
+        .add_systems(OnExit(Screen::Keep), sweep);
 }
 
 fn setup(
@@ -626,6 +627,38 @@ fn sweep(
 
 pub fn ground(p: Vec2, y: f32) -> Vec3 {
     Vec3::new(p.x, y, p.y)
+}
+
+/// A number or a word that rises and fades.
+pub fn float(commands: &mut Commands, art: &Art, at: Vec3, text: String, color: Color, size: f32, life: f32) {
+    commands.spawn((
+        FloatingText {
+            word: false,
+            at,
+            drift: Vec3::new((at.x * 7.7).sin() * 0.5, 1.5, 0.0),
+            age: 0.0,
+            life,
+            pop: 1.0,
+            size,
+        },
+        Text::new(text),
+        TextFont { font: art.bold_font.clone().into(), font_size: FontSize::Px(size), ..default() },
+        TextColor(color),
+        TextShadow { offset: Vec2::splat(1.5), color: Color::BLACK.with_alpha(0.9) },
+        Node { position_type: PositionType::Absolute, ..default() },
+        GlobalZIndex(5),
+        Visibility::Hidden,
+        Pickable::IGNORE,
+    ));
+}
+
+/// A light that is gone almost before it is seen.
+pub fn flash(commands: &mut Commands, at: Vec3, color: LinearRgba, power: f32, life: f32) {
+    commands.spawn((
+        Flash { age: 0.0, life, power },
+        PointLight { color: Color::LinearRgba(color), intensity: power, range: 16.0, ..default() },
+        Transform::from_translation(at),
+    ));
 }
 
 /// Turns game events into light, sparks and numbers.

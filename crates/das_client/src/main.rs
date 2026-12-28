@@ -17,6 +17,7 @@ mod haunts;
 mod hud;
 mod icons;
 mod input;
+mod keeper;
 mod level;
 mod library;
 mod markers;
@@ -47,6 +48,8 @@ pub enum Screen {
     #[default]
     Menu,
     Game,
+    /// Being the Keeper.
+    Keep,
 }
 
 fn main() -> AppExit {
@@ -101,6 +104,7 @@ fn main() -> AppExit {
         fx::plugin,
         eruptions::plugin,
         haunts::plugin,
+        keeper::plugin,
     ))
     .add_plugins((
         hud::plugin,

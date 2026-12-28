@@ -122,6 +122,8 @@ pub struct Settings {
     pub screen_shake: f32,
     pub ui_scale: f32,
     pub volume: f32,
+    /// Drones and noises off. Half is as intended.
+    pub ambience: f32,
     pub damage_numbers: bool,
     /// Left click moves and attacks, as in the classics.
     pub click_to_move: bool,
@@ -147,6 +149,7 @@ impl Default for Settings {
             screen_shake: 0.7,
             ui_scale: 1.0,
             volume: 0.7,
+            ambience: 0.5,
             damage_numbers: true,
             click_to_move: false,
             vsync: true,
@@ -258,7 +261,7 @@ fn ease_off(
     /// Seconds to watch before judging, after a first second of loading.
     const WATCH: f32 = 4.0;
     const SLOWEST: f32 = 1.0 / 50.0;
-    if settings.quality_chosen || options.shots.is_some() || *screen.get() != Screen::Game {
+    if settings.quality_chosen || options.shots.is_some() || *screen.get() == Screen::Menu {
         *seen = (-1.0, 0);
         return;
     }

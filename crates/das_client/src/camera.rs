@@ -40,6 +40,14 @@ impl Shake {
         self.trauma = (self.trauma + trauma).min(1.0);
     }
 
+    /// How far off its mark the camera is this frame. Dies down by itself.
+    pub fn sway(&mut self, t: f32, dt: f32, strength: f32) -> Vec3 {
+        self.trauma = (self.trauma - dt * 1.7).max(0.0);
+        let power = self.trauma * self.trauma * strength;
+        let wobble = |f: f32, p: f32| (t * f + p).sin() * 0.6 + (t * f * 1.7 + p * 2.3).sin() * 0.4;
+        Vec3::new(wobble(47.0, 0.0), wobble(53.0, 1.3), wobble(43.0, 2.9)) * power * 0.6
+    }
+
     pub fn jump(&mut self) {
         self.settled = false;
     }
@@ -52,7 +60,55 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Shake>()
         .add_systems(Startup, spawn)
         .add_systems(Update, apply_quality.run_if(resource_changed::<Settings>))
-        .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
+        .add_systems(Update, mood.run_if(resource_changed::<Settings>.or_else(state_changed::<Screen>)))
+        .add_systems(
+            PostUpdate,
+            follow.run_if(not(in_state(Screen::Keep))).before(TransformSystems::Propagate),
+        );
+}
+
+/// The one light that comes from nowhere.
+#[derive(Component)]
+struct Moon;
+
+/// A Keeper has to see everything at once. A hero does not get to.
+fn mood(
+    screen: Res<State<Screen>>,
+    settings: Res<Settings>,
+    camera: Single<
+        (&mut DistanceFog, &mut EnvironmentMapLight, &mut ColorGrading, &mut Vignette),
+        With<MainCamera>,
+    >,
+    moon: Single<(&mut DirectionalLight, &mut Transform), With<Moon>>,
+    mut mist: Query<&mut Visibility, With<Mist>>,
+) {
+    let (mut fog, mut sky, mut grading, mut vignette) = camera.into_inner();
+    let (mut light, mut from) = moon.into_inner();
+    let keeping = *screen.get() == Screen::Keep;
+    for mut m in &mut mist {
+        *m = if keeping { Visibility::Hidden } else { Visibility::Inherited };
+    }
+    if keeping {
+        fog.falloff = FogFalloff::Linear { start: 34.0, end: 70.0 };
+        sky.intensity = 560.0;
+        grading.global.exposure = 1.0;
+        grading.global.post_saturation = 1.18;
+        vignette.intensity = 0.45;
+        light.color = Color::srgb(0.90, 0.91, 0.94);
+        light.illuminance = 2100.0;
+        light.shadow_maps_enabled = settings.quality != Quality::Low;
+        *from = Transform::from_xyz(-3.4, 8.0, 3.0).looking_at(Vec3::ZERO, Vec3::Y);
+    } else {
+        fog.falloff = FogFalloff::Linear { start: 23.0, end: 46.0 };
+        sky.intensity = 540.0;
+        grading.global.exposure = 1.35;
+        grading.global.post_saturation = 1.18;
+        vignette.intensity = 0.55;
+        light.color = Color::srgb(0.76, 0.84, 0.96);
+        light.illuminance = 2300.0;
+        light.shadow_maps_enabled = settings.quality != Quality::Low;
+        *from = Transform::from_xyz(-3.4, 8.0, 3.0).looking_at(Vec3::ZERO, Vec3::Y);
+    }
 }
 
 fn spawn(mut commands: Commands, content: Res<Content>, mut images: ResMut<Assets<Image>>) {
@@ -64,6 +120,7 @@ fn spawn(mut commands: Commands, content: Res<Content>, mut images: ResMut<Asset
     commands.insert_resource(GlobalAmbientLight::NONE);
     // A faint cold key light gives shapes an edge where no torch reaches.
     commands.spawn((
+        Moon,
         DirectionalLight { color: Color::srgb(0.55, 0.74, 0.80), illuminance: 620.0, ..default() },
         Transform::from_xyz(-3.0, 6.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
@@ -71,7 +128,7 @@ fn spawn(mut commands: Commands, content: Res<Content>, mut images: ResMut<Asset
         Mist,
         FogVolume {
             fog_color: Color::srgb(0.74, 0.82, 0.80),
-            density_factor: 0.017,
+            density_factor: 0.005,
             absorption: 0.12,
             scattering: 0.55,
             scattering_asymmetry: 0.2,

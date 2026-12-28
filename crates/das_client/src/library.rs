@@ -18,6 +18,10 @@ pub struct Library {
     pub binds: Handle<SkinnedMeshInverseBindposes>,
     /// For architecture and furniture that never moves.
     pub stone: Handle<StoneMaterial>,
+    /// The Keeper's ground: drier, cleaner and brighter. And the same, marked.
+    pub yard: Handle<StoneMaterial>,
+    pub marked: Handle<StoneMaterial>,
+    slabs: HashMap<&'static str, Handle<Mesh>>,
     /// For furniture that moves, breaks or burns.
     pub thing: Handle<FigureMaterial>,
     /// Relief of every kind of surface, one layer each.
@@ -45,22 +49,27 @@ fn unpack(
         Err(e) => panic!("{e}"),
     };
     let detail = images.add(materials::detail_textures(512));
-    let stone = stones.add(StoneMaterial {
-        base: StandardMaterial::default(),
-        extension: Stone {
-            look: StoneLook {
-                moss: LinearRgba::new(0.030, 0.045, 0.016, 0.85),
-                look: Vec4::new(1.0, 0.40, 2.2, 5.0),
-            },
-            detail: detail.clone(),
-        },
-    });
+    let mut weathered = |moss: LinearRgba, look: Vec4, tint: Vec4| {
+        stones.add(StoneMaterial {
+            base: StandardMaterial::default(),
+            extension: Stone { look: StoneLook { moss, look, tint }, detail: detail.clone() },
+        })
+    };
+    let stone =
+        weathered(LinearRgba::new(0.040, 0.052, 0.022, 0.38), Vec4::new(1.0, 0.18, 2.6, 5.0), Vec4::ZERO);
+    let dry = Vec4::new(1.0, -1.4, 3.5, 4.0);
+    let bare = LinearRgba::new(0.05, 0.06, 0.02, 0.22);
+    let yard = weathered(bare, dry, Vec4::ZERO);
+    let marked = weathered(bare, dry, Vec4::new(0.16, 0.42, 0.95, 0.55));
     let bound: Vec<Mat4> = pack.joints.iter().map(das_art::Joint::inverse_bind).collect();
     let hand = |n: &str| pack.joint(n).unwrap_or_default();
     commands.insert_resource(Library {
         rest: Pose::rest(&pack),
         binds: binds.add(SkinnedMeshInverseBindposes::from(bound)),
         stone,
+        yard,
+        marked,
+        slabs: HashMap::new(),
         thing: figures.add(figure_material(&detail, LinearRgba::new(0.35, 0.45, 0.55, 0.10), 2.4)),
         detail,
         props: HashMap::new(),
@@ -135,6 +144,22 @@ pub fn mesh(shape: &Shape) -> Mesh {
     mesh
 }
 
+/// A packed shape as the stone material wants it.
+fn slab(shape: &Shape) -> Mesh {
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, shape.positions.clone())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, shape.normals.clone())
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_UV_0,
+            shape.surface.iter().map(|s| [surface(*s, 1.0), 1.0]).collect::<Vec<_>>(),
+        )
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_COLOR,
+            shape.colors.iter().map(|c| paint(*c)).collect::<Vec<_>>(),
+        )
+        .with_inserted_indices(Indices::U32(shape.indices.clone()))
+}
+
 impl Library {
     /// A figure's material: how its edges catch light, and how hard it glows.
     pub fn skin(&self, rim: LinearRgba, glow: f32) -> FigureMaterial {
@@ -153,6 +178,23 @@ impl Library {
                         Handle::default()
                     },
                     |p| meshes.add(mesh(&p.shape.open())),
+                )
+            })
+            .clone()
+    }
+
+    /// The same shape for the stone material, which wants other coordinates.
+    pub fn slab(&mut self, meshes: &mut Assets<Mesh>, name: &'static str) -> Handle<Mesh> {
+        let pack = &self.pack;
+        self.slabs
+            .entry(name)
+            .or_insert_with(|| {
+                pack.prop(name).map_or_else(
+                    || {
+                        error!("no prop called {name} in the art pack");
+                        Handle::default()
+                    },
+                    |p| meshes.add(slab(&p.shape.open())),
                 )
             })
             .clone()

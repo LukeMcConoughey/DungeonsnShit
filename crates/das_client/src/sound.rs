@@ -5,6 +5,7 @@
 
 use crate::{
     Screen,
+    keeper::{self, Happening, hand::Grasp},
     session::{Content, GameEvent, Session},
     widgets::Pressed,
 };
@@ -12,6 +13,7 @@ use bevy::{
     audio::{PlaybackMode, Volume},
     prelude::*,
 };
+use das_keep::{Event, Outcome, Spell, world::Missile};
 use das_rules::{
     Pcg32,
     effects::{DamageKind, Shape},
@@ -45,6 +47,11 @@ struct Sounds {
     heal: Handle<AudioSource>,
     death: Handle<AudioSource>,
     click: Handle<AudioSource>,
+    pick: Handle<AudioSource>,
+    crumble: Handle<AudioSource>,
+    horn: Handle<AudioSource>,
+    charge: Handle<AudioSource>,
+    slap: Handle<AudioSource>,
 }
 
 /// Sample `t` seconds into the sound. The generator supplies noise.
@@ -127,7 +134,11 @@ fn chime(t: f32, notes: &[f32], step: f32, rate: f32) -> f32 {
 pub fn plugin(app: &mut App) {
     app.add_systems(PreStartup, compose).add_systems(
         Update,
-        (clicks, play.run_if(in_state(Screen::Game).and_then(resource_exists::<Session>))),
+        (
+            clicks,
+            keeping.run_if(keeper::reigning),
+            play.run_if(in_state(Screen::Game).and_then(resource_exists::<Session>)),
+        ),
     );
 }
 
@@ -210,7 +221,42 @@ fn compose(mut commands: Commands, mut store: ResMut<Assets<AudioSource>>) {
             .sum();
         v * 0.75
     });
+    let mut low = Low::default();
+    let pick = make(0.16, &mut |t, r| {
+        // Iron on stone, and the grit after it.
+        (tone(t, 2310.0) + tone(t, 3470.0) * 0.6) * decay(t, 60.0) * 0.20
+            + low.pass(hiss(r), 3400.0) * decay(t, 42.0) * 1.1
+    });
+    let (mut low, mut deep) = (Low::default(), Low::default());
+    let crumble = make(0.9, &mut |t, r| {
+        let n = hiss(r);
+        let grit = if r.unit() < 0.02 * decay(t, 3.0) { 3.0 } else { 0.0 };
+        low.pass(n * 0.6 + grit * n, 1100.0) * decay(t, 5.0) * 2.0 + deep.pass(n, 110.0) * decay(t, 6.0) * 5.0
+    });
+    let mut low = Low::default();
+    let horn = make(2.2, &mut |t, r| {
+        // Somebody upstairs, who has been practising.
+        let hz = if t < 0.7 { 146.8 } else { 220.0 } * (1.0 + (t * 31.0).sin() * 0.004);
+        let brass: f32 = (1..7).map(|n| tone(t, hz * n as f32) / n as f32).sum();
+        let swell = (t * 9.0).min(1.0) * ((2.2 - t) * 1.6).clamp(0.0, 1.0);
+        low.pass(brass * 0.5 + hiss(r) * 0.05, 900.0) * swell * 0.8
+    });
+    let charge = make(1.7, &mut |t, _| {
+        let hz = 60.0 + t * t * 46.0;
+        (tone(t, hz) + tone(t, hz * 1.5) * 0.5 + tone(t, hz * 3.02) * 0.2)
+            * (0.6 + 0.4 * tone(t, 6.0 + t * 8.0))
+            * (t * 1.2).min(1.0)
+            * ((1.7 - t) * 8.0).min(1.0)
+            * 0.5
+    });
+    let slap =
+        make(0.14, &mut |t, r| hiss(r) * decay(t, 60.0) * 1.3 + tone(t, 330.0 - t * 900.0) * decay(t, 45.0));
     let sounds = Sounds {
+        pick,
+        crumble,
+        horn,
+        charge,
+        slap,
         swing,
         bow,
         cast,
@@ -328,6 +374,93 @@ fn play(
                 SimEvent::DeathSave { .. } | SimEvent::BossStage { .. } => emit(&sounds.death, 0.8),
                 _ => {}
             },
+            _ => {}
+        }
+    }
+}
+
+/// The same for the Keeper, who hears whatever is in the middle of the screen.
+fn keeping(
+    mut commands: Commands,
+    mut events: MessageReader<Happening>,
+    grasp: Res<Grasp>,
+    sounds: Res<Sounds>,
+    time: Res<Time>,
+    mut dice: Local<Option<Pcg32>>,
+    mut charging: Local<bool>,
+    mut quiet: Local<f32>,
+) {
+    let rng = dice.get_or_insert_with(|| Pcg32::new(5, 6));
+    *quiet -= time.delta_secs();
+    let near = |p: Vec2| (1.0 - p.distance(grasp.focus) / 13.0).clamp(0.0, 1.0).powf(1.3);
+    let tile = |t: IVec2| t.as_vec2() + 0.5;
+    let mut left = VOICES;
+    let mut emit = |sound: &Handle<AudioSource>, volume: f32| {
+        if left > 0 && volume > 0.03 {
+            left -= 1;
+            once(&mut commands, sound, volume, rng.range_f32(0.88, 1.13));
+        }
+    };
+    if grasp.charge.is_some() != *charging {
+        *charging = !*charging;
+        if *charging {
+            emit(&sounds.charge, 0.45);
+        }
+    }
+    for Happening(e) in events.read() {
+        match e {
+            Event::Chipped(t) => emit(&sounds.pick, 0.16 * near(tile(*t))),
+            Event::Opened(t, _) => emit(&sounds.crumble, 0.40 * near(tile(*t))),
+            Event::Claimed(t) => emit(&sounds.thud, 0.22 * near(tile(*t))),
+            Event::Built(..) => emit(&sounds.crumble, 0.45),
+            Event::Struck { pos, heavy, .. } => {
+                let sound = if *heavy { &sounds.crack } else { &sounds.thud };
+                emit(sound, if *heavy { 0.45 } else { 0.28 } * near(*pos));
+            }
+            // Heard wherever one is looking, but not on every blow.
+            Event::HeartStruck { .. } if *quiet <= 0.0 => {
+                *quiet = 0.7;
+                emit(&sounds.hurt, 0.7);
+            }
+            Event::Loosed { pos, kind, .. } => {
+                let sound = if *kind == Missile::Bolt { &sounds.bow } else { &sounds.cast };
+                emit(sound, 0.25 * near(*pos));
+            }
+            Event::Burst { pos, radius, .. } if *radius > 0.0 => emit(&sounds.blast, 0.5 * near(*pos)),
+            Event::Slammed { pos, .. } => emit(&sounds.blast, 0.5 * near(*pos)),
+            Event::Died { pos, .. } => emit(&sounds.bones, 0.5 * near(*pos)),
+            Event::Cast { spell, level, .. } => {
+                let volume = 0.45 + 0.15 * f32::from(*level);
+                emit(
+                    match spell {
+                        Spell::Bolt => &sounds.zap,
+                        Spell::Mend => &sounds.heal,
+                        Spell::CaveIn => &sounds.crumble,
+                        Spell::Rally => &sounds.horn,
+                        Spell::Hellmouth => &sounds.blast,
+                        Spell::Imp | Spell::Frenzy | Spell::Raise => &sounds.cast,
+                    },
+                    volume,
+                );
+                if *level == 3 {
+                    emit(&sounds.execute, 0.7);
+                }
+            }
+            Event::Sprung { at, .. } => emit(&sounds.execute, 0.6 * near(tile(*at))),
+            Event::Rose { pos, .. } | Event::Arrived { pos, .. } => {
+                emit(&sounds.cast, 0.2 + 0.3 * near(*pos))
+            }
+            Event::Grabbed(_) => emit(&sounds.swing, 0.4),
+            Event::Dropped { pos, .. } => emit(&sounds.thud, 0.5 * near(*pos)),
+            Event::Slapped { .. } => emit(&sounds.slap, 0.6),
+            Event::Levelled { pos, .. } => emit(&sounds.perfect, 0.4 * near(*pos)),
+            Event::Banked { pos, .. } => emit(&sounds.pickup, 0.3 * near(*pos)),
+            Event::Learned(_) => emit(&sounds.treasure, 0.5),
+            Event::Say("wave" | "lord", _) => emit(&sounds.horn, 0.6),
+            Event::Say("no_gold" | "no_mana", _) => emit(&sounds.click, 0.5),
+            Event::Ended(o) => {
+                emit(if *o == Outcome::Won { &sounds.level } else { &sounds.death }, 0.9);
+            }
             _ => {}
         }
     }

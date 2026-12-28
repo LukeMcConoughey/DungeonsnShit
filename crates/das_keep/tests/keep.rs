@@ -1,0 +1,184 @@
+//! The rules, played from outside like the client does.
+
+use das_keep::{
+    Command, Event, Ground, Keep, KeepDef, Kind, Outcome, Room, Side, Spell, What,
+    auto::Auto,
+    map::{Dungeon, between, middle, square},
+};
+use glam::{IVec2, Vec2};
+use std::sync::Arc;
+
+fn keep(seed: u64) -> Keep {
+    Keep::new(Arc::new(KeepDef::embedded().expect("content")), seed)
+}
+
+fn run(k: &mut Keep, seconds: f32) -> Vec<Event> {
+    let until = k.time + seconds;
+    let mut seen = Vec::new();
+    while k.time < until && k.outcome == Outcome::Going {
+        k.step();
+        seen.extend(k.drain_events());
+    }
+    seen
+}
+
+/// A square of floor below the heart, given for nothing.
+fn hall(k: &mut Keep, seconds: f32) -> (IVec2, IVec2) {
+    let (a, b) = (k.map.heart + IVec2::new(-2, 3), k.map.heart + IVec2::new(2, 6));
+    k.command(Command::Dig { from: a, to: b, on: true });
+    run(k, seconds);
+    (a, b)
+}
+
+#[test]
+fn every_dungeon_can_be_won() {
+    let seam = KeepDef::embedded().expect("content").seam_gold;
+    for seed in 0..60 {
+        let d = Dungeon::generate(seed, seam);
+        assert_eq!(d.gates.len(), 2);
+        assert_eq!(d.count(Ground::Heart), 9);
+        assert_eq!(d.count(Ground::Portal), 9, "seed {seed}");
+        assert_eq!(d.count(Ground::Gate), 2);
+        let near = square(d.heart, 11).filter(|t| d.ground(*t) == Ground::Gold).count();
+        assert!(near >= 8, "seed {seed} starts poor: {near}");
+        // Flood through anything that can be walked or dug.
+        let mut seen = vec![d.heart + IVec2::new(0, 2)];
+        let mut at = 0;
+        while at < seen.len() {
+            for o in das_keep::map::SIDES {
+                let t = seen[at] + o;
+                let g = d.ground(t);
+                if (g.open() || g.diggable()) && !seen.contains(&t) {
+                    seen.push(t);
+                }
+            }
+            at += 1;
+        }
+        assert!(seen.contains(&d.portal), "seed {seed}: no way to the portal");
+        assert!(d.gates.iter().all(|g| seen.contains(g)), "seed {seed}: no way to a gate");
+    }
+}
+
+#[test]
+fn imps_dig_what_is_marked_claim_it_and_brick_it_up() {
+    let mut k = keep(3);
+    let (a, b) = hall(&mut k, 70.0);
+    assert!(
+        between(a, b).filter(|t| k.map.ground(*t).yours()).count() >= 16,
+        "most of the hall should be dug and claimed"
+    );
+    run(&mut k, 60.0);
+    assert!(k.map.count(Ground::Wall) > 5, "bare earth should be bricked up");
+}
+
+#[test]
+fn gold_ends_up_in_the_treasury_and_none_is_lost() {
+    let mut k = keep(5);
+    let seams = |k: &Keep| {
+        Dungeon::tiles().filter(|t| k.map.ground(*t) == Ground::Gold).map(|t| k.map.get(t).gold).sum::<u32>()
+    };
+    let before = k.gold();
+    let whole = before + seams(&k);
+    // Everything between the heart and the nearest seam.
+    let gold = Dungeon::tiles()
+        .filter(|t| k.map.ground(*t) == Ground::Gold)
+        .min_by_key(|t| (*t - k.map.heart).length_squared())
+        .expect("gold");
+    k.command(Command::Dig { from: k.map.heart, to: gold, on: true });
+    run(&mut k, 120.0);
+    assert!(k.gold() > before, "nothing was mined");
+    let carried: u32 = k.units.iter().map(|u| u.load).sum();
+    assert_eq!(whole, k.gold() + seams(&k) + carried);
+}
+
+#[test]
+fn rooms_cost_gold_and_need_floor() {
+    let mut k = keep(3);
+    let (a, b) = hall(&mut k, 80.0);
+    let gold = k.gold();
+    let (cost, n) = k.quote(Room::Lair, a, b);
+    assert!(n > 0);
+    k.command(Command::Build { room: Room::Lair, from: a, to: b });
+    assert_eq!(k.gold(), gold - cost);
+    assert_eq!(k.tiles_of(Room::Lair), n);
+    k.command(Command::Sell { from: a, to: b });
+    assert_eq!(k.tiles_of(Room::Lair), 0);
+    assert_eq!(k.gold(), gold - cost + n * (cost / n / 2));
+    // Not known yet, so not built.
+    k.command(Command::Build { room: Room::Torture, from: a, to: b });
+    assert_eq!(k.tiles_of(Room::Torture), 0);
+}
+
+#[test]
+fn a_longer_charge_costs_more_and_does_more() {
+    let hurt = |level: u8| {
+        let mut k = keep(9);
+        k.known.push(What::Spell(Spell::Bolt));
+        k.mana = 1000.0;
+        let at = middle(k.map.portal);
+        for i in 0..5 {
+            k.spawn(Kind::Warden, Side::Heroes, at + Vec2::from_angle(i as f32) * 0.8, 1);
+        }
+        let mana = k.mana;
+        k.command(Command::Cast { spell: Spell::Bolt, level, at });
+        let harm: f32 =
+            k.units.iter().filter(|u| u.side == Side::Heroes).map(|u| u.max_health - u.health).sum();
+        (mana - k.mana, harm)
+    };
+    let (one, two, three) = (hurt(1), hurt(2), hurt(3));
+    assert!(one.0 < two.0 && two.0 < three.0, "{one:?} {two:?} {three:?}");
+    assert!(one.1 < two.1 && two.1 < three.1, "{one:?} {two:?} {three:?}");
+}
+
+#[test]
+fn a_charge_you_cannot_pay_for_does_nothing() {
+    let mut k = keep(9);
+    k.mana = 1.0;
+    let imps = k.imps();
+    let at = middle(k.map.heart + IVec2::new(0, 2));
+    k.command(Command::Cast { spell: Spell::Imp, level: 3, at });
+    assert_eq!(k.imps(), imps);
+    assert!((k.mana - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn the_hand_carries_and_drops_only_on_your_ground() {
+    let mut k = keep(4);
+    let id = k.units[0].id;
+    k.command(Command::Grab(id));
+    assert!(k.unit(id).is_some_and(das_keep::Unit::held));
+    k.command(Command::Drop(middle(k.map.portal)));
+    assert_eq!(k.hand, [id], "the portal is not yours");
+    let at = middle(k.map.heart + IVec2::new(2, 0));
+    k.command(Command::Drop(at));
+    assert!(k.hand.is_empty());
+    assert_eq!(k.unit(id).map(|u| u.pos), Some(at));
+}
+
+#[test]
+fn heroes_dig_their_way_to_the_heart_and_can_win() {
+    let mut k = keep(6);
+    // Nobody home but the imps.
+    let gate = middle(k.map.gates[0]);
+    for _ in 0..4 {
+        k.spawn(Kind::Warden, Side::Heroes, gate, 6);
+    }
+    run(&mut k, 400.0);
+    assert_eq!(k.outcome, Outcome::Lost);
+}
+
+#[test]
+fn the_same_orders_play_out_the_same_way() {
+    let play = || {
+        let mut k = keep(12);
+        let mut auto = Auto::default();
+        for _ in 0..6000 {
+            for c in auto.think(&k) {
+                k.command(c);
+            }
+            k.step();
+        }
+        k.units.iter().map(|u| (u.id, u.pos.x.to_bits(), u.health.to_bits())).collect::<Vec<_>>()
+    };
+    assert_eq!(play(), play());
+}

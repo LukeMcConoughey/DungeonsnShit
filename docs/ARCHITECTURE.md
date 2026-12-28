@@ -19,6 +19,7 @@ Reasoning in full is in the [decision records](adr/).
 das_rules     dice, stats, statuses, items, content files        no engine, no I/O beyond loading
 das_worldgen  floors from a seed, collision, pathfinding         depends on rules
 das_sim       the authoritative game: combat, AI, loot, runs     adds bevy_ecs
+das_keep      the Keeper's game: digging, rooms, minions, waves   depends on rules, no engine
 das_net       protocol, server, client, prediction               adds renet
 das_art       models and animation clips, packed and posed         no engine
 das_forge     sculpts every model and icon from distance fields  depends on art

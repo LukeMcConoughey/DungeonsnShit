@@ -103,7 +103,12 @@ shame. Still missing: controller support, screen-reader labels, and captions for
 
 ## The asymmetric mode
 
-One player builds and runs the dungeon; the others break in. It is not in this version, but it shaped it:
+The building half is here: in Keeper mode you dig, furnish and staff a dungeon, and the game sends the
+heroes. What pulls against what: rooms bring minions, minions want beds, food and wages, wages need gold, gold
+needs digging, and digging opens ways in. Spells are strongest when held, so the Keeper is always choosing
+between now and harder. See [decision 10](adr/0010-the-keeper-is-a-second-game.md).
+
+Putting the two halves in one game, where other players are the heroes, is not in this version. It is shaped for it:
 teams are data, monsters act on orders from a replaceable brain, the server treats every player as
 a source of intentions, and floors are built from placements that a person could make as well as a
 generator. See [Extending](EXTENDING.md#a-dungeon-lord).

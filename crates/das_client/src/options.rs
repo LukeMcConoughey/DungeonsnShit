@@ -16,6 +16,8 @@ pub const USAGE: &str = "dungeons [options]
   --floor N           start solo and hosted games on this floor
   --content DIR       load content files from a folder
   --autoplay          let the built-in bot play
+  --keeper            be the Keeper, instead of a hero
+  --skip SECONDS      with --keeper and --autoplay: how much has already happened
   --size WxH          window size
   --shots DIR T,T..   save a screenshot at each time in seconds, then quit
   --slow N            run N times slower than life, to study effects
@@ -29,6 +31,8 @@ pub struct Options {
     pub floor: Option<u32>,
     pub content: Option<PathBuf>,
     pub autoplay: bool,
+    pub keeper: bool,
+    pub skip: f32,
     pub size: Option<(u32, u32)>,
     pub shots: Option<(PathBuf, Vec<f32>)>,
     pub menu: Option<String>,
@@ -48,6 +52,11 @@ pub fn parse() -> Result<Option<Options>, String> {
                 return Ok(None);
             }
             "--autoplay" => o.autoplay = true,
+            "--keeper" => o.keeper = true,
+            "--skip" => {
+                let v = value()?;
+                o.skip = v.parse().map_err(|_| bad(&v))?;
+            }
             "--connect" => {
                 let v = value()?;
                 o.connect = Some(parse_address(&v).ok_or_else(|| bad(&v))?);
@@ -96,13 +105,17 @@ pub fn parse_address(text: &str) -> Option<SocketAddr> {
 /// Uses `--content`, else a `content` folder beside the executable, else the
 /// files built into it.
 pub fn load_content(o: &Options) -> Result<Content, ContentError> {
-    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("content")));
-    let dir = o.content.clone().or(beside.filter(|p| p.is_dir()));
-    let db = match dir {
+    let db = match content_dir(o) {
         Some(d) => ContentDb::load(&d)?,
         None => ContentDb::embedded()?,
     };
     Ok(Content(Arc::new(db)))
+}
+
+/// Where to read content from, if not from the program itself.
+pub fn content_dir(o: &Options) -> Option<PathBuf> {
+    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("content")));
+    o.content.clone().or(beside.filter(|p| p.is_dir()))
 }
 
 pub fn plugin(app: &mut App) {
@@ -126,8 +139,8 @@ fn take_shots(
 ) {
     let Some((dir, times)) = &options.shots else { return };
     // The clock starts with the game, or at once when looking at the menu.
-    let wants_game = options.autoplay || options.connect.is_some();
-    if wants_game && *screen.get() != Screen::Game {
+    let wants_game = options.autoplay || options.connect.is_some() || options.keeper;
+    if wants_game && *screen.get() == Screen::Menu {
         return;
     }
     let t = time.elapsed_secs() - *started.get_or_insert(time.elapsed_secs());

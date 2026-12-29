@@ -97,9 +97,9 @@ impl Campaign {
         self.waiting.iter().find(|w| w.land == land).copied()
     }
 
-    /// Everybody who goes to the next land.
-    pub fn retinue(&self, def: &KeepDef) -> Vec<Follower> {
-        let lords = self.lords.iter().filter(|l| **l < def.lands.len()).take(RETINUE);
+    /// Everybody who goes to a land. No Lord goes where he would meet himself.
+    pub fn retinue(&self, def: &KeepDef, to: usize) -> Vec<Follower> {
+        let lords = self.lords.iter().filter(|l| **l < def.lands.len() && **l != to).take(RETINUE);
         lords
             .map(|l| Follower::turned(&def.lands[*l].lord.name, *l))
             .chain(self.friends.iter().cloned())
@@ -119,6 +119,11 @@ impl Campaign {
         }
         self.hopefuls.clear();
         self.save();
+    }
+
+    /// Which Lord stays at home if another one is turned.
+    pub fn displaced(&self) -> Option<usize> {
+        self.lords.get(RETINUE - 1).copied()
     }
 
     /// Decides about the Lord on the rack.
@@ -141,9 +146,9 @@ impl Campaign {
         }
     }
 
-    /// Writes a victory down. The first over each Lord is worth a boon.
-    fn win(&mut self, k: &Keep) {
-        let land = k.charter.land;
+    /// Counts who is left of those who came along, however it ended.
+    fn reckon(&mut self, k: &Keep) {
+        self.buried += k.kills;
         // Lords in your service can die in it.
         for f in &k.charter.retinue {
             let Some(l) = f.lord else { continue };
@@ -152,9 +157,6 @@ impl Campaign {
                 self.lost.push(f.name.clone());
             }
         }
-        let settled = [&self.lords, &self.sold, &self.bled].iter().any(|l| l.contains(&land));
-        self.judging = (k.racked && !settled && !k.land().endless).then_some(land);
-        self.buried += k.kills;
         // Only the living go on, and they are not who they were.
         let came = k.charter.retinue.iter().filter(|f| f.lord.is_none());
         for f in came {
@@ -171,6 +173,13 @@ impl Campaign {
                 None => self.lost.push(self.friends.remove(i).name),
             }
         }
+    }
+
+    /// Writes a victory down. The first over each Lord is worth a boon.
+    fn win(&mut self, k: &Keep) {
+        let land = k.charter.land;
+        let settled = [&self.lords, &self.sold, &self.bled].iter().any(|l| l.contains(&land));
+        self.judging = (k.racked && !settled && !k.land().endless).then_some(land);
         self.hopefuls = k
             .veterans(8)
             .into_iter()
@@ -266,6 +275,7 @@ fn keep_safe(
     }
     for Happening(e) in events.read() {
         let Event::Ended(o) = e else { continue };
+        campaign.reckon(k);
         if *o == Outcome::Won {
             campaign.win(k);
         }

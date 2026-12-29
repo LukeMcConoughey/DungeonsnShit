@@ -859,7 +859,7 @@ fn lands(
                                 }
                             });
                         let mut court: Vec<String> =
-                            campaign.retinue(rules).into_iter().map(|f| f.name).collect();
+                            campaign.retinue(rules, campaign.chosen).into_iter().map(|f| f.name).collect();
                         if !court.is_empty() {
                             let last = court.pop().unwrap_or_default();
                             let all = if court.is_empty() {

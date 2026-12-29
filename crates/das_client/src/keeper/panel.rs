@@ -95,6 +95,7 @@ struct Deck {
     dials: [Handle<GaugeMaterial>; 2],
     levels: [Vec2; 2],
     times: Entity,
+    roster: Entity,
     hurry: Entity,
     hurry_text: Entity,
     staff: Entity,
@@ -397,6 +398,9 @@ fn build(
     let wave = add(top, &mut |e| {
         e.insert(bold(19.0, BONE));
     });
+    let roster = add(top, &mut |e| {
+        e.insert(text(15.0, DIM));
+    });
     let hurry = add(top, &mut |e| {
         let node = Node { padding: UiRect::axes(px(14), px(5)), display: Display::None, ..default() };
         e.insert(pressable(Act::Hasten, node)).insert(Pickable::default());
@@ -491,6 +495,7 @@ fn build(
         dials: [blood, spirit],
         levels: [Vec2::ONE; 2],
         times,
+        roster,
         hurry,
         hurry_text,
         staff,
@@ -753,6 +758,21 @@ fn clock(t: f32) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+fn roster(k: &Keep) -> String {
+    if k.land().quirk == das_keep::def::Quirk::Dark {
+        return "Too dark to count them".into();
+    }
+    let all: Vec<String> = k
+        .coming
+        .who
+        .iter()
+        .filter(|w| w.0 != Kind::Lord)
+        .map(|(kind, n, _)| format!("{n} {}{}", k.def.creature(*kind).name, if *n == 1 { "" } else { "s" }))
+        .collect();
+    let level = k.coming.who.iter().map(|w| w.2).max().unwrap_or(1);
+    format!("{}, up to level {level}", all.join(", "))
+}
+
 fn count(
     reign: Res<Reign>,
     mut deck: ResMut<Deck>,
@@ -822,6 +842,11 @@ fn count(
         }
     };
     let line = if reign.halted { format!("Time has stopped.   {line}") } else { line };
+    let expected = foes == 0 && k.until_wave().is_some() && k.outcome == Outcome::Going;
+    paint.show(deck.roster, expected);
+    if expected {
+        paint.text(deck.roster, &roster(k));
+    }
     let hurry = foes == 0 && k.time > 30.0 && k.until_wave().is_some_and(|t| t > 15.0);
     paint.show(deck.hurry, hurry && k.outcome == Outcome::Going);
     if hurry {
@@ -1119,7 +1144,7 @@ fn explain(
             Ground::Portal => Some((
                 "Portal".into(),
                 if k.map.portal_open() {
-                    "Yours. Minions come through when the rooms they want are ready."
+                        "Yours. Minions come through when the rooms they want are ready. Drop one in here to let it go."
                 } else {
                     "Claim the floor beside it and minions will come through."
                 }
@@ -1406,7 +1431,7 @@ fn chart(
     }
     // Where they will come in, before they do.
     let beat = time.elapsed_secs() * 3.0;
-    if k.until_wave().is_some_and(|t| t < 25.0) || k.invaders().next().is_some() {
+    if k.until_wave().is_some_and(|t| t < 60.0) || k.invaders().next().is_some() {
         let gate = if k.invaders().next().is_some() { None } else { Some(k.next_gate()) };
         if let Some(g) = gate {
             let r = 3.0 + beat.fract() * 14.0;
@@ -1514,14 +1539,24 @@ fn conclude(
         .id();
     deck.ending = Some(cover);
     let say = |l: &str| k.def.voice.get(l).and_then(|l| l.first()).cloned().unwrap_or_default();
-    let line = say(if !won {
-        "lost"
-    } else if k.racked {
-        "racked"
-    } else {
-        "won"
-    });
     let land = k.land();
+    let lord = &land.lord;
+    let here = |l: &[usize]| !land.endless && l.contains(&k.charter.land);
+    let line = if !won {
+        say("lost")
+    } else if !k.racked {
+        say("won")
+    } else if campaign.judging.is_some()
+        || !(here(&campaign.lords) || here(&campaign.sold) || here(&campaign.bled))
+    {
+        if lord.racked.is_empty() { say("racked") } else { lord.racked.clone() }
+    } else if here(&campaign.lords) {
+        format!("{} has been given a bed, a list of duties, and somebody to report to.", lord.name)
+    } else if here(&campaign.sold) {
+        format!("The family of {} has paid. They sent the wagon with the good springs.", lord.name)
+    } else {
+        format!("{} is in the heart now. It has stopped trembling.", lord.name)
+    };
     let picture = |images: &mut Assets<Image>, name: &str| images.add(picture(&library.pack, name));
     let view = picture(&mut images, &format!("land/{}", k.charter.land));
     let face = picture(&mut images, &format!("lord/{}", k.charter.land));
@@ -1552,7 +1587,14 @@ fn conclude(
         p.spawn(panel(node)).with_children(|p| {
             let head = if over { "Everything above is yours".into() } else if won { format!("{} is yours", land.name) } else { "The heart has stopped".into() };
             p.spawn(label(&art.display_font, head, 46.0, if won { GOOD } else { BAD }));
-            p.spawn((label(&art.text_font, line, 19.0, BONE), TextLayout::justify(Justify::Center)));
+            let last = over && fates.is_none() && boons.is_empty() && hopefuls.is_empty();
+            if !last {
+                p.spawn((
+                    Node { max_width: px(820), ..default() },
+                    label(&art.text_font, line, 19.0, BONE),
+                    TextLayout::justify(Justify::Center),
+                ));
+            }
             if over && fates.is_none() && boons.is_empty() && hopefuls.is_empty() {
                 p.spawn(stack(FlexDirection::Row, 12.0)).with_children(|p| {
                     for (i, face) in thrones.into_iter().enumerate() {
@@ -1579,7 +1621,7 @@ fn conclude(
                         });
                     }
                 });
-                for line in epilogue(&campaign) {
+                for line in epilogue(&campaign, &k.def) {
                     p.spawn((
                         Node { max_width: px(820), ..default() },
                         label(&art.text_font, line, 19.0, BONE),
@@ -1652,8 +1694,12 @@ fn conclude(
                 p.spawn(stack(FlexDirection::Row, 14.0)).with_children(|p| {
                     let gold = das_keep::world::STIPEND;
                     let more = das_keep::world::BLOOD * 100.0;
+                    let stays = match campaign.displaced().and_then(|l| k.def.lands.get(l)) {
+                        Some(l) => format!("Comes along and fights for you. Two Lords travel, so {} stays at home.", l.lord.name),
+                        None => "Comes along, and does for you what was done to you. Can die of it.".to_owned(),
+                    };
                     let all = [
-                        (Sentence::Turn, "Turn", "Comes along, and does for you what was done to you. Can die of it.".to_owned()),
+                        (Sentence::Turn, "Turn", stays),
                         (Sentence::Ransom, "Sell", format!("The family sends {gold} gold down at the start of every land.")),
                         (Sentence::Bleed, "Bleed", format!("The heart is {more:.0}% stronger from now on.")),
                     ];
@@ -1733,7 +1779,7 @@ fn conclude(
                 });
                 p.spawn(label(
                     &art.text_font,
-                    "They keep their name, their level and their grudges. If they die down there, they stay dead.",
+                    "They keep their name, their grudges, and their level up to the fifth. If they die down there, they stay dead, even if you lose.",
                     16.0,
                     DIM,
                 ));
@@ -1753,7 +1799,7 @@ fn conclude(
 }
 
 /// What became of everybody, once there is nobody left to conquer.
-fn epilogue(c: &Campaign) -> Vec<String> {
+fn epilogue(c: &Campaign, def: &das_keep::KeepDef) -> Vec<String> {
     // The last King was the last Keeper, who sold the heart and bought a crown.
     let king = if c.lords.contains(&4) {
         "Osric kept this heart for thirty years, sold it, and bought a crown. He is back at work now, on nights. The heart lets him do the candles. It does not let him near the stairs."
@@ -1765,16 +1811,16 @@ fn epilogue(c: &Campaign) -> Vec<String> {
         "Osric kept this heart for thirty years, sold it, and bought a crown. He lies under it now, as near as he could get. The imps go round him. They used to be his."
     };
     let mut all = vec![king.to_owned()];
-    all.push(match c.lords.iter().filter(|l| **l != 4).count() {
-        0 => "The other Lords are not in your service. The songs about them are short, and mostly about stairs.".to_owned(),
-        1 => "One of the others works for you, and says it is only until something comes up.".to_owned(),
-        n => format!("{n} of the others work for you. They have asked whether there is a senior position."),
-    });
+    // One line for each of the others, in the order they came down the stairs.
+    for (i, land) in def.lands.iter().enumerate().take(4) {
+        let fate = [&c.lords, &c.sold, &c.bled].iter().position(|l| l.contains(&i)).unwrap_or(3);
+        all.push(land.lord.after[fate].clone());
+    }
     all.push(format!(
         "{} heroes are buried under what used to be theirs. Rents above have come down considerably.",
         c.buried
     ));
-    if let Some(f) = c.friends.iter().max_by_key(|f| f.kills) {
+    if let Some(f) = c.friends.iter().filter(|f| f.kills > 0).max_by_key(|f| f.kills) {
         all.push(format!(
             "{} killed {} of them, and has asked for a chair of its own. You have said you will think about it.",
             f.name, f.kills

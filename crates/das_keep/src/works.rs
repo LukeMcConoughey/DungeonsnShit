@@ -148,16 +148,19 @@ impl Keep {
                         }
                     }
                 }
-                Trap::Vent => self.fields.push(Field {
-                    sort: Blaze::Vent,
-                    pos: middle(t),
-                    radius: 1.4,
-                    left: 2.0,
-                    total: 2.0,
-                    damage,
-                    pull: 0.0,
-                    theirs: false,
-                }),
+                Trap::Vent => {
+                    let lasts = 2.0 * self.kindling();
+                    self.fields.push(Field {
+                        sort: Blaze::Vent,
+                        pos: middle(t),
+                        radius: 1.4,
+                        left: lasts,
+                        total: lasts,
+                        damage,
+                        pull: 0.0,
+                        theirs: false,
+                    })
+                }
                 Trap::Boulder => {
                     // Straight back at whoever set it off.
                     let d = if came.x.abs() > came.y.abs() {

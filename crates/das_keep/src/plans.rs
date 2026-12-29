@@ -324,7 +324,10 @@ impl Keep {
         }
         // Whoever worked up there has an opinion.
         let gossip = self.land().lord.gossip.clone();
-        let old = self.minions().filter(|u| u.lord.is_some() && u.alive()).max_by_key(|u| u.lord);
+        let old = self
+            .minions()
+            .filter(|u| u.lord.is_some_and(|l| l != self.charter.land) && u.alive())
+            .max_by_key(|u| u.lord);
         if let Some(who) = old.map(|u| u.name.to_string()).filter(|_| !gossip.is_empty()) {
             self.later.push((9.0, format!("{who}: \"{gossip}\"")));
         }

@@ -82,13 +82,13 @@
     known: [Room(Hoard), Room(Lair), Room(Larder), Room(Training), Room(Library), Spell(Imp), Spell(Bolt), Trap(Spikes)],
     research: [
         (what: Spell(Mend), study: 40), (what: Spell(Rally), study: 40), (what: Room(Guard), study: 40),
-        (what: Room(Graveyard), study: 75), (what: Trap(Door), study: 60), (what: Spell(Frenzy), study: 75),
-        (what: Craft(0), study: 75), (what: Trap(Vent), study: 85), (what: Room(Torture), study: 110),
-        (what: Spell(CaveIn), study: 100), (what: Craft(1), study: 95, against: Craft(2)), (what: Craft(2), study: 95, against: Craft(1)),
-        (what: Spell(Raise), study: 130, after: Room(Graveyard)), (what: Craft(3), study: 110, against: Craft(7)),
-        (what: Trap(Boulder), study: 130), (what: Craft(4), study: 120, against: Craft(5)),
-        (what: Spell(Hellmouth), study: 170, after: Spell(CaveIn)), (what: Craft(5), study: 155, against: Craft(4)),
-        (what: Craft(6), study: 170), (what: Craft(7), study: 185, against: Craft(3)),
+        (what: Room(Graveyard), study: 85), (what: Trap(Door), study: 60), (what: Spell(Frenzy), study: 85),
+        (what: Craft(0), study: 85), (what: Trap(Vent), study: 100, against: Trap(Boulder)), (what: Room(Torture), study: 130),
+        (what: Spell(CaveIn), study: 115), (what: Craft(1), study: 115, against: Craft(2)), (what: Craft(2), study: 115, against: Craft(1)),
+        (what: Spell(Raise), study: 150, after: Room(Graveyard), against: Spell(Hellmouth)), (what: Craft(3), study: 130, against: Craft(7)),
+        (what: Trap(Boulder), study: 150, against: Trap(Vent)), (what: Craft(4), study: 140, against: Craft(5)),
+        (what: Spell(Hellmouth), study: 200, after: Spell(CaveIn), against: Spell(Raise)), (what: Craft(5), study: 185, against: Craft(4)),
+        (what: Craft(6), study: 200), (what: Craft(7), study: 220, against: Craft(3)),
     ],
     crafts: [
         (name: "Longer Picks", text: "Imps dig a third faster, and complain a third more.", gives: [(Dig, 1.35)]),
@@ -133,11 +133,17 @@
         (name: "Hollowmere", welcome: "The last Keeper went up the stairs one night, and did not come back down. So this is yours now. Mark some earth, and the imps will see to it.",
             entrance: "The Lord has come in person, wearing the good armour.",
             text: "Mild weather, good soil, and a lord who has never lost a tournament he paid for.",
-            terrain: (crag: 5, water: 2, lava: 1, seams: 8, gates: 2), start_gold: 2800,
+            terrain: (crag: 5, water: 2, lava: 1, seams: 8, gates: 2), start_gold: 3000,
             lord: (name: "Aldous Vane", title: "Lord of Hollowmere", manner: Herald, level: 6, words: (
                 "I say! Is anybody down here?", "Rally to me! Rally! Somebody rally!", "This was a gift from my mother!", "But the armour was so good."),
                 fates: ("May I keep the helmet?", "My mother will pay. She always pays.", "It is only a little blood. Is it only a little?"),
-                serves: "Rally to me! I mean it this time!", gossip: ""),
+                serves: "Rally to me! I mean it this time!", gossip: "",
+                racked: "Vane is alive under the armour, and asking whether it can be mended. Your people carried him to the rack, and the crest separately.",
+                after: (
+                    "Aldous Vane has the bed nearest the stairs. He tells the skeletons about tournaments. They cannot leave, so they listen.", 
+                    "Aldous Vane went home to his mother. She has had the staircase bricked up, on her side.", 
+                    "Aldous Vane gave more than a little blood. The heart has been cheerful since, and slightly out of breath.", 
+                    "Aldous Vane was buried in the good armour. It took four imps, and they kept the helmet.")),
             waves: [
                 (at: 210, parties: [(name: "Three pilgrims", who: [(Pilgrim, 3, 1)])]),
                 (at: 350, parties: [(name: "Pilgrims, and somebody to hide behind", who: [(Pilgrim, 3, 2), (Warden, 1, 2)]),
@@ -157,7 +163,13 @@
             lord: (name: "Mother Perpetua", title: "Saint, by her own account", manner: Saint, level: 7, words: (
                 "Rise, my children. You may rest when I do.", "Up! Up, all of you! You are not excused!", "I have died before. It did not take.", "Oh. So this is what I was telling them about."),
                 fates: ("I have served worse, and called it holy.", "The parish will pay. The parish always pays.", "Take it. I have been giving it away for years."),
-                serves: "You are excused when I say so.", gossip: "I know her. Whatever you do, do not let her bless you."),
+                serves: "You are excused when I say so.", gossip: "I know her. Whatever you do, do not let her bless you.",
+                racked: "Mother Perpetua has died again, and again it did not take. She walked to the rack herself, blessing the imps on the way.",
+                after: (
+                    "Mother Perpetua holds a service on Thursdays. Attendance is up. The attendance has mostly been dug up.", 
+                    "Mother Perpetua is back in her parish, telling them what is down here. They have never been so faithful.", 
+                    "Mother Perpetua gave it all away. There has been a faint sound of singing from the heart, always a little flat.", 
+                    "Mother Perpetua is buried in the Parish. Somebody checks every morning.")),
             waves: [
                 (at: 200, parties: [(name: "A procession", who: [(Pilgrim, 5, 1)])]),
                 (at: 330, parties: [(name: "A choir", who: [(Pilgrim, 8, 2)]), (name: "Bell-ringers", who: [(Warden, 2, 2), (Pilgrim, 3, 2)])]),
@@ -177,7 +189,13 @@
             lord: (name: "Isolde Marrow", title: "The Ash Regent", manner: Regent, level: 8, words: (
                 "How damp it is down here. Allow me.", "Oh, you are flammable. How nice.", "Burn with me, then. There is room.", "At last. Something warm."),
                 fates: ("Will there be coal?", "They will pay to have me kept warm, and far away.", "Careful. It is hot."),
-                serves: "Allow me. I have missed this.", gossip: "Isolde! I had tapestries, before she came to dinner."),
+                serves: "Allow me. I have missed this.", gossip: "Isolde! I had tapestries, before she came to dinner.",
+                racked: "The Regent was still smouldering when they put her on the rack. They have put a bucket next to it.",
+                after: (
+                    "Isolde Marrow keeps the larder fire. Dinner is quicker now, and there is less of it.", 
+                    "Isolde Marrow was sent home in a stone box, with air holes. Two villages have already written to complain.", 
+                    "Isolde Marrow went into the heart. It has not been cold down here since.", 
+                    "Isolde Marrow got warm in the end. The imps swept up what they could, and it is in a jar.")),
             waves: [
                 (at: 195, parties: [(name: "Two arsonists", who: [(Ashcaller, 1, 1), (Pilgrim, 3, 1)])]),
                 (at: 325, parties: [(name: "The kindling", who: [(Ashcaller, 2, 2), (Pilgrim, 4, 2)]), (name: "Coal-diggers", who: [(Warden, 3, 2)])]),
@@ -196,7 +214,13 @@
             lord: (name: "Corvin Hale", title: "The Huntsman of Vellgrave", manner: Huntsman, level: 9, words: (
                 "Do not get up. I prefer them running.", "You are looking at me. That was the idea.", "Good. I was getting bored.", "You move quietly. For a Keeper."),
                 fates: ("Fine. Point me at something.", "Nobody would pay for me. Oh. Somebody has. How insulting.", "Slowly. I want to see how it is done."),
-                serves: "That one is mine. And that one.", gossip: "Do not look for him. He hates to be looked for."),
+                serves: "That one is mine. And that one.", gossip: "Do not look for him. He hates to be looked for.",
+                racked: "They found Corvin Hale by falling over him. He let them carry him to the rack. He says he wanted to see it.",
+                after: (
+                    "Corvin Hale works for you, as far as anybody knows. His wages are gone every payday, so somebody is taking them.", 
+                    "Corvin Hale was sold to people who then lost him. They have asked whether you have seen him. You have not. That is what is worrying.", 
+                    "Corvin Hale watched it done, and took notes. Now and then the heart skips a beat, as if it were listening for something.", 
+                    "Corvin Hale moved quietly to the last. The grave is marked, because people kept stepping on it.")),
             waves: [
                 (at: 190, parties: [(name: "Two poachers", who: [(Gravestalker, 2, 1), (Pilgrim, 1, 1)])]),
                 (at: 320, parties: [(name: "A pack", who: [(Gravestalker, 4, 2)]), (name: "Beaters", who: [(Pilgrim, 7, 2)])]),
@@ -216,7 +240,8 @@
             lord: (name: "Osric the Unburied", title: "King of Everything Above", manner: King, level: 10, words: (
                 "I had this place dug. I would like it back.", "Kneel. It will hurt less. That is a lie.", "All my candles. You put out all my candles.", "Hello, old heart. You found somebody, then."),
                 fates: ("I kept it for thirty years. I suppose the chair is taken.", "You are selling me to my own treasury. I did the same to the last one.", "Go on, old thing. You have been owed this for forty years."),
-                serves: "Kneel. There, you see? It is not so hard.", gossip: "That is him. He came up out of a hole one morning, with a crown. Nobody liked to ask."),
+                serves: "Kneel. There, you see? It is not so hard.", gossip: "That is him. He came up out of a hole one morning, with a crown. Nobody liked to ask.",
+                racked: "The King would not lie down until somebody fetched a chair. He sat on the rack as if he had ordered it, and it turned out that he had."),
             waves: [
                 (at: 190, parties: [(name: "Heralds", who: [(Pilgrim, 4, 2), (Warden, 1, 2)])]),
                 (at: 315, parties: [(name: "The first road", who: [(Warden, 2, 3), (Gravestalker, 2, 3), (Pilgrim, 3, 3)]),
@@ -277,6 +302,7 @@
         "wave_done": ["That is the last of them. For now.", "They are dead. The song will need another verse.", "Quiet again. Mind where you step.", "Somebody upstairs is setting too many places at table."],
         "heart": ["The heart is under attack!", "They are hitting the heart. It dislikes that.", "The heart! You will want to look at that."],
         "learned": ["The library has worked something out: {}.", "They have finished with {}. Two of them can still read.", "{}. It was in the back of the book all along."],
+        "dismissed": ["{} has been thanked, and shown the way out.", "{} is no longer with us. Not that kind of no longer."],
         "turned": ["{} has seen it your way.", "{} works for you now. The smile will come in time.", "It took a while, but {} has changed sides."],
         "ransomed": ["They paid for {}. More than you would have."],
         "bled": ["{} has given everything to the heart. Literally."],

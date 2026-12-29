@@ -887,15 +887,19 @@ impl Keep {
     /// Up to three things the Library could work on.
     #[must_use]
     pub fn offer(&self) -> Vec<What> {
-        self.def
+        let mut open: Vec<(u32, What)> = self
+            .def
             .research
             .iter()
-            .filter(|r| {
+            .enumerate()
+            .filter(|(_, r)| {
                 !self.knows(r.what) && r.after.is_none_or(|a| self.knows(a)) && !self.forsaken(r.what)
             })
-            .map(|r| r.what)
-            .take(3)
-            .collect()
+            // Cheap things first, but no two dungeons have quite the same shelves.
+            .map(|(i, r)| (r.study as u32 + Pcg32::new(self.charter.seed, 700 + i as u64).below(90), r.what))
+            .collect();
+        open.sort_by_key(|o| o.0);
+        open.into_iter().take(3).map(|o| o.1).collect()
     }
 
     /// Writes something into the story.
@@ -1188,9 +1192,13 @@ impl Keep {
             Command::Drop(at) => self.drop_at(at),
             Command::Empty(at) => {
                 // In a loose ring, so that they do not land on each other.
-                for n in 0..self.hand.len() {
+                // The portal only takes one at a time, in case it was a slip.
+                let most = if self.map.ground(tile(at)) == Ground::Portal { 1 } else { self.hand.len() };
+                for n in 0..most {
                     let ring = Vec2::from_angle(n as f32 * 2.4) * 0.34 * (n as f32).sqrt();
-                    let to = if matches!(self.map.ground(tile(at + ring)), Ground::Floor | Ground::Room(_)) {
+                    let to = if matches!(self.map.ground(tile(at + ring)), Ground::Floor | Ground::Room(_))
+                        && self.map.ground(tile(at)) != Ground::Portal
+                    {
                         at + ring
                     } else {
                         at
@@ -1235,6 +1243,9 @@ impl Keep {
 
     fn drop_at(&mut self, at: Vec2) {
         let t = tile(at);
+        if self.map.ground(t) == Ground::Portal && self.map.portal_open() {
+            return self.dismiss(at);
+        }
         // Only onto ground that is yours.
         if !matches!(self.map.ground(t), Ground::Floor | Ground::Room(_)) {
             return;
@@ -1263,6 +1274,24 @@ impl Keep {
             u.tired = u.tired.max(0.6);
         }
         self.events.push(Event::Dropped { id, pos: at });
+    }
+
+    /// Back where it came from, with thanks. Nobody who came along from
+    /// another land is thrown out by accident, and neither are Lords.
+    fn dismiss(&mut self, at: Vec2) {
+        let Some(id) = self.hand.pop() else { return };
+        let who = self.called(id);
+        let Some(u) = self.unit_mut(id) else { return };
+        if u.lord.is_some() {
+            self.hand.push(id);
+            return;
+        }
+        u.pos = at;
+        u.health = 0.0;
+        u.expires = Some(0.0);
+        self.events.push(Event::Dropped { id, pos: at });
+        self.note(3, format!("{who} was let go."), Some(at));
+        self.say_at("dismissed", Some(who), Some(at));
     }
 
     pub(crate) fn release(&mut self, body: Option<u32>) {

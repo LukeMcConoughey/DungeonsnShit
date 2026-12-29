@@ -202,6 +202,15 @@ fn walk(
             root.rotation *= Quat::from_rotation_z((k.time * 5.0 + i as f32).sin() * 0.25);
             continue;
         }
+        // Nobody stands between a Lord who has the stage and the audience.
+        if grasp.scene > 0.3 && !(u.kind == Kind::Lord && foe) {
+            let from = pos - grasp.star;
+            let front = from.dot(grasp.back());
+            if front > 0.4 && front < 6.0 && from.perp_dot(grasp.back()).abs() < 1.3 + front * 0.12 {
+                root.translation.y = -40.0;
+                continue;
+            }
+        }
         // Up on the furniture.
         root.translation.y = if u.doing == Doing::Sleep { 0.22 } else { 0.03 };
         let feet = place(pos, 0.06);

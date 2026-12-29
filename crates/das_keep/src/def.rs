@@ -233,6 +233,12 @@ pub struct LordDef {
     /// What a Lord who already works for you says about this one.
     #[serde(default)]
     pub gossip: String,
+    /// What is said when this one is carried to the rack.
+    #[serde(default)]
+    pub racked: String,
+    /// What became of them in the end: turned, sold, bled, or none of it.
+    #[serde(default)]
+    pub after: [String; 4],
 }
 
 /// One of those who come after there are no more Lords.

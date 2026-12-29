@@ -167,6 +167,36 @@ fn the_hand_carries_and_drops_only_on_your_ground() {
 }
 
 #[test]
+fn a_minion_can_be_let_go_through_the_portal() {
+    let mut k = keep(4);
+    for _ in 0..200 {
+        run(&mut k, 1.0);
+        if k.map.portal_open() {
+            break;
+        }
+        let (a, b) = (k.map.portal, k.map.heart);
+        k.command(Command::Dig { from: a.min(b), to: a.max(b), on: true });
+    }
+    assert!(k.map.portal_open());
+    let heart = middle(k.map.heart + IVec2::new(2, 0));
+    let ours: Vec<u32> = (0..2).map(|_| k.spawn(Kind::Ghoul, Side::Keeper, heart, 1)).collect();
+    for id in &ours {
+        k.command(Command::Grab(*id));
+    }
+    // One at a time, in case it was a slip.
+    k.command(Command::Empty(middle(k.map.portal)));
+    assert_eq!(k.hand.len(), 1);
+    run(&mut k, 1.0);
+    assert_eq!(k.minions().filter(|u| ours.contains(&u.id)).count(), 1);
+}
+
+#[test]
+fn no_two_libraries_are_the_same() {
+    let orders: Vec<_> = (0..6).map(|s| keep(s).offer()).collect();
+    assert!(orders.iter().any(|o| *o != orders[0]));
+}
+
+#[test]
 fn helping_counts_and_whoever_ends_a_lord_is_known_for_it() {
     let mut k = keep(12);
     let at = middle(k.map.heart + IVec2::new(2, 0));
@@ -324,10 +354,11 @@ fn what_is_studied_can_be_chosen_and_crafts_do_something() {
         k.step();
     }
     assert!(forks > 0, "the Library asks before it rules something out");
-    assert!(k.known.contains(&What::Spell(Spell::Hellmouth)));
-    assert!(k.gifts.damage > 1.1 && k.gifts.wage < 0.7 && k.gifts.mana > 1.2, "{:?}", k.gifts);
-    // Deeper veins were finished first, so nobody learned to breathe.
-    assert!(k.forsaken(What::Craft(5)) && !k.knows(What::Craft(5)));
+    // Everything was either learned or given up for something that was.
+    let given_up = k.def.research.iter().filter(|r| !k.knows(r.what)).count();
+    assert!(k.def.research.iter().all(|r| k.knows(r.what) != k.forsaken(r.what)));
+    assert_eq!(given_up, 5);
+    assert!(k.knows(What::Craft(0)) && k.gifts.dig > 1.2, "{:?}", k.gifts);
 }
 
 #[test]

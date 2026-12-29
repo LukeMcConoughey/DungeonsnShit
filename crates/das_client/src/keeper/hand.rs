@@ -141,7 +141,7 @@ impl Grasp {
 
     /// The tiles that letting go now would change.
     pub fn stretch(&self) -> Option<(IVec2, IVec2)> {
-        if self.away || self.bare {
+        if self.away || self.bare || self.scene > 0.0 {
             return None;
         }
         match self.tool {
@@ -354,6 +354,7 @@ fn steer(
         }
     }
     if reign.auto.is_some()
+        && g.scene <= 0.0
         && let Some(u) = reign.keep.invaders().min_by(|a, b| {
             let far = |u: &das_keep::Unit| u.pos.distance_squared(reign.keep.map.heart.as_vec2());
             far(a).total_cmp(&far(b))
@@ -370,7 +371,9 @@ fn steer(
     }
     let low = if skin.is_some() { 1.0 } else { g.scene * 0.85 };
     g.low += (low - g.low) * (1.0 - (-4.0 * dt).exp());
-    g.aim = g.aim.clamp(Vec2::splat(3.0), Vec2::splat(SIZE as f32 - 3.0));
+    // The way in is right at the edge, and so is whoever comes through it.
+    let edge = if g.scene > 0.0 { 0.5 } else { 3.0 };
+    g.aim = g.aim.clamp(Vec2::splat(edge), Vec2::splat(SIZE as f32 - edge));
     let k = 1.0 - (-11.0 * dt).exp();
     g.focus = g.focus.lerp(g.aim, k);
     g.yaw += (g.yaw_aim - g.yaw) * k;

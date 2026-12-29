@@ -175,6 +175,7 @@ impl Keep {
                     let level = self.units[i].level;
                     let fee = (LESSON_FEE * 2.0 * f32::from(level)) as u32;
                     if level >= 8
+                        || self.gold() < self.wages() + fee
                         || !self.spend(fee)
                         || self.units[i].hunger > 1.0
                         || self.units[i].tired > 1.0
@@ -321,7 +322,7 @@ impl Keep {
             return;
         }
         // Keep enough back for payday.
-        let flush = self.gold() > 250;
+        let flush = self.gold() > self.wages() + 250;
         if self.units[i].level < 8 && flush && self.visit(i, Room::Training, Goal::Train) {
             return;
         }

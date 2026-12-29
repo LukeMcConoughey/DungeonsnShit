@@ -167,11 +167,12 @@ fn enthrone(
                 .seed
                 .unwrap_or_else(|| std::collections::hash_map::RandomState::new().build_hasher().finish());
             let alone = options.autoplay;
-            let retinue = if alone { Vec::new() } else { campaign.retinue(&def) };
+            let land = if let Enthrone::Land(l) = what { l } else { *last };
+            let retinue = if alone { Vec::new() } else { campaign.retinue(&def, land) };
             Keep::found(
                 def,
                 Charter {
-                    land: if let Enthrone::Land(l) = what { l } else { *last },
+                    land,
                     seed,
                     rigor: options.rigor.unwrap_or(settings.difficulty),
                     boons: if alone { Vec::new() } else { campaign.boons.clone() },

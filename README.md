@@ -37,7 +37,7 @@ On Linux you also need the ALSA, udev and Wayland or X11 development packages th
 
 | Key | Does |
 | --- | --- |
-| Left mouse button | Drag over earth to mark it. Click a minion to pick it up, click again to drop it. Shift picks up more. |
+| Left mouse button | Drag over earth to mark it. Click a minion to pick it up, click again to drop everything you hold, or right click to drop one. Shift picks up more. |
 | Left button with a card chosen | Drag to lay a room, click to lay a trap, click or hold to cast a spell |
 | Right mouse button | Put the card away, drop what is held, or slap |
 | W A S D, the screen's edge or the middle button, wheel, Q and E | Move, zoom in on the cursor, turn |

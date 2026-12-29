@@ -38,6 +38,8 @@ struct Notices {
     captives: Entity,
     /// Who is on the cards: which body, and what was decided.
     docket: Vec<(u32, Sentence)>,
+    /// Whether there was no room for anybody else when it was written.
+    full: bool,
     marker: Entity,
     lord: Entity,
     lord_name: Entity,
@@ -223,6 +225,7 @@ fn build(
         column,
         captives,
         docket: Vec::new(),
+        full: false,
         marker,
         lord,
         lord_name,
@@ -381,9 +384,11 @@ fn docket(mut commands: Commands, reign: Res<Reign>, art: Res<Art>, mut notes: R
     let k = &reign.keep;
     let on: Vec<_> = k.bodies.iter().filter(|b| b.racked.is_some() && b.breathing).take(3).collect();
     let now: Vec<(u32, Sentence)> = on.iter().map(|b| (b.id, b.sentence)).collect();
-    if now == notes.docket {
+    let full = k.minions().count() >= k.def.max_minions;
+    if now == notes.docket && full == notes.full {
         return;
     }
+    notes.full = full;
     notes.docket = now;
     commands.entity(notes.captives).despawn_related::<Children>().with_children(|p| {
         for b in on {
@@ -394,7 +399,14 @@ fn docket(mut commands: Commands, reign: Res<Reign>, art: Res<Art>, mut notes: R
                 p.spawn(label(&art.display_font, name, 20.0, GOLD));
                 p.spawn(label(
                     &art.text_font,
-                    format!("On the rack, level {}. What is it to be?", b.level),
+                    if full && b.sentence == Sentence::Turn {
+                        format!(
+                            "Level {}. No bed left: {} of {}. Let one go, through the portal.",
+                            b.level, k.def.max_minions, k.def.max_minions
+                        )
+                    } else {
+                        format!("On the rack, level {}. What is it to be?", b.level)
+                    },
                     15.0,
                     DIM,
                 ));
@@ -483,7 +495,9 @@ fn entrance(
             reign.keep.units.iter().find(|u| u.kind == Kind::Lord && u.side == Side::Heroes)
         {
             grasp.star = u.pos;
-            grasp.look(u.pos);
+            // He is tall, and the name wants the lower half of the picture.
+            let above = u.pos - grasp.back() * 0.9;
+            grasp.look(above);
         }
         grasp.scene = wide;
         if *age >= SCENE {

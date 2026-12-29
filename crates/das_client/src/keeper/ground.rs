@@ -282,7 +282,7 @@ impl Builder<'_, '_, '_, '_> {
                 if cell.ground == Ground::Wall {
                     self.torches(k, t);
                     // What stood here before you did is still up there.
-                    if vary(t, 37) < 0.07 {
+                    if vary(t, 37) < if k.charter.land == 4 { 0.16 } else { 0.07 } {
                         self.relic(k.charter.land, t);
                     }
                 }

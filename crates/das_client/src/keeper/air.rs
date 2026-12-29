@@ -52,9 +52,9 @@ pub fn of(land: usize) -> Air {
         ),
         // Royal: pale marble and a great many candles.
         4 => (
-            [1.06, 0.98, 0.80],
+            [1.10, 1.06, 0.98],
             [0.54, 0.50, 0.42],
-            [1.0, 0.82, 0.52],
+            [1.0, 0.88, 0.68],
             [2.8, 1.10, 0.28],
             [1.0, 0.95, 0.82],
             2500.0,
@@ -81,7 +81,7 @@ pub fn of(land: usize) -> Air {
         // Weed, and the river that came in and stayed.
         1 => ([0.030, 0.075, 0.030, 0.62], 1.5, 3),
         // Ash, on everything that lies flat.
-        2 => ([0.150, 0.158, 0.170, 1.05], -1.4, 5),
+        2 => ([0.190, 0.198, 0.210, 1.12], -1.4, 5),
         // Nobody is wasting oil on the buried.
         3 => ([0.06, 0.05, 0.09, 0.30], -0.4, 5),
         5 => ([0.10, 0.14, 0.20, 0.42], -0.2, 4),

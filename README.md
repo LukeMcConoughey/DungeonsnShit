@@ -7,6 +7,8 @@ wait for the heroes. Or be the heroes, alone or with up to three friends.
 
 ![Being the Keeper](docs/images/keeper.jpg)
 
+![A Lord falls, and everybody makes room](docs/images/lord.jpg)
+
 ![Heroes meet the household](docs/images/siege.jpg)
 
 ![An Ashcaller calling lightning on the third floor](docs/images/combat.jpg)

@@ -17,7 +17,7 @@ Not compatible with 0.4 online.
   Sold, the family sends gold at the start of every land. Bled, your heart is stronger from then on
 - The last Lord kept your heart before you did. The lands hint at it, and the ending depends on what you do
 - Win a land and choose one of three boons, and one minion to bring along. Minions keep names, levels and grudges
-- An ending, and after it a land that does not end
+- An ending that remembers what you did with every Lord, and after it a land that does not end
 - Three difficulties. The dungeon of every land is saved when you leave, and can be gone back to
 
 **Being the Keeper**
@@ -27,6 +27,9 @@ Not compatible with 0.4 online.
 - Attacks come as named parties with their own intentions: thieves rob the Hoard, others go for the heart
 - Doors, more spells, and studies that rule each other out. The Library asks before it does that
 - Minions have tempers, and earn a second name for killing, for helping, or for being the one who ended a Lord
+- Too many mouths? Drop a minion into the portal and it is let go
+- Who comes next, in numbers, except where it is too dark to count
+- The Library has its books in another order in every dungeon, and five pairs of studies that rule each other out
 - Alarms that can be clicked, a chronicle of what happened, and details about whatever is under the cursor
 - The hand drops everything it holds with a left click, and one at a time with a right click. Shift adds to it.
   Drag with the middle button to move, and scroll to zoom in on whatever is under the cursor

@@ -395,11 +395,12 @@ fn build(
             }
         });
     });
+    let backed = || (Node { padding: UiRect::axes(px(10), px(1)), ..default() }, BackgroundColor(INK));
     let wave = add(top, &mut |e| {
-        e.insert(bold(19.0, BONE));
+        e.insert((bold(19.0, BONE), backed()));
     });
     let roster = add(top, &mut |e| {
-        e.insert(text(15.0, DIM));
+        e.insert((text(16.0, BONE), backed()));
     });
     let hurry = add(top, &mut |e| {
         let node = Node { padding: UiRect::axes(px(14), px(5)), display: Display::None, ..default() };

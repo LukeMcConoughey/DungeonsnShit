@@ -133,7 +133,7 @@
         (name: "Hollowmere", welcome: "The last Keeper went up the stairs one night, and did not come back down. So this is yours now. Mark some earth, and the imps will see to it.",
             entrance: "The Lord has come in person, wearing the good armour.",
             text: "Mild weather, good soil, and a lord who has never lost a tournament he paid for.",
-            terrain: (crag: 5, water: 2, lava: 1, seams: 8, gates: 2), start_gold: 3000,
+            terrain: (crag: 5, water: 2, lava: 1, seams: 8, gates: 2), start_gold: 2800,
             lord: (name: "Aldous Vane", title: "Lord of Hollowmere", manner: Herald, level: 6, words: (
                 "I say! Is anybody down here?", "Rally to me! Rally! Somebody rally!", "This was a gift from my mother!", "But the armour was so good."),
                 fates: ("May I keep the helmet?", "My mother will pay. She always pays.", "It is only a little blood. Is it only a little?"),

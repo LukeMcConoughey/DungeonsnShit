@@ -400,10 +400,7 @@ fn docket(mut commands: Commands, reign: Res<Reign>, art: Res<Art>, mut notes: R
                 p.spawn(label(
                     &art.text_font,
                     if full && b.sentence == Sentence::Turn {
-                        format!(
-                            "Level {}. No bed left: {} of {}. Let one go, through the portal.",
-                            b.level, k.def.max_minions, k.def.max_minions
-                        )
+                        format!("Level {}. No bed left. Let one go at the portal.", b.level)
                     } else {
                         format!("On the rack, level {}. What is it to be?", b.level)
                     },
